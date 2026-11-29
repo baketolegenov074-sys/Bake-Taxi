@@ -54,6 +54,7 @@ jobs:
         app:
           - passenger
           - driver
+          - owner_admin
     steps:
       - name: Checkout
         uses: actions/checkout@v4
