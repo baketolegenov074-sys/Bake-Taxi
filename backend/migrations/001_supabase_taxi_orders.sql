@@ -143,13 +143,32 @@ create policy taxi_events_read_participant on public.taxi_order_events
     or exists (select 1 from public.taxi_admins a where a.user_id = (select auth.uid()))
   );
 
-grant select on public.taxi_orders to authenticated;
-revoke insert on public.taxi_orders from authenticated;
-grant insert (passenger_id, service, pickup, destination, stops, vehicle_class, note)
-  on public.taxi_orders to authenticated;
+grant select, insert on public.taxi_orders to authenticated;
 grant select on public.taxi_admins, public.taxi_order_events to authenticated;
 grant select, insert, update on public.taxi_drivers to authenticated;
 grant usage, select on sequence public.taxi_order_events_id_seq to authenticated;
+
+create or replace function public.taxi_prepare_order_insert()
+returns trigger language plpgsql security invoker set search_path = ''
+as $
+begin
+  if auth.uid() is null then
+    raise exception 'Требуется авторизация' using errcode = '42501';
+  end if;
+  new.passenger_id := auth.uid();
+  new.driver_id := null;
+  new.status := 'searching';
+  new.price_kzt := 250;
+  new.boost_count := 0;
+  new.created_at := now();
+  new.updated_at := now();
+  return new;
+end;
+$;
+revoke all on function public.taxi_prepare_order_insert() from public, anon, authenticated;
+drop trigger if exists taxi_prepare_order_before_insert on public.taxi_orders;
+create trigger taxi_prepare_order_before_insert before insert on public.taxi_orders
+for each row execute function public.taxi_prepare_order_insert();
 
 create or replace function public.taxi_accept_order(p_order_id uuid)
 returns public.taxi_orders language plpgsql security definer set search_path = ''
