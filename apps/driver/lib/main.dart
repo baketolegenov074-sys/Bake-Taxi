@@ -12,7 +12,11 @@ import 'driver_profile_page.dart';
 import 'driver_search_settings.dart';
 import 'widgets/bake_taxi_splash.dart';
 
-void main() => runApp(const JibekDriverApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeJibekSupabase();
+  runApp(const JibekDriverApp());
+}
 
 class JibekDriverApp extends StatelessWidget {
   const JibekDriverApp({super.key});
@@ -54,8 +58,6 @@ class _DriverMapPageState extends State<DriverMapPage> {
   List<JibekOrderRequest> _orders = [];
   JibekOrderRequest? _activeOrder;
   bool _loadingOrders = false;
-  static const _apiUrl = String.fromEnvironment('JIBEK_API_URL');
-  static const _devUserId = String.fromEnvironment('JIBEK_DEV_USER_ID');
 
   @override
   void initState() {
@@ -415,18 +417,11 @@ class _DriverMapPageState extends State<DriverMapPage> {
   }
 
   Future<void> _setOnline(bool value) async {
-    if (_apiUrl.isEmpty || _devUserId.isEmpty) {
-      _notice('Сервер или тестовый доступ не настроены — статус не изменён');
-      return;
-    }
-    if (value && _services.isEmpty) {
+        if (value && _services.isEmpty) {
       _notice('Выберите хотя бы одну услугу');
       return;
     }
-    final repository = DevJibekApiRepository(
-      baseUrl: _apiUrl,
-      devUserIdProvider: () async => _devUserId,
-    );
+    final repository = SupabaseJibekOrderRepository();
     setState(() => _loadingOrders = true);
     try {
       await repository.updateDriverPresence(
@@ -465,12 +460,8 @@ class _DriverMapPageState extends State<DriverMapPage> {
 
   Future<void> _refreshOrders({bool manageLoading = true}) async {
     if (_services.isEmpty) { _notice('Выберите хотя бы одну услугу'); return; }
-    if (_apiUrl.isEmpty || _devUserId.isEmpty) {
-      _notice('Сервер или тестовый доступ не настроены');
-      return;
-    }
-    if (manageLoading) setState(() => _loadingOrders = true);
-    final repository = DevJibekApiRepository(baseUrl: _apiUrl, devUserIdProvider: () async => _devUserId);
+        if (manageLoading) setState(() => _loadingOrders = true);
+    final repository = SupabaseJibekOrderRepository();
     try {
       final active = await repository.getActiveDriverOrder();
       if (active != null) {
@@ -551,7 +542,7 @@ class _DriverMapPageState extends State<DriverMapPage> {
   }
 
   Future<void> _acceptOrder(JibekOrderRequest order) async {
-    final repository = DevJibekApiRepository(baseUrl: _apiUrl, devUserIdProvider: () async => _devUserId);
+    final repository = SupabaseJibekOrderRepository();
     try {
       final accepted = await repository.acceptOrder(orderId: order.id);
       if (!mounted) return;
