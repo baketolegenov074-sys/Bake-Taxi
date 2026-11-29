@@ -38,8 +38,6 @@ class SupabaseJibekOrderRepository implements JibekOrderRepository {
         'stops': order.stops.map((point) => point.toJson()).toList(),
         'vehicle_class': order.vehicleClass,
         'note': order.note,
-        'price_kzt': order.priceKzt,
-        'status': 'searching',
       };
 
   @override
