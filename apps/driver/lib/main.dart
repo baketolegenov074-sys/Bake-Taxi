@@ -657,7 +657,7 @@ class _DriverMapPageState extends State<DriverMapPage> {
   }
 
   Future<void> _advanceOrder(JibekOrderRequest order, JibekOrderStatus status) async {
-    final repository = DevJibekApiRepository(baseUrl: _apiUrl, devUserIdProvider: () async => _devUserId);
+    final repository = SupabaseJibekOrderRepository();
     try {
       final updated = await repository.updateOrderStatus(orderId: order.id, status: status);
       if (!mounted) return;
