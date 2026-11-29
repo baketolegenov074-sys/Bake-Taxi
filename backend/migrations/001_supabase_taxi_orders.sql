@@ -57,6 +57,9 @@ create table if not exists public.taxi_order_events (
   created_at timestamptz not null default now()
 );
 
+create unique index if not exists taxi_orders_one_active_per_driver_idx
+  on public.taxi_orders(driver_id)
+  where driver_id is not null and status in ('accepted','driverArriving','inProgress');
 create index if not exists taxi_orders_open_service_created_idx
   on public.taxi_orders(service, created_at desc) where status = 'searching';
 create index if not exists taxi_orders_passenger_created_idx
@@ -140,7 +143,10 @@ create policy taxi_events_read_participant on public.taxi_order_events
     or exists (select 1 from public.taxi_admins a where a.user_id = (select auth.uid()))
   );
 
-grant select, insert on public.taxi_orders to authenticated;
+grant select on public.taxi_orders to authenticated;
+revoke insert on public.taxi_orders from authenticated;
+grant insert (passenger_id, service, pickup, destination, stops, vehicle_class, note)
+  on public.taxi_orders to authenticated;
 grant select on public.taxi_admins, public.taxi_order_events to authenticated;
 grant select, insert, update on public.taxi_drivers to authenticated;
 grant usage, select on sequence public.taxi_order_events_id_seq to authenticated;
