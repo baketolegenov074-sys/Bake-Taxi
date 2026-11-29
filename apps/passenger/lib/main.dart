@@ -13,7 +13,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'passenger_home_page.dart';
 import 'widgets/bake_taxi_splash.dart';
 
-void main() => runApp(const JibekPassengerApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeJibekSupabase();
+  runApp(const JibekPassengerApp());
+}
 
 class JibekPassengerApp extends StatelessWidget {
   const JibekPassengerApp({super.key});
@@ -59,8 +63,6 @@ class PassengerMapPage extends StatefulWidget {
 
 class _PassengerMapPageState extends State<PassengerMapPage> {
   static const _shymkent = LatLng(42.3154, 69.5869);
-  static const _apiUrl = String.fromEnvironment('JIBEK_API_URL');
-  static const _devUserId = String.fromEnvironment('JIBEK_DEV_USER_ID');
 
   final MapController _map = MapController();
   final TextEditingController _from = TextEditingController(text: 'ул. Тауке хана, 52');
@@ -380,15 +382,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
       _message('Укажите адреса отправления и назначения');
       return;
     }
-    if (_apiUrl.isEmpty || _devUserId.isEmpty) {
-      _message('Сервер заказов ещё не подключён. Заказ не отправлен.');
-      return;
-    }
     setState(() => _sending = true);
-    final repository = DevJibekApiRepository(
-      baseUrl: _apiUrl,
-      devUserIdProvider: () async => _devUserId,
-    );
+    final repository = SupabaseJibekOrderRepository();
     try {
       final order = await repository.createOrder(JibekOrderRequest(
         id: 'bake-${DateTime.now().microsecondsSinceEpoch}',
