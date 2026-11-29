@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 
 export 'order_models.dart';
 export 'order_repository.dart';
+export 'supabase_client.dart';
+export 'supabase_order_repository.dart';
 
 
 
