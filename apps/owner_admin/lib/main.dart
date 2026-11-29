@@ -168,41 +168,164 @@ class MetricTile extends StatelessWidget {
       ]))));
 }
 
-class DriversPage extends StatelessWidget {
+class DriversPage extends StatefulWidget {
   const DriversPage({super.key});
-  static const services = ['Эконом', 'Комфорт', 'Бизнес', 'Межгород', 'Грузовой', 'Посылка', 'Эвакуатор', 'Шиномонтаж'];
   @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(18), children: [
-    const PageTitle('Водители', subtitle: 'Модерация, тарифы и доступ'),
-    const SectionTitle('На проверке'),
-    const EmptyPanel(icon: Icons.verified_user_outlined, title: 'Нет доступных анкет',
-      detail: 'После подключения сервера здесь будут ФИО, автомобиль, госномер и фотографии документов с решениями модератора.'),
-    const SectionTitle('Доступ к услугам'),
-    const InfoBanner('Персональные разрешения водителей пока не загружаются и не сохраняются. Ниже — перечень доступных категорий для будущих настроек.'),
-    Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Категории Bake Taxi', style: TextStyle(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 10),
-        ...services.map((s) => ListTile(dense: true, contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.check_circle_outline, color: _muted), title: Text(s))),
-      ]))),
-    const SectionTitle('Баланс и блокировка'),
-    const EmptyPanel(icon: Icons.account_balance_wallet_outlined, title: 'Управление балансом недоступно',
-      detail: 'Пополнение и блокировка требуют подтверждённого аккаунта владельца и серверных операций.'),
-  ]);
+  State<DriversPage> createState() => _DriversPageState();
 }
 
-class OrdersPage extends StatelessWidget {
+class _DriversPageState extends State<DriversPage> {
+  bool _loading = true;
+  String? _error;
+  List<Map<String, dynamic>> _drivers = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final client = Supabase.instance.client;
+      final user = client.auth.currentUser;
+      if (user == null) throw Exception('Нет сессии Supabase');
+      final admin = await client.from('taxi_admins')
+          .select('user_id').eq('user_id', user.id).maybeSingle();
+      if (admin == null) {
+        throw Exception('Нет прав администратора. ID аккаунта: ${user.id}');
+      }
+      final rows = await client.from('taxi_drivers')
+          .select().order('updated_at', ascending: false);
+      if (!mounted) return;
+      setState(() => _drivers = List<Map<String, dynamic>>.from(rows));
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _setApproval(String userId, String status) async {
+    try {
+      await Supabase.instance.client.from('taxi_drivers').update({
+        'approval_status': status,
+        'is_online': false,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('user_id', userId);
+      await _load();
+    } catch (error) {
+      if (mounted) _notice(context, 'Ошибка: $error');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: _load,
+    child: ListView(padding: const EdgeInsets.all(18), children: [
+      const PageTitle('Водители', subtitle: 'Заявки и подтверждение доступа'),
+      const SizedBox(height: 16),
+      if (_loading) const Center(child: CircularProgressIndicator()),
+      if (_error != null) InfoBanner(_error!),
+      if (!_loading && _error == null && _drivers.isEmpty)
+        const EmptyPanel(icon: Icons.groups_outlined, title: 'Заявок пока нет',
+          detail: 'Новые анкеты водителей появятся здесь. Потяните вниз для обновления.'),
+      ..._drivers.map((driver) {
+        final status = driver['approval_status']?.toString() ?? 'pending';
+        final userId = driver['user_id'].toString();
+        final services = (driver['services'] as List<dynamic>? ?? const []).join(', ');
+        return Card(margin: const EdgeInsets.only(bottom: 10), child: Padding(
+          padding: const EdgeInsets.all(14), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(userId, style: const TextStyle(fontWeight: FontWeight.w800, color: _ink)),
+              const SizedBox(height: 5),
+              Text('Статус: $status', style: const TextStyle(color: _muted)),
+              Text('Услуги: ${services.isEmpty ? 'не выбраны' : services}',
+                style: const TextStyle(color: _muted)),
+              if (status != 'approved') Align(alignment: Alignment.centerRight,
+                child: FilledButton(
+                  onPressed: () => _setApproval(userId, 'approved'),
+                  child: const Text('Одобрить'),
+                )),
+              if (status == 'approved') Align(alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => _setApproval(userId, 'rejected'),
+                  child: const Text('Отклонить доступ'),
+                )),
+            ],
+          ),
+        ));
+      }),
+    ]),
+  );
+}
+
+class OrdersPage extends StatefulWidget {
   const OrdersPage({super.key});
   @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(18), children: [
-    const PageTitle('Заказы', subtitle: 'Все категории и статусы'),
-    const SizedBox(height: 16),
-    const InfoBanner('Список заказов пока не связан с базой. Ручное назначение водителя и отмена будут включены после защищённого подключения API.'),
-    const SizedBox(height: 20),
-    const EmptyPanel(icon: Icons.receipt_long_outlined, title: 'Заказы не загружены',
-      detail: 'Здесь будут текущие и завершённые поездки, доставки, грузовые и дорожные заявки.'),
-  ]);
+  State<OrdersPage> createState() => _OrdersPageState();
+}
+
+class _OrdersPageState extends State<OrdersPage> {
+  bool _loading = true;
+  String? _error;
+  List<Map<String, dynamic>> _orders = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final client = Supabase.instance.client;
+      final user = client.auth.currentUser;
+      if (user == null) throw Exception('Нет сессии Supabase');
+      final admin = await client.from('taxi_admins')
+          .select('user_id').eq('user_id', user.id).maybeSingle();
+      if (admin == null) {
+        throw Exception('Нет прав администратора. ID аккаунта: ${user.id}');
+      }
+      final rows = await client.from('taxi_orders')
+          .select().order('created_at', ascending: false).limit(100);
+      if (!mounted) return;
+      setState(() => _orders = List<Map<String, dynamic>>.from(rows));
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: _load,
+    child: ListView(padding: const EdgeInsets.all(18), children: [
+      const PageTitle('Заказы', subtitle: 'Все категории и статусы из Supabase'),
+      const SizedBox(height: 16),
+      if (_loading) const Center(child: CircularProgressIndicator()),
+      if (_error != null) InfoBanner(_error!),
+      if (!_loading && _error == null && _orders.isEmpty)
+        const EmptyPanel(icon: Icons.receipt_long_outlined, title: 'Заказов пока нет',
+          detail: 'Создайте тестовый заказ в приложении пассажира. Потяните вниз для обновления.'),
+      ..._orders.map((order) {
+        final pickup = Map<String, dynamic>.from(order['pickup'] as Map);
+        final destination = Map<String, dynamic>.from(order['destination'] as Map);
+        return Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
+          leading: const Icon(Icons.local_taxi_rounded, color: _ink),
+          title: Text('${order['service']} · ${order['status']}',
+            style: const TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: Text('${pickup['address'] ?? 'Начало'} → ${destination['address'] ?? 'Конец'}\n'
+            'Пассажир: ${order['passenger_id']}\nВодитель: ${order['driver_id'] ?? 'не назначен'}',
+            maxLines: 4, overflow: TextOverflow.ellipsis),
+          isThreeLine: true,
+        ));
+      }),
+    ]),
+  );
 }
 
 class TariffsPage extends StatefulWidget {
