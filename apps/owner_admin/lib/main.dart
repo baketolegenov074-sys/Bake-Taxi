@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:jibek_shared/jibek_shared.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'permissions/startup_permissions.dart';
 
-void main() => runApp(const BakeTaxiOwnerApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeJibekSupabase();
+  runApp(const BakeTaxiOwnerApp());
+}
 
 const _ink = Color(0xFF172B3A);
 const _muted = Color(0xFF718096);
