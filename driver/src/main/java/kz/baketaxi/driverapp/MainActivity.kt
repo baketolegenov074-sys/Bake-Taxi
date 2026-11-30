@@ -641,20 +641,60 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun showDriverSettings() {
-        val keys = listOf("bake", "2gis", "yandex", "google", "profile")
-        val labels = arrayOf("BAKE Навигатор (встроенный)", "2ГИС", "Яндекс Навигатор", "Google Карты", "Профиль водителя")
-        AlertDialog.Builder(this).setTitle("Профиль и навигатор")
-            .setSingleChoiceItems(labels, keys.indexOf(navigator).coerceAtLeast(0)) { dialog, which ->
-                if (which == 4) { dialog.dismiss(); showProfile() }
-                else { navigator = keys[which]; prefs.edit().putString("driver_default_navigator", navigator).apply(); dialog.dismiss() }
+        val options = arrayOf("Профиль водителя", "Услуги и тарифы", "Навигатор")
+        AlertDialog.Builder(this).setTitle("Кабинет водителя")
+            .setItems(options) { dialog, which ->
+                dialog.dismiss()
+                when (which) {
+                    0 -> showProfile()
+                    1 -> showServicesDialog()
+                    2 -> showNavigatorPicker()
+                }
             }.setNegativeButton("Закрыть", null).show()
     }
 
+    private fun showNavigatorPicker() {
+        val keys = listOf("bake", "2gis", "yandex", "google")
+        val labels = arrayOf("BAKE Навигатор (встроенный)", "2ГИС", "Яндекс Навигатор", "Google Карты")
+        AlertDialog.Builder(this).setTitle("Навигатор по умолчанию")
+            .setSingleChoiceItems(labels, keys.indexOf(navigator).coerceAtLeast(0)) { dialog, which ->
+                navigator = keys[which]
+                prefs.edit().putString("driver_default_navigator", navigator).apply()
+                dialog.dismiss()
+                Toast.makeText(this, "Навигатор сохранён", Toast.LENGTH_SHORT).show()
+            }.setNegativeButton("Отмена", null).show()
+    }
+
     private fun showProfile() {
-        val services = activeServices.mapNotNull { serviceLabels[it] }.joinToString(", ")
-        AlertDialog.Builder(this).setTitle("Профиль водителя")
-            .setMessage("BAKE TAXI\nУслуги: $services\nНавигатор: $navigator\nСессия Supabase: ${repository.userId ?: "не подключена"}")
-            .setPositiveButton("ОК", null).show()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(8))
+        }
+        root.addView(text("BAKE TAXI", 21f, navy, true))
+        root.addView(text("Профиль водителя", 14f, muted, false).apply {
+            setPadding(0, dp(3), 0, dp(14))
+        })
+        fun section(title: String, value: String) {
+            root.addView(text(title, 12f, muted, true).apply { setPadding(0, dp(9), 0, dp(2)) })
+            root.addView(text(value, 15f, ink, false))
+        }
+        section("СТАТУС", if (online) "На линии" else "Не на линии")
+        section("GPS", lastGpsLocation?.let { "Получен · точность %.0f м".format(it.accuracy) } ?: "Ожидание координат")
+        section("УСЛУГИ И ТАРИФЫ", activeServices.mapNotNull { serviceLabels[it] }.ifEmpty { listOf("Не выбраны") }.joinToString(", "))
+        section("НАВИГАТОР", when (navigator) {
+            "2gis" -> "2ГИС"
+            "yandex" -> "Яндекс Навигатор"
+            "google" -> "Google Карты"
+            else -> "BAKE Навигатор"
+        })
+        section("ID УЧЁТНОЙ ЗАПИСИ", repository.userId ?: "Подключение к Supabase ещё не выполнено")
+        val scroll = android.widget.ScrollView(this).apply { addView(root) }
+        AlertDialog.Builder(this).setTitle("Профиль")
+            .setView(scroll)
+            .setNeutralButton("УСЛУГИ") { _, _ -> showServicesDialog() }
+            .setPositiveButton("НАВИГАТОР") { _, _ -> showNavigatorPicker() }
+            .setNegativeButton("ЗАКРЫТЬ", null)
+            .show()
     }
     private fun serviceLabel(service: String) = when (service) {
         "cityTaxi" -> "Городское такси"
