@@ -1,5 +1,6 @@
 package kz.baketaxi.driverapp
 
+import android.content.Context
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
@@ -10,7 +11,10 @@ import org.maplibre.geojson.Point
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-class NativeNavigationManager {
+class NativeNavigationManager(context: Context) {
+    private val valhalla = NativeValhallaEngine(context)
+    fun initializeValhalla(): Boolean = valhalla.initialize()
+    fun close() = valhalla.close()
     data class Place(val label: String, val lat: Double, val lon: Double)
     data class NavigationStep(
         val instruction: String,
@@ -54,52 +58,57 @@ class NativeNavigationManager {
     } catch (_: Exception) { emptyList() }
 
     fun buildRoutes(start: LatLng, end: LatLng): List<RouteResult> {
-        val url = "https://router.project-osrm.org/route/v1/driving/${start.longitude},${start.latitude};${end.longitude},${end.latitude}?alternatives=true&steps=true&overview=full&geometries=geojson"
-        return http.newCall(Request.Builder().url(url).header("User-Agent", "BAKE-Navigator/1.0").build()).execute().use { response ->
-            if (!response.isSuccessful) error("OSRM HTTP ${response.code}")
-            val root = JSONObject(response.body?.string() ?: error("Пустой ответ OSRM"))
-            if (root.optString("code") != "Ok") error(root.optString("message", "Маршрут не найден"))
-            val routes = root.optJSONArray("routes") ?: error("OSRM не вернул маршруты")
-            buildList {
-                for (i in 0 until minOf(routes.length(), 3)) {
-                    val route = routes.optJSONObject(i) ?: continue
-                    val coords = route.getJSONObject("geometry").getJSONArray("coordinates")
-                    val points = ArrayList<Point>(coords.length())
-                    for (j in 0 until coords.length()) {
-                        val pair = coords.getJSONArray(j)
-                        points.add(Point.fromLngLat(pair.getDouble(0), pair.getDouble(1)))
-                    }
-                    val steps = ArrayList<NavigationStep>()
-                    val legs = route.optJSONArray("legs")
-                    if (legs != null) for (legIndex in 0 until legs.length()) {
-                        val leg = legs.optJSONObject(legIndex) ?: continue
-                        val legSteps = leg.optJSONArray("steps") ?: continue
-                        for (stepIndex in 0 until legSteps.length()) {
-                            val step = legSteps.optJSONObject(stepIndex) ?: continue
-                            val maneuver = step.optJSONObject("maneuver") ?: continue
-                            val location = maneuver.optJSONArray("location") ?: continue
-                            if (location.length() < 2) continue
-                            val type = maneuver.optString("type")
-                            val modifier = maneuver.optString("modifier")
-                            val name = step.optString("name").takeUnless { it == "null" }.orEmpty()
-                            steps.add(
-                                NavigationStep(
-                                    instruction = makeInstruction(type, modifier, name, maneuver.optInt("exit", -1)),
-                                    instructionKazakh = makeInstructionKazakh(type, modifier, name, maneuver.optInt("exit", -1)),
-                                    latitude = location.getDouble(1),
-                                    longitude = location.getDouble(0),
-                                    distanceMeters = step.optDouble("distance", 0.0),
-                                    maneuverType = type
-                                )
-                            )
-                        }
-                    }
-                    add(RouteResult(points, route.optDouble("distance", 0.0), route.optDouble("duration", 0.0), steps))
+        // Prefer the embedded offline Valhalla engine. Keep OSRM as an online
+        // safety fallback until the Shymkent tile extract is present and validated.
+        val valhallaJson = valhalla.routeRaw(start.latitude, start.longitude, end.latitude, end.longitude)
+        val responseJson = valhallaJson ?: run {
+            val url = "https://router.project-osrm.org/route/v1/driving/${start.longitude},${start.latitude};${end.longitude},${end.latitude}?alternatives=true&steps=true&overview=full&geometries=geojson"
+            http.newCall(Request.Builder().url(url).header("User-Agent", "BAKE-Navigator/1.0").build()).execute().use { response ->
+                if (!response.isSuccessful) error("OSRM HTTP ${response.code}")
+                response.body?.string() ?: error("Пустой ответ OSRM")
+            }
+        }
+        val root = JSONObject(responseJson)
+        if (root.optString("code") != "Ok") error(root.optString("message", "Маршрут не найден"))
+        val routes = root.optJSONArray("routes") ?: error("Маршрутизатор не вернул маршруты")
+        buildList {
+            for (i in 0 until minOf(routes.length(), 3)) {
+                val route = routes.optJSONObject(i) ?: continue
+                val coords = route.getJSONObject("geometry").getJSONArray("coordinates")
+                val points = ArrayList<Point>(coords.length())
+                for (j in 0 until coords.length()) {
+                    val pair = coords.getJSONArray(j)
+                    points.add(Point.fromLngLat(pair.getDouble(0), pair.getDouble(1)))
                 }
+                val steps = ArrayList<NavigationStep>()
+                val legs = route.optJSONArray("legs")
+                if (legs != null) for (legIndex in 0 until legs.length()) {
+                    val leg = legs.optJSONObject(legIndex) ?: continue
+                    val legSteps = leg.optJSONArray("steps") ?: continue
+                    for (stepIndex in 0 until legSteps.length()) {
+                        val step = legSteps.optJSONObject(stepIndex) ?: continue
+                        val maneuver = step.optJSONObject("maneuver") ?: continue
+                        val location = maneuver.optJSONArray("location") ?: continue
+                        if (location.length() < 2) continue
+                        val type = maneuver.optString("type")
+                        val modifier = maneuver.optString("modifier")
+                        val name = step.optString("name").takeUnless { it == "null" }.orEmpty()
+                        steps.add(
+                            NavigationStep(
+                                instruction = makeInstruction(type, modifier, name, maneuver.optInt("exit", -1)),
+                                instructionKazakh = makeInstructionKazakh(type, modifier, name, maneuver.optInt("exit", -1)),
+                                latitude = location.getDouble(1),
+                                longitude = location.getDouble(0),
+                                distanceMeters = step.optDouble("distance", 0.0),
+                                maneuverType = type
+                            )
+                        )
+                    }
+                }
+                add(RouteResult(points, route.optDouble("distance", 0.0), route.optDouble("duration", 0.0), steps))
             }
         }
     }
-
 
     fun fetchSpeedLimit(latitude: Double, longitude: Double): Int? = try {
         val query = "[out:json][timeout:10];way(around:25,$latitude,$longitude)[\"highway\"][\"maxspeed\"];out geom;"
