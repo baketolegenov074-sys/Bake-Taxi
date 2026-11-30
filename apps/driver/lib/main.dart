@@ -551,8 +551,18 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         if (mounted) {
           setState(() {
             _activeOrder = null;
-            _orders = orders;
+            _orders = orders.where((order) => !_skippedOrderIds.contains(order.id)).toList();
           });
+          final incoming = orders.where((order) =>
+              !_skippedOrderIds.contains(order.id) &&
+              !_notifiedOrderIds.contains(order.id)).toList();
+          if (incoming.isNotEmpty) {
+            final order = incoming.first;
+            _notifiedOrderIds.add(order.id);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _activeOrder == null) _showIncomingOrderPrompt(order);
+            });
+          }
         }
       }
     } on JibekApiException catch (e) {
@@ -600,6 +610,55 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     if (point == null) return 'геолокация недоступна';
     final meters = Geolocator.distanceBetween(point.latitude, point.longitude, order.pickup.latitude, order.pickup.longitude);
     return meters >= 1000 ? '${(meters / 1000).toStringAsFixed(1)} км' : '${meters.round()} м';
+  }
+
+  Future<void> _showIncomingOrderPrompt(JibekOrderRequest order) async {
+    SystemSound.play(SystemSoundType.alert);
+    if (!mounted) return;
+    final accept = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Новый заказ'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${order.priceKzt} ₸', style: const TextStyle(
+              fontSize: 25, fontWeight: FontWeight.w900, color: Color(0xFF16834A))),
+            const SizedBox(height: 10),
+            const Text('Забрать'),
+            Text(order.pickup.address ?? 'Точка на карте',
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            const Text('Куда ехать'),
+            Text(order.destination.address ?? 'Точка на карте',
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            Text('До подачи: ${_pickupDistance(order)}'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Пропустить'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Принять'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (accept == true) {
+      await _acceptOrder(order);
+    } else {
+      setState(() {
+        _skippedOrderIds.add(order.id);
+        _orders.removeWhere((item) => item.id == order.id);
+      });
+    }
   }
 
   Future<void> _acceptOrder(JibekOrderRequest order) async {
