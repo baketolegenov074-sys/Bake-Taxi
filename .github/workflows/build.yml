@@ -78,7 +78,7 @@ jobs:
           gradle = pathlib.Path("android/app/build.gradle")
           source = gradle.read_text(encoding="utf-8")
           if 'org.maplibre.gl:android-sdk:13.7.1' not in source:
-              source += '\n\ndependencies {\n    implementation "org.maplibre.gl:android-sdk:13.7.1"\n    implementation "com.squareup.okhttp3:okhttp:4.12.0"\n    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"\n}\n'
+              source += '\n\ndependencies {\n    implementation "org.maplibre.gl:android-sdk:13.7.1"\n    implementation "com.squareup.okhttp3:okhttp:4.12.0"\n    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"\n    implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.8.7"\n}\n'
               gradle.write_text(source, encoding="utf-8")
           manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
           xml = manifest.read_text(encoding="utf-8")
