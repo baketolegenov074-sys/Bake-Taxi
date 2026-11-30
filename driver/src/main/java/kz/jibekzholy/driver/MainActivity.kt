@@ -18,6 +18,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.CheckBox
+import android.widget.EditText
+import org.maplibre.android.annotations.MarkerOptions
+import org.maplibre.android.annotations.Polyline
+import org.maplibre.android.annotations.PolylineOptions
 import android.app.AlertDialog
 import android.content.SharedPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -70,6 +74,12 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var ordersContainer: LinearLayout
     private lateinit var onlineButton: Button
     private val activeServices = linkedSetOf<String>()
+    private val navigationManager = NativeNavigationManager()
+    private var lastGpsLocation: Location? = null
+    private var destinationMarker: org.maplibre.android.annotations.Marker? = null
+    private val routeLines = mutableListOf<Polyline>()
+    private var selectedRoute: NativeNavigationManager.RouteResult? = null
+    private lateinit var searchInput: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,6 +113,28 @@ class MainActivity : Activity(), LocationListener {
                 mapbox.uiSettings.isAttributionEnabled = true
             }
         }
+
+        val searchBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(6), dp(8), dp(6))
+            background = panel(Color.WHITE, 16)
+            elevation = dp(8).toFloat()
+        }
+        searchInput = EditText(this).apply {
+            hint = "Куда едем? Введите адрес"
+            singleLine = true
+            textSize = 14f
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+        searchBar.addView(searchInput, LinearLayout.LayoutParams(0, dp(48), 1f))
+        searchBar.addView(Button(this).apply {
+            text = "НАЙТИ"
+            setOnClickListener { searchAddress(searchInput.text.toString()) }
+        }, LinearLayout.LayoutParams(dp(88), dp(44)))
+        val searchParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
+        searchParams.setMargins(dp(12), dp(12), dp(76), 0)
+        root.addView(searchBar, searchParams)
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -181,6 +213,49 @@ class MainActivity : Activity(), LocationListener {
         setContentView(root)
     }
 
+    private fun searchAddress(query: String) {
+        val clean = query.trim()
+        if (clean.length < 3) { Toast.makeText(this, "Введите минимум 3 символа", Toast.LENGTH_SHORT).show(); return }
+        screenScope.launch {
+            searchInput.isEnabled = false
+            try {
+                val places = kotlinx.coroutines.withContext(Dispatchers.IO) { navigationManager.search(clean) }
+                if (places.isEmpty()) { Toast.makeText(this@MainActivity, "Адрес не найден", Toast.LENGTH_SHORT).show(); return@launch }
+                AlertDialog.Builder(this@MainActivity).setTitle("Результаты поиска")
+                    .setItems(places.map { it.label }.toTypedArray()) { dialog, index -> dialog.dismiss(); selectDestination(places[index]) }
+                    .setNegativeButton("Отмена", null).show()
+            } catch (error: Exception) { Toast.makeText(this@MainActivity, error.message ?: "Ошибка поиска", Toast.LENGTH_LONG).show() }
+            finally { searchInput.isEnabled = true }
+        }
+    }
+
+    private fun selectDestination(place: NativeNavigationManager.Place) {
+        val target = LatLng(place.lat, place.lon)
+        val current = lastGpsLocation
+        map?.let { mapbox -> destinationMarker?.let { mapbox.removeMarker(it) }; destinationMarker = mapbox.addMarker(MarkerOptions().position(target).title(place.label)); mapbox.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(target, 15.5)) }
+        if (current == null) { Toast.makeText(this, "Ожидание GPS для построения маршрута", Toast.LENGTH_LONG).show(); return }
+        screenScope.launch {
+            try {
+                val routes = kotlinx.coroutines.withContext(Dispatchers.IO) { navigationManager.buildRoutes(LatLng(current.latitude, current.longitude), target) }
+                if (routes.isEmpty()) { Toast.makeText(this@MainActivity, "Маршрут не найден", Toast.LENGTH_LONG).show(); return@launch }
+                val labels = routes.mapIndexed { index, route -> "${index + 1}. ${"%.1f".format(route.distanceMeters / 1000.0)} км · ${(route.durationSeconds / 60.0).toInt()} мин" }.toTypedArray()
+                AlertDialog.Builder(this@MainActivity).setTitle("Выберите маршрут").setItems(labels) { dialog, index -> dialog.dismiss(); showRoute(routes[index]) }.setNegativeButton("Отмена", null).show()
+            } catch (error: Exception) { Toast.makeText(this@MainActivity, error.message ?: "Ошибка построения маршрута", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun showRoute(route: NativeNavigationManager.RouteResult) {
+        val mapbox = map ?: return
+        routeLines.forEach { mapbox.removePolyline(it) }; routeLines.clear()
+        val points = route.points.map { LatLng(it.latitude(), it.longitude()) }
+        if (points.size < 2) return
+        routeLines.add(mapbox.addPolyline(PolylineOptions().addAll(points).color(Color.rgb(25, 105, 220)).width(6f)))
+        selectedRoute = route
+        val bounds = org.maplibre.android.geometry.LatLngBounds.Builder().includes(points).build()
+        mapbox.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds, dp(48)))
+        val firstStep = route.steps.firstOrNull()?.instruction ?: "Следуйте по маршруту"
+        Toast.makeText(this, "${"%.1f".format(route.distanceMeters / 1000.0)} км · ${(route.durationSeconds / 60.0).toInt()} мин\n$firstStep", Toast.LENGTH_LONG).show()
+    }
     private fun toggleOnline() {
         if (!online && activeServices.isEmpty()) {
             Toast.makeText(this, "Выберите хотя бы одну услугу", Toast.LENGTH_LONG).show()
@@ -421,6 +496,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
+        lastGpsLocation = Location(location)
         gpsLabel.text = "GPS: %.5f, %.5f · ±%.0f м".format(location.latitude, location.longitude, location.accuracy)
         val point = LatLng(location.latitude, location.longitude)
         map?.let { current ->
