@@ -84,7 +84,7 @@ jobs:
           xml = manifest.read_text(encoding="utf-8")
           marker = '<application'
           if 'android.permission.ACCESS_NETWORK_STATE' not in xml:
-              xml = xml.replace(marker, '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\\n    ' + marker, 1)
+              xml = xml.replace(marker, '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n    ' + marker, 1)
           manifest.write_text(xml, encoding="utf-8")
           print("MapLibre Native 13.7.1 dependencies and platform bridge installed.")
           PY
