@@ -82,6 +82,7 @@ class MainActivity : Activity(), LocationListener {
     private val navigationManager = NativeNavigationManager()
     private var lastGpsLocation: Location? = null
     private var selectedRoute: NativeNavigationManager.RouteResult? = null
+    private var pendingOrderTarget: LatLng? = null
     private lateinit var searchInput: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -424,6 +425,7 @@ class MainActivity : Activity(), LocationListener {
                 if (active != null) {
                     currentOrderId = active.optString("id")
                     renderActiveOrder(active)
+                    navigateToActiveOrder(active)
                     return@launch
                 }
                 val orders = repository.availableOrders(activeServices)
@@ -461,6 +463,25 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
+    private fun navigateToActiveOrder(order: JSONObject) {
+        val targetObject = if (order.optString("status") == "inProgress") order.optJSONObject("destination") else order.optJSONObject("pickup")
+        val point = targetObject ?: return
+        val lat = point.optDouble("latitude", Double.NaN)
+        val lon = point.optDouble("longitude", Double.NaN)
+        if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) return
+        val target = LatLng(lat, lon)
+        val start = lastGpsLocation
+        if (start == null) { pendingOrderTarget = target; return }
+        pendingOrderTarget = null
+        screenScope.launch {
+            try {
+                val routes = kotlinx.coroutines.withContext(Dispatchers.IO) { navigationManager.buildRoutes(LatLng(start.latitude, start.longitude), target) }
+                routes.firstOrNull()?.let { showRoute(it) }
+            } catch (error: Exception) {
+                Toast.makeText(this@MainActivity, error.message ?: "Не удалось построить маршрут к заказу", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     private fun renderActiveOrder(order: JSONObject) {
         ordersContainer.removeAllViews()
         val pickup = order.optJSONObject("pickup") ?: JSONObject()
@@ -478,6 +499,7 @@ class MainActivity : Activity(), LocationListener {
                 val order = repository.acceptOrder(orderId)
                 currentOrderId = orderId
                 renderActiveOrder(order)
+                navigateToActiveOrder(order)
             } catch (error: Exception) {
                 button.isEnabled = true
                 Toast.makeText(this@MainActivity, error.message ?: "Не удалось принять заказ", Toast.LENGTH_LONG).show()
@@ -494,7 +516,8 @@ class MainActivity : Activity(), LocationListener {
                     try {
                         val result = repository.updateOrderStatus(currentOrderId, status)
                         text = "Статус: ${result.optString("status")}"
-                        if (status == "completed") { currentOrderId = ""; refreshOrders() }
+                        if (status == "completed") { currentOrderId = ""; pendingOrderTarget = null; mapEngine.setRoute(emptyList()); mapEngine.setDestination(null); refreshOrders() }
+                        else { renderActiveOrder(result); navigateToActiveOrder(result) }
                     } catch (error: Exception) {
                         isEnabled = true
                         Toast.makeText(this@MainActivity, error.message ?: "Ошибка статуса", Toast.LENGTH_LONG).show()
@@ -665,6 +688,17 @@ class MainActivity : Activity(), LocationListener {
         lastGpsLocation = Location(location)
         updateNavigationGuidance(location)
         mapEngine.updateRealLocation(location)
+        pendingOrderTarget?.let { target ->
+            pendingOrderTarget = null
+            screenScope.launch {
+                try {
+                    val routes = kotlinx.coroutines.withContext(Dispatchers.IO) { navigationManager.buildRoutes(LatLng(location.latitude, location.longitude), target) }
+                    routes.firstOrNull()?.let { showRoute(it) }
+                } catch (error: Exception) {
+                    Toast.makeText(this@MainActivity, error.message ?: "Не удалось построить маршрут к заказу", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         if (!hasCenteredOnGps) {
             hasCenteredOnGps = true
             map?.animateCamera(
