@@ -4,10 +4,10 @@ import android.content.Context
 import android.speech.tts.TextToSpeech
 import java.util.Locale
 
-class NativeNavigationVoice(context: Context) : TextToSpeech.OnInitListener {
+class NativeNavigationVoice(context: Context, initialLanguage: String = "ru") : TextToSpeech.OnInitListener {
     private var engine: TextToSpeech? = TextToSpeech(context.applicationContext, this)
     private var ready = false
-    private var language = Locale("ru", "RU")
+    private var language = if (initialLanguage.startsWith("kk", true)) Locale("kk", "KZ") else Locale("ru", "RU")
 
     override fun onInit(status: Int) {
         ready = status == TextToSpeech.SUCCESS
