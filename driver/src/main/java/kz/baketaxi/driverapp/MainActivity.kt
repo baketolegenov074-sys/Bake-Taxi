@@ -147,8 +147,20 @@ class MainActivity : Activity(), LocationListener {
             setOnClickListener { searchAddress(searchInput.text.toString()) }
         }, LinearLayout.LayoutParams(dp(88), dp(44)))
         val searchParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
-        searchParams.setMargins(dp(12), dp(12), dp(76), 0)
+        searchParams.setMargins(dp(12), dp(76), dp(76), 0)
         root.addView(searchBar, searchParams)
+
+        val navigationCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            background = panel(Color.WHITE, 16)
+            elevation = dp(8).toFloat()
+        }
+        navigationLabel = text("Маршрут не построен", 14f, navy, true)
+        navigationCard.addView(navigationLabel)
+        val navigationParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
+        navigationParams.setMargins(dp(12), dp(12), dp(76), 0)
+        root.addView(navigationCard, navigationParams)
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -169,35 +181,39 @@ class MainActivity : Activity(), LocationListener {
 
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(22))
+            setPadding(dp(18), dp(8), dp(18), dp(12))
             background = panel(Color.WHITE, 24)
             elevation = dp(12).toFloat()
         }
         val grab = TextView(this).apply {
-            text = "━━━━"
-            textSize = 16f
+            text = "━━━━  ВОДИТЕЛЬСКАЯ ПАНЕЛЬ  ▴"
+            textSize = 13f
             gravity = Gravity.CENTER
-            setTextColor(Color.LTGRAY)
+            setTextColor(muted)
+            setPadding(0, dp(5), 0, dp(7))
         }
         bottom.addView(grab)
-        bottom.addView(text("BAKE TAXI", 21f, navy, true))
-        onlineLabel = text("Вы не на линии", 15f, muted, true)
-        onlineLabel.setPadding(0, dp(5), 0, dp(8))
+        bottom.addView(text("BAKE TAXI", 18f, navy, true))
+        onlineLabel = text("Вы не на линии", 14f, muted, true)
+        onlineLabel.setPadding(0, dp(3), 0, dp(3))
         bottom.addView(onlineLabel)
-        gpsLabel = text("Ожидание GPS", 13f, muted, false)
+        gpsLabel = text("Ожидание GPS", 12f, muted, false)
         bottom.addView(gpsLabel)
-        navigationLabel = text("Маршрут не построен", 14f, navy, true)
-        navigationLabel.setPadding(0, dp(8), 0, dp(8))
-        bottom.addView(navigationLabel)
-        bottom.addView(Button(this).apply {
+        val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        bottom.addView(details)
+        grab.setOnClickListener {
+            details.visibility = if (details.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            grab.text = if (details.visibility == View.VISIBLE) "━━━━  СВЕРНУТЬ ПАНЕЛЬ  ▾" else "━━━━  ВОДИТЕЛЬСКАЯ ПАНЕЛЬ  ▴"
+        }
+        details.addView(Button(this).apply {
             text = "ЯЗЫК ГОЛОСА: РУССКИЙ"
             setOnClickListener { chooseNavigationLanguage(this) }
         }, LinearLayout.LayoutParams(-1, dp(42)))
-        bottom.addView(Button(this).apply {
+        details.addView(Button(this).apply {
             text = "СБРОСИТЬ МАРШРУТ"
             setOnClickListener { clearNavigationRoute() }
         }, LinearLayout.LayoutParams(-1, dp(40)))
-        bottom.addView(text("УСЛУГИ И ТАРИФЫ", 13f, navy, true))
+        details.addView(text("УСЛУГИ И ТАРИФЫ", 13f, navy, true))
         val servicesPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         serviceLabels.forEach { (key, label) ->
             val check = CheckBox(this).apply {
@@ -212,26 +228,27 @@ class MainActivity : Activity(), LocationListener {
             }
             servicesPanel.addView(check)
         }
-        bottom.addView(servicesPanel)
+        details.addView(servicesPanel)
         val profileButton = Button(this).apply { text = "ПРОФИЛЬ И НАВИГАТОР"; setOnClickListener { showDriverSettings() } }
-        bottom.addView(profileButton, LinearLayout.LayoutParams(-1, dp(44)))
+        details.addView(profileButton, LinearLayout.LayoutParams(-1, dp(44)))
         onlineButton = Button(this).apply {
             text = "ВЫЙТИ НА ЛИНИЮ"
             setTextColor(navy)
             setBackgroundColor(gold)
             setOnClickListener { toggleOnline() }
         }
-        bottom.addView(onlineButton, LinearLayout.LayoutParams(-1, dp(52)))
+        details.addView(onlineButton, LinearLayout.LayoutParams(-1, dp(52)))
         val refresh = Button(this).apply {
             text = "ОБНОВИТЬ ЗАКАЗЫ"
             setOnClickListener { refreshOrders() }
         }
-        bottom.addView(refresh, LinearLayout.LayoutParams(-1, dp(48)))
+        details.addView(refresh, LinearLayout.LayoutParams(-1, dp(48)))
         ordersContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        bottom.addView(ordersContainer)
-        bottom.addView(text("Заказы загружаются из taxi_orders через Supabase.", 12f, muted, false).apply {
+        details.addView(ordersContainer)
+        details.addView(text("Заказы загружаются из taxi_orders через Supabase.", 12f, muted, false).apply {
             setPadding(0, dp(8), 0, 0)
         })
+        details.visibility = View.GONE
         val bottomParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
         bottomParams.setMargins(dp(10), 0, dp(10), dp(8))
         root.addView(bottom, bottomParams)
