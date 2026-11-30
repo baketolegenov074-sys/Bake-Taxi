@@ -63,25 +63,32 @@ jobs:
             local output_name="$5"
             local icon_source="$6"
 
-            if [[ "$application_id" == "kz.baketaxi.driverapp" ]]; then
-              echo "===== Building native Kotlin/MapLibre driver ====="
-              gradle --no-daemon :driver:assembleRelease
-              mapfile -t driver_apks < <(find driver/build/outputs -type f -name '*.apk' -print)
-              if [[ ${#driver_apks[@]} -ne 1 || ! -s "${driver_apks[0]:-}" ]]; then
-                echo "Expected exactly one native driver APK; found ${#driver_apks[@]}."
-                find driver/build/outputs -maxdepth 6 -type f -print || true
-                exit 1
-              fi
-              cp "${driver_apks[0]}" "dist/${output_name}"
-              test -s "dist/${output_name}"
-              echo "Created native dist/${output_name}"
-              return
-            fi
-
             echo "===== Preparing ${output_name} ====="
             (
               cd "$app_dir"
               flutter create --platforms=android --org kz.baketaxi --project-name "$project_name" .
+
+              if [[ "$application_id" == "kz.baketaxi.driverapp" ]]; then
+                echo "===== Installing native MapLibre Android bridge ====="
+                mkdir -p android/app/src/main/kotlin/kz/baketaxi/driver_taxi
+                cp "$GITHUB_WORKSPACE/apps/driver/android/native/"*.kt android/app/src/main/kotlin/kz/baketaxi/driver_taxi/
+                python3 - <<'PY'
+          import pathlib
+          import re
+          gradle = pathlib.Path("android/app/build.gradle")
+          source = gradle.read_text(encoding="utf-8")
+          if 'org.maplibre.gl:android-sdk:13.7.1' not in source:
+              source += '\n\ndependencies {\n    implementation "org.maplibre.gl:android-sdk:13.7.1"\n    implementation "com.squareup.okhttp3:okhttp:4.12.0"\n    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"\n}\n'
+              gradle.write_text(source, encoding="utf-8")
+          manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          xml = manifest.read_text(encoding="utf-8")
+          marker = '<application'
+          if 'android.permission.ACCESS_NETWORK_STATE' not in xml:
+              xml = xml.replace(marker, '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\\n    ' + marker, 1)
+          manifest.write_text(xml, encoding="utf-8")
+          print("MapLibre Native 13.7.1 dependencies and platform bridge installed.")
+          PY
+              fi
 
               # Keep the approved source image untouched, but prepare a full-size launcher copy.
               python3 -m pip install --quiet pillow
