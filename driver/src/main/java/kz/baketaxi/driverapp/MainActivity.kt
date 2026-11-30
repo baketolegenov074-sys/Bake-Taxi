@@ -343,15 +343,15 @@ class MainActivity : Activity(), LocationListener {
 
         // Announce each threshold once for this step, in approach order.
         val stage = when {
-            distance <= 45f -> 0
-            distance <= 160f -> 1
-            distance <= 500f -> 2
+            distance <= 45f -> 3
+            distance <= 160f -> 2
+            distance <= 500f -> 1
             else -> -1
         }
         if (stage >= 0 && stage > announcedStepStage) {
             val prefix = when (stage) {
-                0 -> "Сейчас. "
-                1 -> "Через 150 метров. "
+                3 -> "Сейчас. "
+                2 -> "Через 150 метров. "
                 else -> "Через 500 метров. "
             }
             navigationVoice?.speak(prefix + instruction)
