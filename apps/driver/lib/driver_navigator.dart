@@ -6,6 +6,7 @@ import 'package:jibek_shared/jibek_shared.dart';
 const _navigatorPreferenceKey = 'driver_default_navigator';
 
 const _navigatorNames = <String, String>{
+  'bake': 'Встроенный BAKE Taxi',
   '2gis': '2ГИС (рекомендуется)',
   'yandex': 'Яндекс Навигатор',
   'google': 'Google Карты',
@@ -21,7 +22,7 @@ class DriverNavigatorPreferenceTile extends StatefulWidget {
 
 class _DriverNavigatorPreferenceTileState
     extends State<DriverNavigatorPreferenceTile> {
-  String _selected = '2gis';
+  String _selected = 'bake';
   bool _loading = true;
 
   @override
@@ -34,7 +35,7 @@ class _DriverNavigatorPreferenceTileState
     final preferences = await SharedPreferences.getInstance();
     if (!mounted) return;
     setState(() {
-      _selected = preferences.getString(_navigatorPreferenceKey) ?? '2gis';
+      _selected = preferences.getString(_navigatorPreferenceKey) ?? 'bake';
       _loading = false;
     });
   }
@@ -116,7 +117,13 @@ Future<void> openDriverNavigation(
   }
 
   final preferences = await SharedPreferences.getInstance();
-  final selected = preferences.getString(_navigatorPreferenceKey) ?? '2gis';
+  final selected = preferences.getString(_navigatorPreferenceKey) ?? 'bake';
+  if (selected == 'bake') {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Встроенный маршрут BAKE уже отображается на карте')),
+    );
+    return;
+  }
   final lat = point.latitude;
   final lon = point.longitude;
 
