@@ -384,6 +384,16 @@ class MainActivity : Activity(), LocationListener {
             Toast.makeText(this, "Для выхода на линию нужен GPS", Toast.LENGTH_LONG).show()
             return
         }
+        if (!online) {
+            val fix = lastGpsLocation
+            val freshGps = fix != null && fix.hasAccuracy() && fix.accuracy <= 35f &&
+                System.currentTimeMillis() - fix.time <= 30_000L
+            if (!freshGps) {
+                startLocationUpdates()
+                Toast.makeText(this, "Ожидание точных координат GPS. Повторите выход на линию после получения фикса.", Toast.LENGTH_LONG).show()
+                return
+            }
+        }
         val next = !online
         onlineButton.isEnabled = false
         screenScope.launch {
@@ -502,12 +512,23 @@ class MainActivity : Activity(), LocationListener {
             try {
                 repository.ensureAnonymousSession()
                 if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
-                    repository.setPresence(true, activeServices)
-                    online = true
-                    onlineLabel.text = "Вы на линии · поиск заказов"
-                    onlineButton.text = "УЙТИ С ЛИНИИ"
-                    startOrderPolling()
-                    refreshOrders()
+                    val fix = lastGpsLocation
+                    val freshGps = fix != null && fix.hasAccuracy() && fix.accuracy <= 35f && System.currentTimeMillis() - fix.time <= 30_000L
+                    if (freshGps) {
+                        repository.setPresence(true, activeServices)
+                        online = true
+                        onlineLabel.text = "Вы на линии · поиск заказов"
+                        onlineButton.text = "УЙТИ С ЛИНИИ"
+                        startOrderPolling()
+                        refreshOrders()
+                    } else {
+                        repository.setPresence(false, emptySet())
+                        prefs.edit().putBoolean("online", false).apply()
+                        online = false
+                        onlineLabel.text = "Нет свежего GPS · офлайн"
+                        onlineButton.text = "ВЫЙТИ НА ЛИНИЮ"
+                        Toast.makeText(this@MainActivity, "Статус сброшен: ожидается точное GPS-положение", Toast.LENGTH_LONG).show()
+                    }
                 }
             } catch (error: Exception) {
                 Toast.makeText(this@MainActivity, error.message ?: "Не удалось восстановить сессию", Toast.LENGTH_LONG).show()
