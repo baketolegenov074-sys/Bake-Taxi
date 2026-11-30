@@ -54,6 +54,30 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
         val point = Point.fromLngLat(location.longitude, location.latitude)
         map?.getStyle { it.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(Feature.fromGeometry(point)) }
     }
+    fun buildDrivingRoute(start: LatLng, end: LatLng): List<Point> {
+        val url = "https://router.project-osrm.org/route/v1/driving/${start.longitude},${start.latitude};${end.longitude},${end.latitude}?overview=full&geometries=geojson"
+        return http.newCall(Request.Builder().url(url).header("User-Agent", "Bake-Taxi-Driver/1.0").build()).execute().use { response ->
+            if (!response.isSuccessful) error("Маршрут недоступен: HTTP ${response.code}")
+            val root = JSONObject(response.body?.string() ?: error("Пустой ответ маршрутизатора"))
+            if (root.optString("code") != "Ok") error(root.optString("message", "Маршрут не найден"))
+            val routes = root.optJSONArray("routes") ?: error("Маршрут не найден")
+            if (routes.length() == 0) error("Маршрут не найден")
+            val coordinates = routes.getJSONObject(0).getJSONObject("geometry").getJSONArray("coordinates")
+            buildList {
+                for (i in 0 until coordinates.length()) {
+                    val pair = coordinates.getJSONArray(i)
+                    add(Point.fromLngLat(pair.getDouble(0), pair.getDouble(1)))
+                }
+            }
+        }
+    }
+    fun followLocation(point: LatLng, bearing: Double = 0.0) {
+        map?.animateCamera(
+            CameraUpdateFactory.newCameraPosition(
+                CameraPosition.Builder().target(point).zoom(17.0).tilt(48.0).bearing(bearing).build()
+            ), 450
+        )
+    }
     fun setRoute(points: List<Point>) {
         map?.getStyle { style ->
             val source = style.getSourceAs<GeoJsonSource>("route-source")
