@@ -59,6 +59,8 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   List<JibekOrderRequest> _orders = [];
   JibekOrderRequest? _activeOrder;
   bool _loadingOrders = false;
+  final Set<String> _notifiedOrderIds = <String>{};
+  final Set<String> _skippedOrderIds = <String>{};
 
   @override
   void initState() {
@@ -114,6 +116,13 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         'latitude': position.latitude,
         'longitude': position.longitude,
       });
+      if (_activeOrder != null) {
+        _nativeMap.invokeMethod('followLocation', {
+          'latitude': position.latitude,
+          'longitude': position.longitude,
+          'bearing': position.heading,
+        });
+      }
     });
   }
 
@@ -217,6 +226,14 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
                   children: [
                     _mapAction(Icons.tune_rounded, 'Настройки поиска',
                         () => showDriverSearchSettings(context)),
+                    if (_activeOrder != null) ...[
+                      const SizedBox(height: 8),
+                      _mapAction(Icons.open_in_new_rounded, 'Открыть выбранный внешний навигатор', () {
+                        final target = _activeOrder!.status == JibekOrderStatus.inProgress
+                            ? _activeOrder!.destination : _activeOrder!.pickup;
+                        openDriverNavigation(context, target);
+                      }),
+                    ],
                     const SizedBox(height: 12),
                     _mapAction(Icons.add, 'Приблизить', () => _zoomMap(1)),
                     const SizedBox(height: 8),
@@ -264,23 +281,17 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
                 padding: const EdgeInsets.fromLTRB(18, 11, 18, 105),
                 children: [
                   Container(
-                    margin: const EdgeInsets.only(bottom: 14),
-                    padding: const EdgeInsets.fromLTRB(16, 15, 16, 15),
-                    decoration: BoxDecoration(color: const Color(0xFF0B1D4D), borderRadius: BorderRadius.circular(20)),
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                    decoration: BoxDecoration(color: const Color(0xFF0B1D4D), borderRadius: BorderRadius.circular(16)),
                     child: Row(children: [
-                      ClipRRect(borderRadius: BorderRadius.circular(12),
-                        child: Image.asset('../driver_icon.png', width: 48, height: 48, fit: BoxFit.cover)),
-                      const SizedBox(width: 11),
-                      const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('Bake Taxi', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
-                        Text('Кабинет водителя', style: TextStyle(color: Color(0xFFD9E0EA), fontSize: 11)),
-                      ])),
-                      Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                        Text(_online ? 'НА ЛИНИИ' : 'ОФЛАЙН',
-                          style: TextStyle(color: _online ? const Color(0xFF8FE0A8) : Colors.white, fontSize: 10, fontWeight: FontWeight.w900)),
-                        Switch(value: _online, onChanged: _loadingOrders ? null : _setOnline,
-                          activeColor: const Color(0xFFFFD400)),
-                      ]),
+                      const Expanded(child: Text('Приём заказов',
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
+                      Text(_online ? 'НА ЛИНИИ' : 'ОФЛАЙН',
+                        style: TextStyle(color: _online ? const Color(0xFF8FE0A8) : Colors.white,
+                          fontSize: 10, fontWeight: FontWeight.w900)),
+                      Switch(value: _online, onChanged: _loadingOrders ? null : _setOnline,
+                        activeColor: const Color(0xFFFFD400)),
                     ]),
                   ),
                   const Text('Сегодня заработок', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: Color(0xFF10243A))),
@@ -601,6 +612,9 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         _activeOrder = accepted;
       });
       _notice('Заказ принят');
+      final target = accepted.status == JibekOrderStatus.inProgress
+          ? accepted.destination : accepted.pickup;
+      await _buildNativeRoute(target);
     } on JibekApiException catch (e) {
       _notice('Не удалось принять: ' + e.message);
       _refreshOrders();
@@ -611,6 +625,26 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     }
   }
 
+
+  Future<void> _buildNativeRoute(JibekGeoPoint target) async {
+    final current = _driverPoint;
+    if (current == null || !target.isValid) {
+      _notice('Нет GPS или координат точки заказа');
+      return;
+    }
+    try {
+      await _nativeMap.invokeMethod('buildRoute', {
+        'startLatitude': current.latitude,
+        'startLongitude': current.longitude,
+        'endLatitude': target.latitude,
+        'endLongitude': target.longitude,
+      });
+    } on PlatformException catch (error) {
+      _notice('Не удалось построить маршрут: ${error.message ?? 'ошибка карты'}');
+    } catch (_) {
+      _notice('Не удалось построить маршрут на карте');
+    }
+  }
 
   JibekOrderStatus? _nextStatus(JibekOrderStatus status) {
     switch (status) {
@@ -715,6 +749,9 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         _activeOrder = updated.status == JibekOrderStatus.completed ? null : updated;
       });
       _notice(updated.status == JibekOrderStatus.completed ? 'Заказ завершён' : _statusLabel(updated.status));
+      if (updated.status == JibekOrderStatus.inProgress) {
+        await _buildNativeRoute(updated.destination);
+      }
       if (_online && updated.status == JibekOrderStatus.completed) _refreshOrders();
     } on JibekApiException catch (e) {
       _notice('Не удалось обновить статус: ' + e.message);
