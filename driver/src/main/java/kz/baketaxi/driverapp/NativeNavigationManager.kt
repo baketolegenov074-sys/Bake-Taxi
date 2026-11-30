@@ -60,7 +60,7 @@ class NativeNavigationManager(context: Context) {
     fun buildRoutes(start: LatLng, end: LatLng): List<RouteResult> {
         // Prefer the embedded offline Valhalla engine. Keep OSRM as an online
         // safety fallback until the Shymkent tile extract is present and validated.
-        val valhallaJson = valhalla.routeRaw(start.latitude, start.longitude, end.latitude, end.longitude)
+        val valhallaJson = runCatching { valhalla.routeRaw(start.latitude, start.longitude, end.latitude, end.longitude) }.getOrNull()
         val responseJson = valhallaJson ?: run {
             val url = "https://router.project-osrm.org/route/v1/driving/${start.longitude},${start.latitude};${end.longitude},${end.latitude}?alternatives=true&steps=true&overview=full&geometries=geojson"
             http.newCall(Request.Builder().url(url).header("User-Agent", "BAKE-Navigator/1.0").build()).execute().use { response ->
