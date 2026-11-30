@@ -130,7 +130,7 @@ class MainActivity : Activity(), LocationListener {
         }
         searchInput = EditText(this).apply {
             hint = "Куда едем? Введите адрес"
-            singleLine = true
+            isSingleLine = true
             textSize = 14f
             setPadding(dp(8), 0, dp(8), 0)
         }
