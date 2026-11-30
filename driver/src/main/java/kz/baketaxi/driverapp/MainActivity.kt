@@ -187,6 +187,10 @@ class MainActivity : Activity(), LocationListener {
             text = "ЯЗЫК ГОЛОСА: РУССКИЙ"
             setOnClickListener { chooseNavigationLanguage(this) }
         }, LinearLayout.LayoutParams(-1, dp(42)))
+        bottom.addView(Button(this).apply {
+            text = "СБРОСИТЬ МАРШРУТ"
+            setOnClickListener { clearNavigationRoute() }
+        }, LinearLayout.LayoutParams(-1, dp(40)))
         bottom.addView(text("УСЛУГИ И ТАРИФЫ", 13f, navy, true))
         val servicesPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         serviceLabels.forEach { (key, label) ->
@@ -293,6 +297,20 @@ class MainActivity : Activity(), LocationListener {
         val firstStep = route.steps.firstOrNull()?.instruction ?: "Следуйте по маршруту"
         Toast.makeText(this, "${"%.1f".format(route.distanceMeters / 1000.0)} км · ${(route.durationSeconds / 60.0).toInt()} мин\n$firstStep", Toast.LENGTH_LONG).show()
     }
+    private fun clearNavigationRoute() {
+        navigationVoice?.stop()
+        routeLines.forEach { line -> map?.removePolyline(line) }
+        routeLines.clear()
+        destinationMarker?.let { marker -> map?.removeMarker(marker) }
+        destinationMarker = null
+        selectedRoute = null
+        activeStepIndex = 0
+        announcedStepStage = -1
+        previousStepDistance = null
+        navigationLabel.text = "Маршрут не построен"
+        Toast.makeText(this, "Маршрут сброшен", Toast.LENGTH_SHORT).show()
+    }
+
     private fun chooseNavigationLanguage(button: Button) {
         val labels = arrayOf("Русский", "Қазақша")
         AlertDialog.Builder(this).setTitle("Язык голосовых подсказок")
