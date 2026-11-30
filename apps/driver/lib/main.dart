@@ -62,10 +62,11 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _nativeMap.setMethodCallHandler((call) async {
+      if (call.method == 'mapReady' && mounted) await _locateDriver();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await requestBakeTaxiPermissions();
-      if (!mounted) return;
-      await _locateDriver();
       if (mounted) await _restoreDriverSession();
     });
   }
