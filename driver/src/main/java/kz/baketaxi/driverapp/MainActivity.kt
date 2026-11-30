@@ -1,0 +1,618 @@
+package kz.baketaxi.driverapp
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import android.widget.CheckBox
+import android.widget.EditText
+import org.maplibre.android.annotations.MarkerOptions
+import org.maplibre.android.annotations.Polyline
+import org.maplibre.android.annotations.PolylineOptions
+import android.app.AlertDialog
+import android.content.SharedPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import org.json.JSONObject
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+
+/**
+ * Native driver shell. No Flutter engine or Flutter view is used in this application.
+ * MapLibre owns map rendering; Android owns the screen and location lifecycle.
+ */
+class MainActivity : Activity(), LocationListener {
+    private val navy = Color.rgb(16, 39, 69)
+    private val gold = Color.rgb(244, 184, 35)
+    private val ink = Color.rgb(30, 42, 56)
+    private val muted = Color.rgb(105, 116, 128)
+    private lateinit var mapView: MapView
+    private var map: MapLibreMap? = null
+    private lateinit var gpsLabel: TextView
+    private lateinit var navigationLabel: TextView
+    private var navigationVoice: NativeNavigationVoice? = null
+    private var announcedStepIndex = -1
+    private var navigationLanguage = "ru"
+    private lateinit var onlineLabel: TextView
+    private var locationManager: LocationManager? = null
+    private val permissionCode = 701
+    private val prefs: SharedPreferences by lazy { getSharedPreferences("bake_driver_native", MODE_PRIVATE) }
+    private var online = false
+    private var polling = false
+    private var locationUpdatesStarted = false
+    private var navigator = "bake"
+    // IDs match JibekServiceType in packages/jibek_shared.
+    private val serviceLabels = linkedMapOf(
+        "cityTaxi" to "Городское такси",
+        "intercity" to "Межгород",
+        "parcel" to "Посылки",
+        "freight" to "Грузовой",
+        "towTruck" to "Эвакуатор",
+        "mobileTire" to "Шиномонтаж"
+    )
+    private val screenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var repository: NativeSupabaseRepository
+    private lateinit var ordersContainer: LinearLayout
+    private lateinit var onlineButton: Button
+    private val activeServices = linkedSetOf<String>()
+    private val navigationManager = NativeNavigationManager()
+    private var lastGpsLocation: Location? = null
+    private var destinationMarker: org.maplibre.android.annotations.Marker? = null
+    private val routeLines = mutableListOf<Polyline>()
+    private var selectedRoute: NativeNavigationManager.RouteResult? = null
+    private lateinit var searchInput: EditText
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = navy
+        window.navigationBarColor = Color.WHITE
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        MapLibre.getInstance(applicationContext)
+        locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
+        repository = NativeSupabaseRepository(this)
+        activeServices.addAll(
+            (prefs.getStringSet("services", setOf("cityTaxi", "intercity", "parcel", "freight", "towTruck", "mobileTire")) ?: emptySet())
+                .filter { serviceLabels.containsKey(it) }
+        )
+        navigator = prefs.getString("driver_default_navigator", "bake") ?: "bake"
+        navigationLanguage = prefs.getString("navigation_voice_language", "ru") ?: "ru"
+        navigationVoice = NativeNavigationVoice(this)
+        buildScreen(savedInstanceState)
+        requestLocationPermission()
+        restoreDriverSession()
+    }
+
+    private fun buildScreen(savedInstanceState: Bundle?) {
+        val root = FrameLayout(this)
+        mapView = MapView(this)
+        mapView.onCreate(savedInstanceState)
+        root.addView(mapView, FrameLayout.LayoutParams(-1, -1))
+        mapView.getMapAsync { mapbox ->
+            map = mapbox
+            mapbox.setStyle(Style.Builder().fromUri("https://styles.maptoolkit.org/street.json")) {
+                mapbox.cameraPosition = CameraPosition.Builder()
+                    .target(LatLng(42.3154, 69.5869)).zoom(13.5).build()
+                mapbox.uiSettings.isCompassEnabled = true
+                mapbox.uiSettings.isAttributionEnabled = true
+            }
+        }
+
+        val searchBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(6), dp(8), dp(6))
+            background = panel(Color.WHITE, 16)
+            elevation = dp(8).toFloat()
+        }
+        searchInput = EditText(this).apply {
+            hint = "Куда едем? Введите адрес"
+            singleLine = true
+            textSize = 14f
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+        searchBar.addView(searchInput, LinearLayout.LayoutParams(0, dp(48), 1f))
+        searchBar.addView(Button(this).apply {
+            text = "НАЙТИ"
+            setOnClickListener { searchAddress(searchInput.text.toString()) }
+        }, LinearLayout.LayoutParams(dp(88), dp(44)))
+        val searchParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
+        searchParams.setMargins(dp(12), dp(12), dp(76), 0)
+        root.addView(searchBar, searchParams)
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            background = panel(Color.WHITE, 18)
+        }
+        controls.addView(action("＋") {
+            map?.let { it.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn()) }
+        })
+        controls.addView(action("－") {
+            map?.let { it.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut()) }
+        })
+        controls.addView(action("◎") { moveToLastLocation() })
+        val controlParams = FrameLayout.LayoutParams(dp(52), -2, Gravity.END or Gravity.TOP)
+        controlParams.setMargins(0, dp(18), dp(14), 0)
+        root.addView(controls, controlParams)
+
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(22))
+            background = panel(Color.WHITE, 24)
+            elevation = dp(12).toFloat()
+        }
+        val grab = TextView(this).apply {
+            text = "━━━━"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+        }
+        bottom.addView(grab)
+        bottom.addView(text("BAKE TAXI", 21f, navy, true))
+        onlineLabel = text("Вы не на линии", 15f, muted, true)
+        onlineLabel.setPadding(0, dp(5), 0, dp(8))
+        bottom.addView(onlineLabel)
+        gpsLabel = text("Ожидание GPS", 13f, muted, false)
+        bottom.addView(gpsLabel)
+        navigationLabel = text("Маршрут не построен", 14f, navy, true)
+        navigationLabel.setPadding(0, dp(8), 0, dp(8))
+        bottom.addView(navigationLabel)
+        bottom.addView(Button(this).apply {
+            text = "ЯЗЫК ГОЛОСА: РУССКИЙ"
+            setOnClickListener { chooseNavigationLanguage(this) }
+        }, LinearLayout.LayoutParams(-1, dp(42)))
+        bottom.addView(text("УСЛУГИ И ТАРИФЫ", 13f, navy, true))
+        val servicesPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        serviceLabels.forEach { (key, label) ->
+            val check = CheckBox(this).apply {
+                text = label
+                isChecked = activeServices.contains(key)
+                setTextColor(ink)
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) activeServices.add(key) else activeServices.remove(key)
+                    prefs.edit().putStringSet("services", activeServices.toSet()).apply()
+                    if (online) updatePresence(true)
+                }
+            }
+            servicesPanel.addView(check)
+        }
+        bottom.addView(servicesPanel)
+        val profileButton = Button(this).apply { text = "ПРОФИЛЬ И НАВИГАТОР"; setOnClickListener { showDriverSettings() } }
+        bottom.addView(profileButton, LinearLayout.LayoutParams(-1, dp(44)))
+        onlineButton = Button(this).apply {
+            text = "ВЫЙТИ НА ЛИНИЮ"
+            setTextColor(navy)
+            setBackgroundColor(gold)
+            setOnClickListener { toggleOnline() }
+        }
+        bottom.addView(onlineButton, LinearLayout.LayoutParams(-1, dp(52)))
+        val refresh = Button(this).apply {
+            text = "ОБНОВИТЬ ЗАКАЗЫ"
+            setOnClickListener { refreshOrders() }
+        }
+        bottom.addView(refresh, LinearLayout.LayoutParams(-1, dp(48)))
+        ordersContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        bottom.addView(ordersContainer)
+        bottom.addView(text("Заказы загружаются из taxi_orders через Supabase.", 12f, muted, false).apply {
+            setPadding(0, dp(8), 0, 0)
+        })
+        val bottomParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
+        bottomParams.setMargins(dp(10), 0, dp(10), dp(8))
+        root.addView(bottom, bottomParams)
+        setContentView(root)
+    }
+
+    private fun searchAddress(query: String) {
+        val clean = query.trim()
+        if (clean.length < 3) { Toast.makeText(this, "Введите минимум 3 символа", Toast.LENGTH_SHORT).show(); return }
+        screenScope.launch {
+            searchInput.isEnabled = false
+            try {
+                val places = kotlinx.coroutines.withContext(Dispatchers.IO) { navigationManager.search(clean) }
+                if (places.isEmpty()) { Toast.makeText(this@MainActivity, "Адрес не найден", Toast.LENGTH_SHORT).show(); return@launch }
+                AlertDialog.Builder(this@MainActivity).setTitle("Результаты поиска")
+                    .setItems(places.map { it.label }.toTypedArray()) { dialog, index -> dialog.dismiss(); selectDestination(places[index]) }
+                    .setNegativeButton("Отмена", null).show()
+            } catch (error: Exception) { Toast.makeText(this@MainActivity, error.message ?: "Ошибка поиска", Toast.LENGTH_LONG).show() }
+            finally { searchInput.isEnabled = true }
+        }
+    }
+
+    private fun selectDestination(place: NativeNavigationManager.Place) {
+        val target = LatLng(place.lat, place.lon)
+        if (navigator != "bake") { launchExternalNavigator(place); return }
+        val current = lastGpsLocation
+        map?.let { mapbox -> destinationMarker?.let { mapbox.removeMarker(it) }; destinationMarker = mapbox.addMarker(MarkerOptions().position(target).title(place.label)); mapbox.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(target, 15.5)) }
+        if (current == null) { Toast.makeText(this, "Ожидание GPS для построения маршрута", Toast.LENGTH_LONG).show(); return }
+        screenScope.launch {
+            try {
+                val routes = kotlinx.coroutines.withContext(Dispatchers.IO) { navigationManager.buildRoutes(LatLng(current.latitude, current.longitude), target) }
+                if (routes.isEmpty()) { Toast.makeText(this@MainActivity, "Маршрут не найден", Toast.LENGTH_LONG).show(); return@launch }
+                val labels = routes.mapIndexed { index, route -> "${index + 1}. ${"%.1f".format(route.distanceMeters / 1000.0)} км · ${(route.durationSeconds / 60.0).toInt()} мин" }.toTypedArray()
+                AlertDialog.Builder(this@MainActivity).setTitle("Выберите маршрут").setItems(labels) { dialog, index -> dialog.dismiss(); showRoute(routes[index]) }.setNegativeButton("Отмена", null).show()
+            } catch (error: Exception) { Toast.makeText(this@MainActivity, error.message ?: "Ошибка построения маршрута", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun launchExternalNavigator(place: NativeNavigationManager.Place) {
+        val lat = place.lat
+        val lon = place.lon
+        val uri = when (navigator) {
+            "2gis" -> android.net.Uri.parse("dgis://2gis.ru/routeSearch/rsType/car/to/$lat,$lon")
+            "yandex" -> android.net.Uri.parse("yandexnavi://build_route_on_map?lat_to=$lat&lon_to=$lon")
+            "google" -> android.net.Uri.parse("google.navigation:q=$lat,$lon&mode=d")
+            else -> android.net.Uri.parse("geo:$lat,$lon?q=$lat,$lon(${android.net.Uri.encode(place.label)})")
+        }
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+        try {
+            startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            val fallback = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lon&travelmode=driving"))
+            try { startActivity(fallback) } catch (_: Exception) { Toast.makeText(this, "Навигатор не найден", Toast.LENGTH_LONG).show() }
+        }
+    }
+    private fun showRoute(route: NativeNavigationManager.RouteResult) {
+        val mapbox = map ?: return
+        routeLines.forEach { mapbox.removePolyline(it) }; routeLines.clear()
+        val points = route.points.map { LatLng(it.latitude(), it.longitude()) }
+        if (points.size < 2) return
+        routeLines.add(mapbox.addPolyline(PolylineOptions().addAll(points).color(Color.rgb(25, 105, 220)).width(6f)))
+        selectedRoute = route
+        announcedStepIndex = -1
+        navigationLabel.text = route.steps.firstOrNull()?.instruction ?: "Следуйте по маршруту"
+        val bounds = org.maplibre.android.geometry.LatLngBounds.Builder().includes(points).build()
+        mapbox.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds, dp(48)))
+        val firstStep = route.steps.firstOrNull()?.instruction ?: "Следуйте по маршруту"
+        Toast.makeText(this, "${"%.1f".format(route.distanceMeters / 1000.0)} км · ${(route.durationSeconds / 60.0).toInt()} мин\n$firstStep", Toast.LENGTH_LONG).show()
+    }
+    private fun chooseNavigationLanguage(button: Button) {
+        val labels = arrayOf("Русский", "Қазақша")
+        AlertDialog.Builder(this).setTitle("Язык голосовых подсказок")
+            .setSingleChoiceItems(labels, if (navigationLanguage == "kk") 1 else 0) { dialog, which ->
+                val code = if (which == 1) "kk" else "ru"
+                val accepted = navigationVoice?.setLanguage(code) ?: false
+                if (!accepted) Toast.makeText(this, "Язык не поддерживается установленным голосом Android", Toast.LENGTH_LONG).show()
+                else { navigationLanguage = code; prefs.edit().putString("navigation_voice_language", code).apply(); button.text = if (code == "kk") "ЯЗЫК ГОЛОСА: ҚАЗАҚША" else "ЯЗЫК ГОЛОСА: РУССКИЙ" }
+                dialog.dismiss()
+            }.setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun updateNavigationGuidance(location: Location) {
+        val route = selectedRoute ?: return
+        if (route.steps.isEmpty()) return
+        var nearestIndex = -1
+        var nearestDistance = Float.MAX_VALUE
+        for (index in route.steps.indices) {
+            val step = route.steps[index]
+            val target = Location("route-step").apply { latitude = step.latitude; longitude = step.longitude }
+            val distance = location.distanceTo(target)
+            if (distance < nearestDistance) { nearestDistance = distance; nearestIndex = index }
+        }
+        if (nearestIndex < 0) return
+        val step = route.steps[nearestIndex]
+        val instruction = if (navigationLanguage == "kk") step.instructionKazakh else step.instruction
+        navigationLabel.text = if (nearestDistance >= 1000f) "${"%.1f".format(nearestDistance / 1000f)} км · $instruction" else "${nearestDistance.toInt()} м · $instruction"
+        val announceAt = when { nearestDistance <= 45f -> 0; nearestDistance <= 160f -> 1; nearestDistance <= 500f -> 2; else -> -1 }
+        if (announceAt >= 0 && nearestIndex != announcedStepIndex) {
+            val prefix = when (announceAt) { 0 -> "Сейчас. "; 1 -> "Через 150 метров. "; else -> "Через 500 метров. " }
+            navigationVoice?.speak(prefix + instruction)
+            announcedStepIndex = nearestIndex
+        }
+    }
+    private fun toggleOnline() {
+        if (!online && activeServices.isEmpty()) {
+            Toast.makeText(this, "Выберите хотя бы одну услугу", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!hasLocationPermission()) {
+            requestLocationPermission()
+            Toast.makeText(this, "Для выхода на линию нужен GPS", Toast.LENGTH_LONG).show()
+            return
+        }
+        val next = !online
+        onlineButton.isEnabled = false
+        screenScope.launch {
+            try {
+                repository.setPresence(next, activeServices)
+                online = next
+                prefs.edit().putBoolean("online", online).apply()
+                onlineLabel.text = if (online) "Вы на линии · поиск заказов" else "Вы не на линии"
+                onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "ВЫЙТИ НА ЛИНИЮ"
+                if (online) { refreshOrders(); startOrderPolling() }
+                else { polling = false; ordersContainer.removeAllViews() }
+            } catch (error: Exception) {
+                Toast.makeText(this@MainActivity, error.message ?: "Ошибка Supabase", Toast.LENGTH_LONG).show()
+            } finally {
+                onlineButton.isEnabled = true
+            }
+        }
+    }
+
+    private fun refreshOrders() {
+        if (!online) {
+            Toast.makeText(this, "Сначала выйдите на линию", Toast.LENGTH_SHORT).show()
+            return
+        }
+        screenScope.launch {
+            try {
+                val active = repository.activeDriverOrder()
+                if (active != null) {
+                    currentOrderId = active.optString("id")
+                    renderActiveOrder(active)
+                    return@launch
+                }
+                val orders = repository.availableOrders(activeServices)
+                ordersContainer.removeAllViews()
+                if (orders.length() == 0) {
+                    ordersContainer.addView(text("Новых заказов пока нет", 14f, muted, false))
+                }
+                for (i in 0 until orders.length()) {
+                    val order = orders.getJSONObject(i)
+                    val pickup = order.optJSONObject("pickup") ?: JSONObject()
+                    val destination = order.optJSONObject("destination") ?: JSONObject()
+                    val card = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                        background = panel(Color.rgb(245, 247, 250), 14)
+                    }
+                    card.addView(text("Заказ · ${serviceLabel(order.optString("service"))}", 15f, navy, true))
+                    card.addView(text(
+                        "${pickup.optString("address", "Точка подачи")} → ${destination.optString("address", "Назначение")}",
+                        13f, ink, false
+                    ))
+                    card.addView(text("${order.optInt("price_kzt", 250)} ₸", 14f, ink, true))
+                    val accept = Button(this@MainActivity).apply {
+                        text = "ПРИНЯТЬ ЗАКАЗ"
+                        setOnClickListener { acceptOrder(order.optString("id"), this) }
+                    }
+                    card.addView(accept)
+                    val params = LinearLayout.LayoutParams(-1, -2)
+                    params.topMargin = dp(8)
+                    ordersContainer.addView(card, params)
+                }
+            } catch (error: Exception) {
+                Toast.makeText(this@MainActivity, error.message ?: "Ошибка загрузки заказов", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun renderActiveOrder(order: JSONObject) {
+        ordersContainer.removeAllViews()
+        val pickup = order.optJSONObject("pickup") ?: JSONObject()
+        val destination = order.optJSONObject("destination") ?: JSONObject()
+        ordersContainer.addView(text("АКТИВНЫЙ ЗАКАЗ · ${order.optString("status")}", 16f, navy, true))
+        ordersContainer.addView(text("${pickup.optString("address")} → ${destination.optString("address")}", 13f, ink, false))
+        val next = when (order.optString("status")) { "accepted" -> "driverArriving"; "driverArriving" -> "inProgress"; "inProgress" -> "completed"; else -> "" }
+        if (next.isNotBlank()) addStatusButton(when(next) { "driverArriving" -> "ВОДИТЕЛЬ ПРИБЫЛ"; "inProgress" -> "ПОЕЗДКА НАЧАТА"; else -> "ЗАВЕРШИТЬ ЗАКАЗ" }, next)
+    }
+
+    private fun acceptOrder(orderId: String, button: Button) {
+        button.isEnabled = false
+        screenScope.launch {
+            try {
+                val order = repository.acceptOrder(orderId)
+                currentOrderId = orderId
+                renderActiveOrder(order)
+            } catch (error: Exception) {
+                button.isEnabled = true
+                Toast.makeText(this@MainActivity, error.message ?: "Не удалось принять заказ", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun addStatusButton(label: String, status: String) {
+        val button = Button(this).apply {
+            text = label
+            setOnClickListener {
+                isEnabled = false
+                screenScope.launch {
+                    try {
+                        val result = repository.updateOrderStatus(currentOrderId, status)
+                        text = "Статус: ${result.optString("status")}"
+                        if (status == "completed") { currentOrderId = ""; refreshOrders() }
+                    } catch (error: Exception) {
+                        isEnabled = true
+                        Toast.makeText(this@MainActivity, error.message ?: "Ошибка статуса", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        ordersContainer.addView(button)
+    }
+
+    private var currentOrderId: String = ""
+
+    private fun restoreDriverSession() {
+        screenScope.launch {
+            try {
+                repository.ensureAnonymousSession()
+                if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
+                    repository.setPresence(true, activeServices)
+                    online = true
+                    onlineLabel.text = "Вы на линии · поиск заказов"
+                    onlineButton.text = "УЙТИ С ЛИНИИ"
+                    startOrderPolling()
+                    refreshOrders()
+                }
+            } catch (error: Exception) {
+                Toast.makeText(this@MainActivity, error.message ?: "Не удалось восстановить сессию", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun updatePresence(value: Boolean) {
+        screenScope.launch {
+            try { repository.setPresence(value, activeServices) }
+            catch (error: Exception) { Toast.makeText(this@MainActivity, error.message ?: "Ошибка тарифов", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun startOrderPolling() {
+        if (polling) return
+        polling = true
+        screenScope.launch {
+            while (polling && online) {
+                delay(8000)
+                if (polling && online && currentOrderId.isBlank()) refreshOrders()
+            }
+        }
+    }
+
+    private fun showDriverSettings() {
+        val keys = listOf("bake", "2gis", "yandex", "google", "profile")
+        val labels = arrayOf("BAKE Навигатор (встроенный)", "2ГИС", "Яндекс Навигатор", "Google Карты", "Профиль водителя")
+        AlertDialog.Builder(this).setTitle("Профиль и навигатор")
+            .setSingleChoiceItems(labels, keys.indexOf(navigator).coerceAtLeast(0)) { dialog, which ->
+                if (which == 4) { dialog.dismiss(); showProfile() }
+                else { navigator = keys[which]; prefs.edit().putString("driver_default_navigator", navigator).apply(); dialog.dismiss() }
+            }.setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun showProfile() {
+        val services = activeServices.mapNotNull { serviceLabels[it] }.joinToString(", ")
+        AlertDialog.Builder(this).setTitle("Профиль водителя")
+            .setMessage("BAKE TAXI\nУслуги: $services\nНавигатор: $navigator\nСессия Supabase: ${repository.userId ?: "не подключена"}")
+            .setPositiveButton("ОК", null).show()
+    }
+    private fun serviceLabel(service: String) = when (service) {
+        "cityTaxi" -> "Городское такси"
+        "intercity" -> "Межгород"
+        "parcel" -> "Доставка"
+        "freight" -> "Грузовой"
+        "towTruck" -> "Эвакуатор"
+        "mobileTire" -> "Шиномонтаж"
+        else -> service
+    }
+
+    private fun action(label: String, callback: () -> Unit): TextView =
+        text(label, 24f, navy, true).apply {
+            gravity = Gravity.CENTER
+            minWidth = dp(38)
+            minHeight = dp(42)
+            setOnClickListener { callback() }
+        }
+
+    private fun text(value: String, size: Float, color: Int, bold: Boolean) =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+
+    private fun panel(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun hasLocationPermission() =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestLocationPermission() {
+        if (!hasLocationPermission()) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                permissionCode
+            )
+        } else startLocationUpdates()
+    }
+
+    private fun startLocationUpdates() {
+        if (locationUpdatesStarted) return
+        try {
+            val manager = locationManager ?: return
+            if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+                ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+            val providers = manager.getProviders(true)
+            providers.forEach { provider ->
+                manager.requestLocationUpdates(provider, 1000L, 1f, this)
+                manager.getLastKnownLocation(provider)?.let { onLocationChanged(it) }
+            }
+            locationUpdatesStarted = providers.isNotEmpty()
+        } catch (_: SecurityException) {
+            gpsLabel.text = "Нет разрешения на GPS"
+        }
+    }
+
+    override fun onLocationChanged(location: Location) {
+        lastGpsLocation = Location(location)
+        updateNavigationGuidance(location)
+        gpsLabel.text = "GPS: %.5f, %.5f · ±%.0f м".format(location.latitude, location.longitude, location.accuracy)
+        val point = LatLng(location.latitude, location.longitude)
+        map?.let { current ->
+            current.locationComponent.let { component ->
+                if (current.style != null && hasLocationPermission()) {
+                    try {
+                        if (!component.isLocationComponentActivated) {
+                            component.activateLocationComponent(
+                                org.maplibre.android.location.LocationComponentActivationOptions.builder(this, current.style!!)
+                                    .useDefaultLocationEngine(true).build()
+                            )
+                            component.isLocationComponentEnabled = true
+                            component.cameraMode = org.maplibre.android.location.modes.CameraMode.TRACKING
+                        }
+                    } catch (_: Exception) {
+                        current.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLng(point))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun moveToLastLocation() {
+        try {
+            val manager = locationManager ?: return
+            if (!hasLocationPermission()) { requestLocationPermission(); return }
+            val last = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            if (last == null) {
+                Toast.makeText(this, "Ожидание координат GPS", Toast.LENGTH_SHORT).show()
+            } else {
+                map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(
+                    LatLng(last.latitude, last.longitude), 16.0
+                ))
+            }
+        } catch (_: SecurityException) { }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == permissionCode && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) startLocationUpdates()
+    }
+
+    override fun onStart() { super.onStart(); mapView.onStart(); if (hasLocationPermission()) startLocationUpdates() }
+    override fun onResume() { super.onResume(); mapView.onResume() }
+    override fun onPause() { mapView.onPause(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; super.onPause() }
+    override fun onStop() { mapView.onStop(); super.onStop() }
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
+    override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
+    override fun onDestroy() { polling = false; navigationVoice?.release(); navigationVoice = null; screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; mapView.onDestroy(); super.onDestroy() }
+}
