@@ -983,13 +983,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           child: LayoutBuilder(builder: (context, constraints) {
             final mapHeight = constraints.maxHeight * 0.55;
             return Column(children: [
-              SizedBox(height: mapHeight, width: double.infinity, child: Material(child: InkWell(
-                onTap: () => _openMapPicker(destination: true),
-                child: Stack(fit: StackFit.expand, children: [
-                  _mapView(),
-                  Positioned(left: 12, bottom: 12, child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)), child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.touch_app_rounded, size: 17), SizedBox(width: 6), Text('Нажмите, чтобы выбрать точку')]))),
-                ]),
-              ))),
+              SizedBox(height: mapHeight, width: double.infinity, child: Stack(fit: StackFit.expand, children: [
+                _mapView(),
+                Positioned(left: 12, bottom: 12, child: IgnorePointer(child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)), child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.touch_app_rounded, size: 17), SizedBox(width: 6), Text('Нажмите на карту, чтобы выбрать точку')])))),
+              ])),
               Expanded(child: _activeOrder == null ? _orderPanel() : _activeOrderPanel()),
             ]);
           }),
