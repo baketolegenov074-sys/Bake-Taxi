@@ -38,6 +38,7 @@ class SupabaseJibekOrderRepository implements JibekOrderRepository {
         'stops': order.stops.map((point) => point.toJson()).toList(),
         'vehicle_class': order.vehicleClass,
         'note': order.note,
+        'price_kzt': order.priceKzt,
       };
 
   @override
@@ -112,31 +113,29 @@ class SupabaseJibekOrderRepository implements JibekOrderRepository {
     required Set<JibekServiceType> services,
   }) async {
     final userId = await requireJibekUserId();
+    final serviceNames = services.map((service) => service.name).toList();
     final profile = await _client
         .from('taxi_drivers')
         .select('approval_status')
         .eq('user_id', userId)
         .maybeSingle();
 
+    // Temporary test mode: anonymous test-driver accounts are enabled
+    // automatically, without a registration form or admin approval.
     if (profile == null) {
       await _client.from('taxi_drivers').insert({
         'user_id': userId,
-        'approval_status': 'pending',
-        'services': services.map((service) => service.name).toList(),
-        'is_online': false,
+        'approval_status': 'approved',
+        'services': serviceNames,
+        'is_online': isOnline,
       });
-      throw const JibekApiException(
-        'Анкета водителя отправлена. Ожидается подтверждение администратора.',
-      );
+      return;
     }
-    if (profile['approval_status'] != 'approved') {
-      throw const JibekApiException(
-        'Доступ водителя ещё не подтверждён администратором.',
-      );
-    }
+
     await _client.from('taxi_drivers').update({
+      'approval_status': 'approved',
       'is_online': isOnline,
-      'services': services.map((service) => service.name).toList(),
+      'services': serviceNames,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     }).eq('user_id', userId);
   }

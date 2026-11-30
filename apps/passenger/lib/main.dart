@@ -1059,7 +1059,7 @@ class ServiceSelectionPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final options = <(String, String, String, JibekServiceType)>[
       ('Доставка / Посылка', 'delivery.png', 'от 1 000 ₸', JibekServiceType.parcel),
-      ('Грузовой', 'cargo.png', 'По тарифу', JibekServiceType.freight),
+      ('Грузовой', 'cargo.png', '100 ₸/км', JibekServiceType.freight),
       ('Эвакуатор', 'tow.png', 'По тарифу', JibekServiceType.towTruck),
       ('Шиномонтаж', 'tire.png', 'По тарифу', JibekServiceType.mobileTire),
     ];
