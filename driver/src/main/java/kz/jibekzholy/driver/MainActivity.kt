@@ -54,6 +54,7 @@ class MainActivity : Activity(), LocationListener {
     private val prefs: SharedPreferences by lazy { getSharedPreferences("bake_driver_native", MODE_PRIVATE) }
     private var online = false
     private var polling = false
+    private var locationUpdatesStarted = false
     private var navigator = "bake"
     // IDs match JibekServiceType in packages/jibek_shared.
     private val serviceLabels = linkedMapOf(
@@ -181,6 +182,10 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun toggleOnline() {
+        if (!online && activeServices.isEmpty()) {
+            Toast.makeText(this, "Выберите хотя бы одну услугу", Toast.LENGTH_LONG).show()
+            return
+        }
         if (!hasLocationPermission()) {
             requestLocationPermission()
             Toast.makeText(this, "Для выхода на линию нужен GPS", Toast.LENGTH_LONG).show()
@@ -399,6 +404,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun startLocationUpdates() {
+        if (locationUpdatesStarted) return
         try {
             val manager = locationManager ?: return
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
@@ -408,6 +414,7 @@ class MainActivity : Activity(), LocationListener {
                 manager.requestLocationUpdates(provider, 1000L, 1f, this)
                 manager.getLastKnownLocation(provider)?.let { onLocationChanged(it) }
             }
+            locationUpdatesStarted = providers.isNotEmpty()
         } catch (_: SecurityException) {
             gpsLabel.text = "Нет разрешения на GPS"
         }
@@ -459,9 +466,9 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onStart() { super.onStart(); mapView.onStart(); if (hasLocationPermission()) startLocationUpdates() }
     override fun onResume() { super.onResume(); mapView.onResume() }
-    override fun onPause() { mapView.onPause(); locationManager?.removeUpdates(this); super.onPause() }
+    override fun onPause() { mapView.onPause(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; super.onPause() }
     override fun onStop() { mapView.onStop(); super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
-    override fun onDestroy() { polling = false; screenScope.cancel(); locationManager?.removeUpdates(this); mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { polling = false; screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; mapView.onDestroy(); super.onDestroy() }
 }
