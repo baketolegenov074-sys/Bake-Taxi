@@ -52,6 +52,10 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var mapView: MapView
     private var map: MapLibreMap? = null
     private lateinit var gpsLabel: TextView
+    private lateinit var navigationLabel: TextView
+    private var navigationVoice: NativeNavigationVoice? = null
+    private var announcedStepIndex = -1
+    private var navigationLanguage = "ru"
     private lateinit var onlineLabel: TextView
     private var locationManager: LocationManager? = null
     private val permissionCode = 701
@@ -94,6 +98,8 @@ class MainActivity : Activity(), LocationListener {
                 .filter { serviceLabels.containsKey(it) }
         )
         navigator = prefs.getString("driver_default_navigator", "bake") ?: "bake"
+        navigationLanguage = prefs.getString("navigation_voice_language", "ru") ?: "ru"
+        navigationVoice = NativeNavigationVoice(this)
         buildScreen(savedInstanceState)
         requestLocationPermission()
         restoreDriverSession()
@@ -172,6 +178,13 @@ class MainActivity : Activity(), LocationListener {
         bottom.addView(onlineLabel)
         gpsLabel = text("Ожидание GPS", 13f, muted, false)
         bottom.addView(gpsLabel)
+        navigationLabel = text("Маршрут не построен", 14f, navy, true)
+        navigationLabel.setPadding(0, dp(8), 0, dp(8))
+        bottom.addView(navigationLabel)
+        bottom.addView(Button(this).apply {
+            text = "ЯЗЫК ГОЛОСА: РУССКИЙ"
+            setOnClickListener { chooseNavigationLanguage(this) }
+        }, LinearLayout.LayoutParams(-1, dp(42)))
         bottom.addView(text("УСЛУГИ И ТАРИФЫ", 13f, navy, true))
         val servicesPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         serviceLabels.forEach { (key, label) ->
@@ -251,10 +264,46 @@ class MainActivity : Activity(), LocationListener {
         if (points.size < 2) return
         routeLines.add(mapbox.addPolyline(PolylineOptions().addAll(points).color(Color.rgb(25, 105, 220)).width(6f)))
         selectedRoute = route
+        announcedStepIndex = -1
+        navigationLabel.text = route.steps.firstOrNull()?.instruction ?: "Следуйте по маршруту"
         val bounds = org.maplibre.android.geometry.LatLngBounds.Builder().includes(points).build()
         mapbox.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds, dp(48)))
         val firstStep = route.steps.firstOrNull()?.instruction ?: "Следуйте по маршруту"
         Toast.makeText(this, "${"%.1f".format(route.distanceMeters / 1000.0)} км · ${(route.durationSeconds / 60.0).toInt()} мин\n$firstStep", Toast.LENGTH_LONG).show()
+    }
+    private fun chooseNavigationLanguage(button: Button) {
+        val labels = arrayOf("Русский", "Қазақша")
+        AlertDialog.Builder(this).setTitle("Язык голосовых подсказок")
+            .setSingleChoiceItems(labels, if (navigationLanguage == "kk") 1 else 0) { dialog, which ->
+                val code = if (which == 1) "kk" else "ru"
+                val accepted = navigationVoice?.setLanguage(code) ?: false
+                if (!accepted) Toast.makeText(this, "Язык не поддерживается установленным голосом Android", Toast.LENGTH_LONG).show()
+                else { navigationLanguage = code; prefs.edit().putString("navigation_voice_language", code).apply(); button.text = if (code == "kk") "ЯЗЫК ГОЛОСА: ҚАЗАҚША" else "ЯЗЫК ГОЛОСА: РУССКИЙ" }
+                dialog.dismiss()
+            }.setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun updateNavigationGuidance(location: Location) {
+        val route = selectedRoute ?: return
+        if (route.steps.isEmpty()) return
+        var nearestIndex = -1
+        var nearestDistance = Float.MAX_VALUE
+        for (index in route.steps.indices) {
+            val step = route.steps[index]
+            val target = Location("route-step").apply { latitude = step.latitude; longitude = step.longitude }
+            val distance = location.distanceTo(target)
+            if (distance < nearestDistance) { nearestDistance = distance; nearestIndex = index }
+        }
+        if (nearestIndex < 0) return
+        val step = route.steps[nearestIndex]
+        val instruction = if (navigationLanguage == "kk") step.instructionKazakh else step.instruction
+        navigationLabel.text = if (nearestDistance >= 1000f) "${"%.1f".format(nearestDistance / 1000f)} км · $instruction" else "${nearestDistance.toInt()} м · $instruction"
+        val announceAt = when { nearestDistance <= 45f -> 0; nearestDistance <= 160f -> 1; nearestDistance <= 500f -> 2; else -> -1 }
+        if (announceAt >= 0 && nearestIndex != announcedStepIndex) {
+            val prefix = when (announceAt) { 0 -> "Сейчас. "; 1 -> "Через 150 метров. "; else -> "Через 500 метров. " }
+            navigationVoice?.speak(prefix + instruction)
+            announcedStepIndex = nearestIndex
+        }
     }
     private fun toggleOnline() {
         if (!online && activeServices.isEmpty()) {
@@ -497,6 +546,7 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         lastGpsLocation = Location(location)
+        updateNavigationGuidance(location)
         gpsLabel.text = "GPS: %.5f, %.5f · ±%.0f м".format(location.latitude, location.longitude, location.accuracy)
         val point = LatLng(location.latitude, location.longitude)
         map?.let { current ->
@@ -546,5 +596,5 @@ class MainActivity : Activity(), LocationListener {
     override fun onStop() { mapView.onStop(); super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
-    override fun onDestroy() { polling = false; screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { polling = false; navigationVoice?.release(); navigationVoice = null; screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; mapView.onDestroy(); super.onDestroy() }
 }
