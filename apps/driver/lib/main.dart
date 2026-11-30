@@ -776,12 +776,22 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
       return;
     }
     try {
-      await _nativeMap.invokeMethod('buildRoute', {
+      final route = await _nativeMap.invokeMapMethod<String, dynamic>('buildNavigationRoute', {
         'startLatitude': current.latitude,
         'startLongitude': current.longitude,
         'endLatitude': target.latitude,
         'endLongitude': target.longitude,
       });
+      if (route != null && mounted) {
+        final distance = (route['distanceMeters'] as num?)?.round() ?? 0;
+        final duration = (route['durationSeconds'] as num?)?.round() ?? 0;
+        final steps = (route['steps'] as List?) ?? const [];
+        final first = steps.isNotEmpty ? (steps.first as Map)['instruction']?.toString() : null;
+        if (first != null && first.isNotEmpty) {
+          await _nativeMap.invokeMethod('speakNavigationInstruction', {'text': first, 'language': 'ru'});
+        }
+        _notice('Маршрут: ${(distance / 1000).toStringAsFixed(1)} км · ${(duration / 60).round()} мин');
+      }
     } on PlatformException catch (error) {
       _notice('Не удалось построить маршрут: ${error.message ?? 'ошибка карты'}');
     } catch (_) {
