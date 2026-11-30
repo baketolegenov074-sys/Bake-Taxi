@@ -7,6 +7,8 @@ import io.flutter.plugin.platform.PlatformViewRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : FlutterActivity() {
     private val mapScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -35,6 +37,39 @@ class MainActivity : FlutterActivity() {
                         else {
                             val location = android.location.Location("flutter").apply { latitude = lat; longitude = lon }
                             mapEngine.updateRealLocation(location); result.success(null)
+                        }
+                    }
+                    "followLocation" -> {
+                        val lat = (call.argument<Number>("latitude") ?: 0).toDouble()
+                        val lon = (call.argument<Number>("longitude") ?: 0).toDouble()
+                        val bearing = (call.argument<Number>("bearing") ?: 0).toDouble()
+                        mapEngine.followLocation(org.maplibre.android.geometry.LatLng(lat, lon), bearing)
+                        result.success(null)
+                    }
+                    "buildRoute" -> {
+                        val startLat = call.argument<Number>("startLatitude")?.toDouble()
+                        val startLon = call.argument<Number>("startLongitude")?.toDouble()
+                        val endLat = call.argument<Number>("endLatitude")?.toDouble()
+                        val endLon = call.argument<Number>("endLongitude")?.toDouble()
+                        if (startLat == null || startLon == null || endLat == null || endLon == null) {
+                            result.error("ARGUMENT", "Route coordinates missing", null)
+                        } else {
+                            mapScope.launch {
+                                try {
+                                    val points = withContext(Dispatchers.IO) {
+                                        mapEngine.buildDrivingRoute(
+                                            org.maplibre.android.geometry.LatLng(startLat, startLon),
+                                            org.maplibre.android.geometry.LatLng(endLat, endLon)
+                                        )
+                                    }
+                                    mapEngine.setRoute(points)
+                                    mapEngine.setDestination(org.maplibre.android.geometry.LatLng(endLat, endLon))
+                                    mapEngine.cameraTo(org.maplibre.android.geometry.LatLng(startLat, startLon), 16.5)
+                                    result.success(mapOf("points" to points.size))
+                                } catch (error: Exception) {
+                                    result.error("ROUTE", error.message ?: "Не удалось построить маршрут", null)
+                                }
+                            }
                         }
                     }
                     "setRoute" -> {
