@@ -244,6 +244,7 @@ class MainActivity : Activity(), LocationListener {
 
     private fun selectDestination(place: NativeNavigationManager.Place) {
         val target = LatLng(place.lat, place.lon)
+        if (navigator != "bake") { launchExternalNavigator(place); return }
         val current = lastGpsLocation
         map?.let { mapbox -> destinationMarker?.let { mapbox.removeMarker(it) }; destinationMarker = mapbox.addMarker(MarkerOptions().position(target).title(place.label)); mapbox.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(target, 15.5)) }
         if (current == null) { Toast.makeText(this, "Ожидание GPS для построения маршрута", Toast.LENGTH_LONG).show(); return }
@@ -257,6 +258,23 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
+    private fun launchExternalNavigator(place: NativeNavigationManager.Place) {
+        val lat = place.lat
+        val lon = place.lon
+        val uri = when (navigator) {
+            "2gis" -> android.net.Uri.parse("dgis://2gis.ru/routeSearch/rsType/car/to/$lat,$lon")
+            "yandex" -> android.net.Uri.parse("yandexnavi://build_route_on_map?lat_to=$lat&lon_to=$lon")
+            "google" -> android.net.Uri.parse("google.navigation:q=$lat,$lon&mode=d")
+            else -> android.net.Uri.parse("geo:$lat,$lon?q=$lat,$lon(${android.net.Uri.encode(place.label)})")
+        }
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+        try {
+            startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            val fallback = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lon&travelmode=driving"))
+            try { startActivity(fallback) } catch (_: Exception) { Toast.makeText(this, "Навигатор не найден", Toast.LENGTH_LONG).show() }
+        }
+    }
     private fun showRoute(route: NativeNavigationManager.RouteResult) {
         val mapbox = map ?: return
         routeLines.forEach { mapbox.removePolyline(it) }; routeLines.clear()
