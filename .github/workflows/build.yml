@@ -34,6 +34,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Gradle for native driver
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -58,6 +63,15 @@ jobs:
             local app_label="$4"
             local output_name="$5"
             local icon_source="$6"
+
+            if [[ "$application_id" == "kz.baketaxi.driverapp" ]]; then
+              echo "===== Building native Kotlin/MapLibre driver ====="
+              gradle --no-daemon :driver:assembleRelease
+              cp "driver/build/outputs/apk/release/driver-release.apk" "dist/$output_name"
+              test -s "dist/$output_name"
+              echo "Created native dist/$output_name"
+              return
+            fi
 
             echo "===== Preparing ${output_name} ====="
             (
