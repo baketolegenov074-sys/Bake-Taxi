@@ -51,7 +51,8 @@ class NativeSupabaseRepository(context: Context) {
         val raw = listOf(
             "flutter.supabase.auth.token",
             "supabase.auth.token",
-            "flutter.supabase.auth.token"
+            "flutter.sb-cnyshqvdonqhkkcqgucf-auth-token",
+            "sb-cnyshqvdonqhkkcqgucf-auth-token"
         ).firstNotNullOfOrNull { key ->
             legacy.all[key] as? String
         } ?: return
