@@ -32,6 +32,7 @@ class NativeSupabaseRepository(context: Context) {
         .build()
 
     @Volatile private var accessToken: String? = prefs.getString("access_token", null)
+    @Volatile private var refreshToken: String? = prefs.getString("refresh_token", null)
     @Volatile var userId: String? = prefs.getString("user_id", null)
         private set
 
@@ -48,12 +49,14 @@ class NativeSupabaseRepository(context: Context) {
         val json = JSONObject(response)
         val token = json.optString("access_token")
         val id = json.optJSONObject("user")?.optString("id").orEmpty()
+        val refresh = json.optString("refresh_token")
         if (token.isBlank() || id.isBlank()) {
             throw IOException("Supabase не выдал anonymous JWT. Проверьте Anonymous Sign-ins.")
         }
         accessToken = token
+        refreshToken = refresh
         userId = id
-        prefs.edit().putString("access_token", token).putString("user_id", id).apply()
+        prefs.edit().putString("access_token", token).putString("refresh_token", refresh).putString("user_id", id).apply()
         id
     }
 
@@ -115,15 +118,53 @@ class NativeSupabaseRepository(context: Context) {
             .header("Authorization", "Bearer ${accessToken ?: PUBLISHABLE_KEY}")
             .header("Content-Type", "application/json")
 
+    @Synchronized
+    @Throws(IOException::class)
+    private fun refreshAccessToken(): Boolean {
+        val refresh = refreshToken ?: return false
+        val body = JSONObject().put("refresh_token", refresh).toString().toRequestBody(JSON)
+        val request = Request.Builder()
+            .url("$BASE/auth/v1/token?grant_type=refresh_token")
+            .header("apikey", PUBLISHABLE_KEY)
+            .header("Content-Type", "application/json")
+            .post(body)
+            .build()
+        http.newCall(request).execute().use { response ->
+            val payload = response.body?.string().orEmpty()
+            if (!response.isSuccessful) return false
+            val json = JSONObject(payload)
+            val token = json.optString("access_token")
+            val nextRefresh = json.optString("refresh_token", refresh)
+            if (token.isBlank()) return false
+            accessToken = token
+            refreshToken = nextRefresh
+            json.optJSONObject("user")?.optString("id")?.takeIf { it.isNotBlank() }?.let { userId = it }
+            prefs.edit().putString("access_token", token)
+                .putString("refresh_token", nextRefresh).putString("user_id", userId).apply()
+            return true
+        }
+    }
+
     @Throws(IOException::class)
     private fun execute(request: Request): String {
-        http.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                val detail = try { JSONObject(body).optString("message", body) } catch (_: Exception) { body }
-                throw IOException("Supabase HTTP ${response.code}: $detail")
+        var attempt = 0
+        while (true) {
+            val actual = if (attempt == 0) request else request.newBuilder()
+                .header("Authorization", "Bearer ${accessToken ?: PUBLISHABLE_KEY}")
+                .build()
+            http.newCall(actual).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (response.code == 401 && attempt == 0 && refreshAccessToken()) {
+                    attempt++
+                    return@use
+                }
+                if (!response.isSuccessful) {
+                    val detail = try { JSONObject(body).optString("message", body) } catch (_: Exception) { body }
+                    throw IOException("Supabase HTTP ${response.code}: $detail")
+                }
+                return body
             }
-            return body
+            if (attempt == 0) throw IOException("Supabase authentication failed")
         }
     }
 }
