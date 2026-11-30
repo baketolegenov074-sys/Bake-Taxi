@@ -34,6 +34,10 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
         private set
     private val http = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
     private var lastPoiLoad = 0L
+    private var styleReady = false
+    private var pendingRoute: List<Point>? = null
+    private var pendingDestination: LatLng? = null
+    private var pendingLocation: Point? = null
 
     fun initialize(view: MapView, onLongPress: (LatLng) -> Unit, onReady: () -> Unit) {
         view.getMapAsync { m ->
@@ -45,6 +49,24 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
             m.addOnCameraIdleListener { loadOsmFeaturesIfNeeded() }
             m.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
                 addLayers(style)
+                styleReady = true
+                pendingLocation?.let { point ->
+                    style.getSourceAs<GeoJsonSource>("gps-position-source")
+                        ?.setGeoJson(Feature.fromGeometry(point))
+                }
+                pendingRoute?.let { points ->
+                    val source = style.getSourceAs<GeoJsonSource>("route-source")
+                    if (points.isEmpty()) source?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+                    else source?.setGeoJson(LineString.fromLngLats(points))
+                }
+                if (pendingDestination != null) {
+                    val point = pendingDestination!!
+                    style.getSourceAs<GeoJsonSource>("destination-source")
+                        ?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude)))
+                }
+                pendingLocation = null
+                pendingRoute = null
+                pendingDestination = null
                 onReady()
             }
         }
@@ -52,6 +74,10 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
 
     fun updateRealLocation(location: android.location.Location) {
         val point = Point.fromLngLat(location.longitude, location.latitude)
+        if (!styleReady) {
+            pendingLocation = point
+            return
+        }
         map?.getStyle { it.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(Feature.fromGeometry(point)) }
     }
     fun buildDrivingRoute(start: LatLng, end: LatLng): List<Point> {
@@ -133,6 +159,10 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
         )
     }
     fun setRoute(points: List<Point>) {
+        if (!styleReady) {
+            pendingRoute = points
+            return
+        }
         map?.getStyle { style ->
             val source = style.getSourceAs<GeoJsonSource>("route-source")
             if (points.isEmpty()) source?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
@@ -140,6 +170,10 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
         }
     }
     fun setDestination(point: LatLng?) {
+        if (!styleReady) {
+            pendingDestination = point
+            return
+        }
         map?.getStyle { style ->
             val source = style.getSourceAs<GeoJsonSource>("destination-source")
             if (point == null) source?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
