@@ -40,6 +40,7 @@ class NativeValhallaEngine : AutoCloseable {
             .url(ROUTE_URL)
             .post(body)
             .header("User-Agent", "BAKE-Taxi-Driver/2.0")
+            .header("X-Client-Id", "bake-taxi-driver")
             .header("Accept", "application/json")
             .build()
 
