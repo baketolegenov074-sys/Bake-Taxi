@@ -7,55 +7,37 @@ import io.flutter.plugin.platform.PlatformView
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.geojson.Point
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 
 class NativeMapPlatformView(
     context: Context,
     private val engine: MapEngineManager,
-    private val channel: MethodChannel
+    private val channel: MethodChannel,
+    private val lifecycle: Lifecycle
 ) : PlatformView {
     private val mapView = MapView(context)
     override fun getView(): View = mapView
 
+    private val lifecycleObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) { mapView.onStart() }
+        override fun onResume(owner: LifecycleOwner) { mapView.onResume() }
+        override fun onPause(owner: LifecycleOwner) { mapView.onPause() }
+        override fun onStop(owner: LifecycleOwner) { mapView.onStop() }
+    }
+
     init {
         mapView.onCreate(null)
+        lifecycle.addObserver(lifecycleObserver)
         engine.initialize(mapView, { point ->
             channel.invokeMethod("mapLongPress", mapOf("latitude" to point.latitude, "longitude" to point.longitude))
         }) { channel.invokeMethod("mapReady", null) }
-        channel.setMethodCallHandler { call, result ->
-            try {
-                when (call.method) {
-                    "zoom" -> { engine.zoom((call.argument<Number>("delta") ?: 1).toDouble()); result.success(null) }
-                    "cameraTo" -> {
-                        val lat = (call.argument<Number>("latitude") ?: 42.3417).toDouble()
-                        val lon = (call.argument<Number>("longitude") ?: 69.5901).toDouble()
-                        val zoom = (call.argument<Number>("zoom") ?: 15).toDouble()
-                        engine.cameraTo(LatLng(lat, lon), zoom); result.success(null)
-                    }
-                    "setLocation" -> {
-                        val lat = (call.argument<Number>("latitude") ?: return@setMethodCallHandler result.error("ARGUMENT", "latitude missing", null)).toDouble()
-                        val lon = (call.argument<Number>("longitude") ?: return@setMethodCallHandler result.error("ARGUMENT", "longitude missing", null)).toDouble()
-                        val location = android.location.Location("flutter").apply { latitude = lat; longitude = lon }
-                        engine.updateRealLocation(location); result.success(null)
-                    }
-                    "setRoute" -> {
-                        val coords = call.argument<List<Map<String, Number>>>("points") ?: emptyList()
-                        engine.setRoute(coords.map { Point.fromLngLat(it["longitude"]!!.toDouble(), it["latitude"]!!.toDouble()) })
-                        result.success(null)
-                    }
-                    "setDestination" -> {
-                        val lat = (call.argument<Number>("latitude") ?: 0).toDouble()
-                        val lon = (call.argument<Number>("longitude") ?: 0).toDouble()
-                        engine.setDestination(if (call.argument<Boolean>("clear") == true) null else LatLng(lat, lon))
-                        result.success(null)
-                    }
-                    else -> result.notImplemented()
-                }
-            } catch (error: Exception) { result.error("NATIVE_MAP", error.message, null) }
-        }
+
     }
 
     override fun dispose() {
-        channel.setMethodCallHandler(null)
-        mapView.onPause(); mapView.onStop(); mapView.onDestroy()
+        lifecycle.removeObserver(lifecycleObserver)
+        mapView.onDestroy()
     }
 }
