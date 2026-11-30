@@ -12,7 +12,6 @@ Future<void> requestBakeTaxiPermissions() async {
     Permission.phone,
     Permission.contacts,
     Permission.activityRecognition,
-    Permission.locationAlways,
   ];
 
   for (final permission in runtimePermissions) {
