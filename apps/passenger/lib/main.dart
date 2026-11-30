@@ -779,11 +779,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
           Text(_activeOrderStatusTitle(order.status),
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
           const SizedBox(height: 8),
-          Text('Куда: \${order.destination.address ?? 'Адрес назначения'}',
+          Text('Куда: ${order.destination.address ?? 'Адрес назначения'}',
               maxLines: 2, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 14, color: Color(0xFF475569))),
           const SizedBox(height: 5),
-          Text('Стоимость: \${order.priceKzt} ₸',
+          Text('Стоимость: ${order.priceKzt} ₸',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
           const Spacer(),
           if (canCancel)
