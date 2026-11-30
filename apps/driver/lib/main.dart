@@ -2,10 +2,10 @@
 
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:jibek_shared/jibek_shared.dart';
-import 'package:latlong2/latlong.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'driver_navigator.dart';
 import 'permissions/startup_permissions.dart';
@@ -50,7 +50,7 @@ class DriverMapPage extends StatefulWidget {
 }
 
 class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserver {
-  final MapController _mapController = MapController();
+  MaplibreMapController? _mapController;
   final LatLng _shymkent = const LatLng(42.3154, 69.5869);
   LatLng? _driverPoint;
   bool _online = false;
@@ -91,7 +91,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
       final position = await Geolocator.getCurrentPosition();
       final point = LatLng(position.latitude, position.longitude);
       setState(() => _driverPoint = point);
-      _mapController.move(point, 15);
+      _mapController?.animateCamera(CameraUpdate.newLatLngZoom(point, 15));
     } catch (_) {
       _notice('Не удалось определить местоположение');
     } finally {
@@ -103,7 +103,6 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _ordersTimer?.cancel();
-    _mapController.dispose();
     super.dispose();
   }
 
@@ -163,6 +162,15 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     }
   }
 
+  Future<void> _zoomMap(double delta) async {
+    final controller = _mapController;
+    if (controller == null) return;
+    final camera = await controller.getCameraPosition();
+    if (camera == null) return;
+    final zoom = (camera.zoom + delta).clamp(3.0, 19.0).toDouble();
+    await controller.animateCamera(CameraUpdate.newLatLngZoom(camera.target, zoom));
+  }
+
   void _notice(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -170,44 +178,21 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     );
   }
 
-  bool _alternateMap = false;
   Timer? _ordersTimer;
 
   @override
   Widget build(BuildContext context) {
-    final markers = _driverPoint == null
-        ? <Marker>[]
-        : [
-            Marker(
-              point: _driverPoint!,
-              width: 54,
-              height: 54,
-              child: const Icon(Icons.navigation_rounded,
-                  color: Color(0xFF168C8C), size: 43),
-            ),
-          ];
 
     return Scaffold(
       extendBody: true,
       body: Stack(
         children: [
           Positioned.fill(
-            child: FlutterMap(
-              mapController: _mapController,
-              options: MapOptions(initialCenter: _shymkent, initialZoom: 13),
-              children: [
-                TileLayer(
-                  urlTemplate: _alternateMap
-                      ? 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png'
-                      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  subdomains: _alternateMap ? const ['a', 'b', 'c'] : const [],
-                  userAgentPackageName: 'kz.jibekzholy.driverapp',
-                ),
-                MarkerLayer(markers: markers),
-                const RichAttributionWidget(
-                  attributions: [TextSourceAttribution('© OpenStreetMap contributors')],
-                ),
-              ],
+            child: MaplibreMap(
+              styleString: 'https://styles.maptoolkit.org/street.json',
+              initialCameraPosition: CameraPosition(target: _shymkent, zoom: 13),
+              myLocationEnabled: true,
+              onMapCreated: (controller) => _mapController = controller,
             ),
           ),
           SafeArea(
@@ -220,16 +205,9 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
                     _mapAction(Icons.tune_rounded, 'Настройки поиска',
                         () => showDriverSearchSettings(context)),
                     const SizedBox(height: 12),
-                    _mapAction(Icons.add, 'Приблизить',
-                        () => _mapController.move(_mapController.camera.center,
-                            (_mapController.camera.zoom + 1).clamp(3, 19).toDouble())),
+                    _mapAction(Icons.add, 'Приблизить', () => _zoomMap(1)),
                     const SizedBox(height: 8),
-                    _mapAction(Icons.remove, 'Отдалить',
-                        () => _mapController.move(_mapController.camera.center,
-                            (_mapController.camera.zoom - 1).clamp(3, 19).toDouble())),
-                    const SizedBox(height: 8),
-                    _mapAction(Icons.layers_outlined, 'Слои карты',
-                        () => setState(() => _alternateMap = !_alternateMap)),
+                    _mapAction(Icons.remove, 'Отдалить', () => _zoomMap(-1)),
                     const SizedBox(height: 8),
                     _mapAction(
                       _loadingLocation ? Icons.hourglass_top : Icons.my_location,
