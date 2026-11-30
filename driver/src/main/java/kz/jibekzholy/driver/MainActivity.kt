@@ -61,7 +61,8 @@ class MainActivity : Activity(), LocationListener {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         MapLibre.getInstance(applicationContext)
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
-        repository = NativeSupabaseRepository(this)\n        buildScreen(savedInstanceState)
+        repository = NativeSupabaseRepository(this)
+        buildScreen(savedInstanceState)
         requestLocationPermission()
     }
 
