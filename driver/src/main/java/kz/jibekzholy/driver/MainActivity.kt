@@ -55,7 +55,15 @@ class MainActivity : Activity(), LocationListener {
     private var online = false
     private var polling = false
     private var navigator = "bake"
-    private val serviceLabels = linkedMapOf("cityTaxi" to "Такси", "minivan" to "Минивэн", "intercity" to "Межгород", "parcel" to "Посылки", "freight" to "Грузовой", "towTruck" to "Эвакуатор", "mobileTire" to "Шиномонтаж")
+    // IDs match JibekServiceType in packages/jibek_shared.
+    private val serviceLabels = linkedMapOf(
+        "cityTaxi" to "Городское такси",
+        "intercity" to "Межгород",
+        "parcel" to "Посылки",
+        "freight" to "Грузовой",
+        "towTruck" to "Эвакуатор",
+        "mobileTire" to "Шиномонтаж"
+    )
     private val screenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var repository: NativeSupabaseRepository
     private lateinit var ordersContainer: LinearLayout
@@ -70,7 +78,10 @@ class MainActivity : Activity(), LocationListener {
         MapLibre.getInstance(applicationContext)
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         repository = NativeSupabaseRepository(this)
-        activeServices.addAll(prefs.getStringSet("services", setOf("cityTaxi", "intercity", "parcel", "freight", "towTruck", "mobileTire")) ?: emptySet())
+        activeServices.addAll(
+            (prefs.getStringSet("services", setOf("cityTaxi", "intercity", "parcel", "freight", "towTruck", "mobileTire")) ?: emptySet())
+                .filter { serviceLabels.containsKey(it) }
+        )
         navigator = prefs.getString("driver_default_navigator", "bake") ?: "bake"
         buildScreen(savedInstanceState)
         requestLocationPermission()
@@ -342,7 +353,6 @@ class MainActivity : Activity(), LocationListener {
     }
     private fun serviceLabel(service: String) = when (service) {
         "cityTaxi" -> "Городское такси"
-        "minivan" -> "Минивэн"
         "intercity" -> "Межгород"
         "parcel" -> "Доставка"
         "freight" -> "Грузовой"
