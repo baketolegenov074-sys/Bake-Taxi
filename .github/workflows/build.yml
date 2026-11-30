@@ -356,7 +356,13 @@ jobs:
           }
 
           build_one apps/passenger client_taxi kz.baketaxi.client "Bake Taxi" ClientTaxi.apk apps/passenger_icon.png
-          build_one apps/driver driver_taxi kz.baketaxi.driverapp "Bake Taxi Водитель" DriverTaxi.apk apps/driver_icon.png
+
+          echo "===== Building fully native Kotlin driver APK (no Flutter engine) ====="
+          gradle --no-daemon :driver:assembleRelease
+          cp driver/build/outputs/apk/release/driver-release.apk dist/DriverTaxi.apk
+          test -s dist/DriverTaxi.apk
+          echo "Created dist/DriverTaxi.apk from native Android module"
+
           build_one apps/owner_admin owner_admin kz.baketaxi.owneradmin "Bake Taxi Админ" OwnerAdmin.apk apps/admin_icon.png
 
           echo "===== APK files ====="
