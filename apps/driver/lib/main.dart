@@ -518,9 +518,18 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   }
 
   Future<void> _setOnline(bool value) async {
-        if (value && _services.isEmpty) {
+    if (value && _services.isEmpty) {
       _notice('Выберите хотя бы одну услугу');
       return;
+    }
+    // Do not put the driver on the line until a real GPS fix is available.
+    if (value) {
+      final position = await _acquireDriverPosition();
+      if (!mounted) return;
+      if (position == null) {
+        _notice('Нельзя выйти на линию без GPS. Включите геолокацию и дождитесь координат.');
+        return;
+      }
     }
     final repository = SupabaseJibekOrderRepository();
     setState(() => _loadingOrders = true);
@@ -659,8 +668,12 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   }
 
   Future<void> _showIncomingOrderPrompt(JibekOrderRequest order) async {
-    SystemSound.play(SystemSoundType.alert);
     if (!mounted) return;
+    try {
+      await _nativeMap.invokeMethod('playOrderAlert');
+    } catch (_) {
+      SystemSound.play(SystemSoundType.alert);
+    }
     final accept = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -696,6 +709,9 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         ],
       ),
     );
+    try {
+      await _nativeMap.invokeMethod('stopOrderAlert');
+    } catch (_) {}
     if (!mounted) return;
     if (accept == true) {
       await _acceptOrder(order);
@@ -708,6 +724,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   }
 
   Future<void> _acceptOrder(JibekOrderRequest order) async {
+    try { await _nativeMap.invokeMethod('stopOrderAlert'); } catch (_) {}
     final repository = SupabaseJibekOrderRepository();
     try {
       final accepted = await repository.acceptOrder(orderId: order.id);
