@@ -17,6 +17,12 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import org.maplibre.android.MapLibre
@@ -42,6 +48,11 @@ class MainActivity : Activity(), LocationListener {
     private var locationManager: LocationManager? = null
     private val permissionCode = 701
     private var online = false
+    private val screenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var repository: NativeSupabaseRepository
+    private lateinit var ordersContainer: LinearLayout
+    private lateinit var onlineButton: Button
+    private val activeServices = linkedSetOf("cityTaxi", "intercity", "parcel", "freight", "towTruck", "mobileTire")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,7 +61,7 @@ class MainActivity : Activity(), LocationListener {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         MapLibre.getInstance(applicationContext)
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
-        buildScreen(savedInstanceState)
+        repository = NativeSupabaseRepository(this)\n        buildScreen(savedInstanceState)
         requestLocationPermission()
     }
 
@@ -105,27 +116,142 @@ class MainActivity : Activity(), LocationListener {
         bottom.addView(onlineLabel)
         gpsLabel = text("Ожидание GPS", 13f, muted, false)
         bottom.addView(gpsLabel)
-        val onlineButton = Button(this).apply {
+        onlineButton = Button(this).apply {
             text = "ВЫЙТИ НА ЛИНИЮ"
             setTextColor(navy)
             setBackgroundColor(gold)
-            setOnClickListener {
-                if (!hasLocationPermission()) {
-                    requestLocationPermission()
-                    Toast.makeText(this@MainActivity, "Для выхода на линию нужен GPS", Toast.LENGTH_LONG).show()
-                } else {
-                    Toast.makeText(this@MainActivity, "Подключение водителя к серверу ещё не завершено", Toast.LENGTH_LONG).show()
-                }
-            }
+            setOnClickListener { toggleOnline() }
         }
         bottom.addView(onlineButton, LinearLayout.LayoutParams(-1, dp(52)))
-        bottom.addView(text("Заказы и статус водителя подключаются к Supabase.", 12f, muted, false).apply {
+        val refresh = Button(this).apply {
+            text = "ОБНОВИТЬ ЗАКАЗЫ"
+            setOnClickListener { refreshOrders() }
+        }
+        bottom.addView(refresh, LinearLayout.LayoutParams(-1, dp(48)))
+        ordersContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        bottom.addView(ordersContainer)
+        bottom.addView(text("Заказы загружаются из taxi_orders через Supabase.", 12f, muted, false).apply {
             setPadding(0, dp(8), 0, 0)
         })
         val bottomParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
         bottomParams.setMargins(dp(10), 0, dp(10), dp(8))
         root.addView(bottom, bottomParams)
         setContentView(root)
+    }
+
+    private fun toggleOnline() {
+        if (!hasLocationPermission()) {
+            requestLocationPermission()
+            Toast.makeText(this, "Для выхода на линию нужен GPS", Toast.LENGTH_LONG).show()
+            return
+        }
+        val next = !online
+        onlineButton.isEnabled = false
+        screenScope.launch {
+            try {
+                repository.setPresence(next, activeServices)
+                online = next
+                onlineLabel.text = if (online) "Вы на линии · поиск заказов" else "Вы не на линии"
+                onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "ВЫЙТИ НА ЛИНИЮ"
+                if (online) refreshOrders()
+                else ordersContainer.removeAllViews()
+            } catch (error: Exception) {
+                Toast.makeText(this@MainActivity, error.message ?: "Ошибка Supabase", Toast.LENGTH_LONG).show()
+            } finally {
+                onlineButton.isEnabled = true
+            }
+        }
+    }
+
+    private fun refreshOrders() {
+        if (!online) {
+            Toast.makeText(this, "Сначала выйдите на линию", Toast.LENGTH_SHORT).show()
+            return
+        }
+        screenScope.launch {
+            try {
+                val orders = repository.availableOrders(activeServices)
+                ordersContainer.removeAllViews()
+                if (orders.length() == 0) {
+                    ordersContainer.addView(text("Новых заказов пока нет", 14f, muted, false))
+                }
+                for (i in 0 until orders.length()) {
+                    val order = orders.getJSONObject(i)
+                    val pickup = order.optJSONObject("pickup") ?: JSONObject()
+                    val destination = order.optJSONObject("destination") ?: JSONObject()
+                    val card = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                        background = panel(Color.rgb(245, 247, 250), 14)
+                    }
+                    card.addView(text("Заказ · ${serviceLabel(order.optString("service"))}", 15f, navy, true))
+                    card.addView(text(
+                        "${pickup.optString("address", "Точка подачи")} → ${destination.optString("address", "Назначение")}",
+                        13f, ink, false
+                    ))
+                    card.addView(text("${order.optInt("price_kzt", 250)} ₸", 14f, ink, true))
+                    val accept = Button(this@MainActivity).apply {
+                        text = "ПРИНЯТЬ ЗАКАЗ"
+                        setOnClickListener { acceptOrder(order.optString("id"), this) }
+                    }
+                    card.addView(accept)
+                    val params = LinearLayout.LayoutParams(-1, -2)
+                    params.topMargin = dp(8)
+                    ordersContainer.addView(card, params)
+                }
+            } catch (error: Exception) {
+                Toast.makeText(this@MainActivity, error.message ?: "Ошибка загрузки заказов", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun acceptOrder(orderId: String, button: Button) {
+        button.isEnabled = false
+        screenScope.launch {
+            try {
+                val order = repository.acceptOrder(orderId)
+                currentOrderId = orderId
+                ordersContainer.removeAllViews()
+                ordersContainer.addView(text("Заказ принят · ${order.optString("status")}", 16f, navy, true))
+                addStatusButton("ВОДИТЕЛЬ ПРИБЫЛ", "driverArriving")
+                addStatusButton("ПОЕЗДКА НАЧАТА", "inProgress")
+                addStatusButton("ЗАВЕРШИТЬ ЗАКАЗ", "completed")
+            } catch (error: Exception) {
+                button.isEnabled = true
+                Toast.makeText(this@MainActivity, error.message ?: "Не удалось принять заказ", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun addStatusButton(label: String, status: String) {
+        val button = Button(this).apply {
+            text = label
+            setOnClickListener {
+                isEnabled = false
+                screenScope.launch {
+                    try {
+                        val result = repository.updateOrderStatus(currentOrderId, status)
+                        text = "Статус: ${result.optString("status")}"
+                    } catch (error: Exception) {
+                        isEnabled = true
+                        Toast.makeText(this@MainActivity, error.message ?: "Ошибка статуса", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        ordersContainer.addView(button)
+    }
+
+    private var currentOrderId: String = ""
+
+    private fun serviceLabel(service: String) = when (service) {
+        "cityTaxi" -> "Городское такси"
+        "intercity" -> "Межгород"
+        "parcel" -> "Доставка"
+        "freight" -> "Грузовой"
+        "towTruck" -> "Эвакуатор"
+        "mobileTire" -> "Шиномонтаж"
+        else -> service
     }
 
     private fun action(label: String, callback: () -> Unit): TextView =
@@ -230,5 +356,5 @@ class MainActivity : Activity(), LocationListener {
     override fun onStop() { mapView.onStop(); super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
-    override fun onDestroy() { locationManager?.removeUpdates(this); mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { screenScope.cancel(); locationManager?.removeUpdates(this); mapView.onDestroy(); super.onDestroy() }
 }
