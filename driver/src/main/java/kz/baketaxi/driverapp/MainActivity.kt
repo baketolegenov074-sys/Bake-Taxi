@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -83,6 +85,9 @@ class MainActivity : Activity(), LocationListener {
     private var lastGpsLocation: Location? = null
     private var selectedRoute: NativeNavigationManager.RouteResult? = null
     private var pendingOrderTarget: LatLng? = null
+    private val knownOrderIds = linkedSetOf<String>()
+    private var hasLoadedAvailableOrders = false
+    private val orderAlertTone = ToneGenerator(AudioManager.STREAM_ALARM, 85)
     private lateinit var searchInput: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -429,6 +434,14 @@ class MainActivity : Activity(), LocationListener {
                     return@launch
                 }
                 val orders = repository.availableOrders(activeServices)
+                for (i in 0 until orders.length()) {
+                    val id = orders.optJSONObject(i)?.optString("id").orEmpty()
+                    if (id.isNotBlank() && knownOrderIds.add(id) && hasLoadedAvailableOrders) {
+                        orderAlertTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 1000)
+                    }
+                }
+                hasLoadedAvailableOrders = true
+                while (knownOrderIds.size > 250) knownOrderIds.remove(knownOrderIds.first())
                 ordersContainer.removeAllViews()
                 if (orders.length() == 0) {
                     ordersContainer.addView(text("Новых заказов пока нет", 14f, muted, false))
@@ -735,5 +748,5 @@ class MainActivity : Activity(), LocationListener {
     override fun onStop() { mapView.onStop(); super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
-    override fun onDestroy() { polling = false; navigationVoice?.release(); navigationVoice = null; screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { polling = false; navigationVoice?.release(); navigationVoice = null; screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; orderAlertTone.release(); mapView.onDestroy(); super.onDestroy() }
 }
