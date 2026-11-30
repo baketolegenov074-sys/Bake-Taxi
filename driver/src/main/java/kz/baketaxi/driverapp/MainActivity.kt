@@ -161,61 +161,71 @@ class MainActivity : Activity(), LocationListener {
         controlParams.setMargins(0, dp(18), dp(14), 0)
         root.addView(controls, controlParams)
 
-        // Compact BAKE TAXI panel only. Navigation stays embedded in the map;
-        // no separate navigator control panel is added over the taxi interface.
-        gpsLabel = text("Ожидание GPS", 12f, muted, false)
-        navigationLabel = text("Маршрут не построен", 14f, navy, true)
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(10))
-            background = panel(Color.WHITE, 22)
+            setPadding(dp(18), dp(14), dp(18), dp(22))
+            background = panel(Color.WHITE, 24)
             elevation = dp(12).toFloat()
         }
-        bottom.addView(TextView(this).apply {
+        val grab = TextView(this).apply {
             text = "━━━━"
-            textSize = 14f
+            textSize = 16f
             gravity = Gravity.CENTER
             setTextColor(Color.LTGRAY)
-        })
-        val taxiHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
         }
-        taxiHeader.addView(text("BAKE TAXI", 18f, navy, true), LinearLayout.LayoutParams(0, -2, 1f))
-        onlineLabel = text("Вы не на линии", 13f, muted, true)
-        taxiHeader.addView(onlineLabel)
-        bottom.addView(taxiHeader)
-        val taxiActions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        bottom.addView(grab)
+        bottom.addView(text("BAKE TAXI", 21f, navy, true))
+        onlineLabel = text("Вы не на линии", 15f, muted, true)
+        onlineLabel.setPadding(0, dp(5), 0, dp(8))
+        bottom.addView(onlineLabel)
+        gpsLabel = text("Ожидание GPS", 13f, muted, false)
+        bottom.addView(gpsLabel)
+        navigationLabel = text("Маршрут не построен", 14f, navy, true)
+        navigationLabel.setPadding(0, dp(8), 0, dp(8))
+        bottom.addView(navigationLabel)
+        bottom.addView(Button(this).apply {
+            text = "ЯЗЫК ГОЛОСА: РУССКИЙ"
+            setOnClickListener { chooseNavigationLanguage(this) }
+        }, LinearLayout.LayoutParams(-1, dp(42)))
+        bottom.addView(Button(this).apply {
+            text = "СБРОСИТЬ МАРШРУТ"
+            setOnClickListener { clearNavigationRoute() }
+        }, LinearLayout.LayoutParams(-1, dp(40)))
+        bottom.addView(text("УСЛУГИ И ТАРИФЫ", 13f, navy, true))
+        val servicesPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        serviceLabels.forEach { (key, label) ->
+            val check = CheckBox(this).apply {
+                text = label
+                isChecked = activeServices.contains(key)
+                setTextColor(ink)
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) activeServices.add(key) else activeServices.remove(key)
+                    prefs.edit().putStringSet("services", activeServices.toSet()).apply()
+                    if (online) updatePresence(true)
+                }
+            }
+            servicesPanel.addView(check)
         }
-        taxiActions.addView(Button(this).apply {
-            text = "УСЛУГИ"
-            setOnClickListener { showServicesDialog() }
-        }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        taxiActions.addView(Button(this).apply {
-            text = "ПРОФИЛЬ"
-            setOnClickListener { showDriverSettings() }
-        }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        bottom.addView(taxiActions)
+        bottom.addView(servicesPanel)
+        val profileButton = Button(this).apply { text = "ПРОФИЛЬ И НАВИГАТОР"; setOnClickListener { showDriverSettings() } }
+        bottom.addView(profileButton, LinearLayout.LayoutParams(-1, dp(44)))
         onlineButton = Button(this).apply {
             text = "ВЫЙТИ НА ЛИНИЮ"
             setTextColor(navy)
             setBackgroundColor(gold)
             setOnClickListener { toggleOnline() }
         }
-        bottom.addView(onlineButton, LinearLayout.LayoutParams(-1, dp(48)))
-        val orderActions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        orderActions.addView(Button(this).apply {
+        bottom.addView(onlineButton, LinearLayout.LayoutParams(-1, dp(52)))
+        val refresh = Button(this).apply {
             text = "ОБНОВИТЬ ЗАКАЗЫ"
             setOnClickListener { refreshOrders() }
-        }, LinearLayout.LayoutParams(-1, dp(42)))
-        bottom.addView(orderActions)
+        }
+        bottom.addView(refresh, LinearLayout.LayoutParams(-1, dp(48)))
         ordersContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         bottom.addView(ordersContainer)
+        bottom.addView(text("Заказы загружаются из taxi_orders через Supabase.", 12f, muted, false).apply {
+            setPadding(0, dp(8), 0, 0)
+        })
         val bottomParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
         bottomParams.setMargins(dp(10), 0, dp(10), dp(8))
         root.addView(bottom, bottomParams)
