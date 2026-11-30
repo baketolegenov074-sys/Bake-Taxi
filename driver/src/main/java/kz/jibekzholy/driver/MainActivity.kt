@@ -17,11 +17,15 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.CheckBox
+import android.app.AlertDialog
+import android.content.SharedPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -47,12 +51,16 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var onlineLabel: TextView
     private var locationManager: LocationManager? = null
     private val permissionCode = 701
+    private val prefs: SharedPreferences by lazy { getSharedPreferences("bake_driver_native", MODE_PRIVATE) }
     private var online = false
+    private var polling = false
+    private var navigator = "bake"
+    private val serviceLabels = linkedMapOf("cityTaxi" to "Такси", "minivan" to "Минивэн", "intercity" to "Межгород", "parcel" to "Посылки", "freight" to "Грузовой", "towTruck" to "Эвакуатор", "mobileTire" to "Шиномонтаж")
     private val screenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var repository: NativeSupabaseRepository
     private lateinit var ordersContainer: LinearLayout
     private lateinit var onlineButton: Button
-    private val activeServices = linkedSetOf("cityTaxi", "intercity", "parcel", "freight", "towTruck", "mobileTire")
+    private val activeServices = linkedSetOf<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,8 +70,11 @@ class MainActivity : Activity(), LocationListener {
         MapLibre.getInstance(applicationContext)
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         repository = NativeSupabaseRepository(this)
+        activeServices.addAll(prefs.getStringSet("services", setOf("cityTaxi", "intercity", "parcel", "freight", "towTruck", "mobileTire")) ?: emptySet())
+        navigator = prefs.getString("driver_default_navigator", "bake") ?: "bake"
         buildScreen(savedInstanceState)
         requestLocationPermission()
+        restoreDriverSession()
     }
 
     private fun buildScreen(savedInstanceState: Bundle?) {
@@ -117,6 +128,24 @@ class MainActivity : Activity(), LocationListener {
         bottom.addView(onlineLabel)
         gpsLabel = text("Ожидание GPS", 13f, muted, false)
         bottom.addView(gpsLabel)
+        bottom.addView(text("УСЛУГИ И ТАРИФЫ", 13f, navy, true))
+        val servicesPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        serviceLabels.forEach { (key, label) ->
+            val check = CheckBox(this).apply {
+                text = label
+                isChecked = activeServices.contains(key)
+                setTextColor(ink)
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) activeServices.add(key) else activeServices.remove(key)
+                    prefs.edit().putStringSet("services", activeServices.toSet()).apply()
+                    if (online) updatePresence(true)
+                }
+            }
+            servicesPanel.addView(check)
+        }
+        bottom.addView(servicesPanel)
+        val profileButton = Button(this).apply { text = "ПРОФИЛЬ И НАВИГАТОР"; setOnClickListener { showDriverSettings() } }
+        bottom.addView(profileButton, LinearLayout.LayoutParams(-1, dp(44)))
         onlineButton = Button(this).apply {
             text = "ВЫЙТИ НА ЛИНИЮ"
             setTextColor(navy)
@@ -152,10 +181,11 @@ class MainActivity : Activity(), LocationListener {
             try {
                 repository.setPresence(next, activeServices)
                 online = next
+                prefs.edit().putBoolean("online", online).apply()
                 onlineLabel.text = if (online) "Вы на линии · поиск заказов" else "Вы не на линии"
                 onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "ВЫЙТИ НА ЛИНИЮ"
-                if (online) refreshOrders()
-                else ordersContainer.removeAllViews()
+                if (online) { refreshOrders(); startOrderPolling() }
+                else { polling = false; ordersContainer.removeAllViews() }
             } catch (error: Exception) {
                 Toast.makeText(this@MainActivity, error.message ?: "Ошибка Supabase", Toast.LENGTH_LONG).show()
             } finally {
@@ -171,6 +201,12 @@ class MainActivity : Activity(), LocationListener {
         }
         screenScope.launch {
             try {
+                val active = repository.activeDriverOrder()
+                if (active != null) {
+                    currentOrderId = active.optString("id")
+                    renderActiveOrder(active)
+                    return@launch
+                }
                 val orders = repository.availableOrders(activeServices)
                 ordersContainer.removeAllViews()
                 if (orders.length() == 0) {
@@ -206,17 +242,23 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
+    private fun renderActiveOrder(order: JSONObject) {
+        ordersContainer.removeAllViews()
+        val pickup = order.optJSONObject("pickup") ?: JSONObject()
+        val destination = order.optJSONObject("destination") ?: JSONObject()
+        ordersContainer.addView(text("АКТИВНЫЙ ЗАКАЗ · ${order.optString("status")}", 16f, navy, true))
+        ordersContainer.addView(text("${pickup.optString("address")} → ${destination.optString("address")}", 13f, ink, false))
+        val next = when (order.optString("status")) { "accepted" -> "driverArriving"; "driverArriving" -> "inProgress"; "inProgress" -> "completed"; else -> "" }
+        if (next.isNotBlank()) addStatusButton(when(next) { "driverArriving" -> "ВОДИТЕЛЬ ПРИБЫЛ"; "inProgress" -> "ПОЕЗДКА НАЧАТА"; else -> "ЗАВЕРШИТЬ ЗАКАЗ" }, next)
+    }
+
     private fun acceptOrder(orderId: String, button: Button) {
         button.isEnabled = false
         screenScope.launch {
             try {
                 val order = repository.acceptOrder(orderId)
                 currentOrderId = orderId
-                ordersContainer.removeAllViews()
-                ordersContainer.addView(text("Заказ принят · ${order.optString("status")}", 16f, navy, true))
-                addStatusButton("ВОДИТЕЛЬ ПРИБЫЛ", "driverArriving")
-                addStatusButton("ПОЕЗДКА НАЧАТА", "inProgress")
-                addStatusButton("ЗАВЕРШИТЬ ЗАКАЗ", "completed")
+                renderActiveOrder(order)
             } catch (error: Exception) {
                 button.isEnabled = true
                 Toast.makeText(this@MainActivity, error.message ?: "Не удалось принять заказ", Toast.LENGTH_LONG).show()
@@ -233,6 +275,7 @@ class MainActivity : Activity(), LocationListener {
                     try {
                         val result = repository.updateOrderStatus(currentOrderId, status)
                         text = "Статус: ${result.optString("status")}"
+                        if (status == "completed") { currentOrderId = ""; refreshOrders() }
                     } catch (error: Exception) {
                         isEnabled = true
                         Toast.makeText(this@MainActivity, error.message ?: "Ошибка статуса", Toast.LENGTH_LONG).show()
@@ -245,8 +288,61 @@ class MainActivity : Activity(), LocationListener {
 
     private var currentOrderId: String = ""
 
+    private fun restoreDriverSession() {
+        screenScope.launch {
+            try {
+                repository.ensureAnonymousSession()
+                if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
+                    repository.setPresence(true, activeServices)
+                    online = true
+                    onlineLabel.text = "Вы на линии · поиск заказов"
+                    onlineButton.text = "УЙТИ С ЛИНИИ"
+                    startOrderPolling()
+                    refreshOrders()
+                }
+            } catch (error: Exception) {
+                Toast.makeText(this@MainActivity, error.message ?: "Не удалось восстановить сессию", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun updatePresence(value: Boolean) {
+        screenScope.launch {
+            try { repository.setPresence(value, activeServices) }
+            catch (error: Exception) { Toast.makeText(this@MainActivity, error.message ?: "Ошибка тарифов", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun startOrderPolling() {
+        if (polling) return
+        polling = true
+        screenScope.launch {
+            while (polling && online) {
+                delay(8000)
+                if (polling && online && currentOrderId.isBlank()) refreshOrders()
+            }
+        }
+    }
+
+    private fun showDriverSettings() {
+        val keys = listOf("bake", "2gis", "yandex", "google", "profile")
+        val labels = arrayOf("BAKE Навигатор (встроенный)", "2ГИС", "Яндекс Навигатор", "Google Карты", "Профиль водителя")
+        AlertDialog.Builder(this).setTitle("Профиль и навигатор")
+            .setSingleChoiceItems(labels, keys.indexOf(navigator).coerceAtLeast(0)) { dialog, which ->
+                if (which == 4) { dialog.dismiss(); showProfile() }
+                else { navigator = keys[which]; prefs.edit().putString("driver_default_navigator", navigator).apply(); dialog.dismiss() }
+            }.setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun showProfile() {
+        val services = activeServices.mapNotNull { serviceLabels[it] }.joinToString(", ")
+        AlertDialog.Builder(this).setTitle("Профиль водителя")
+            .setMessage("BAKE TAXI\nУслуги: $services\nНавигатор: $navigator\nСессия Supabase: ${repository.userId ?: "не подключена"}")
+            .setPositiveButton("ОК", null).show()
+    }
     private fun serviceLabel(service: String) = when (service) {
         "cityTaxi" -> "Городское такси"
+        "minivan" -> "Минивэн"
         "intercity" -> "Межгород"
         "parcel" -> "Доставка"
         "freight" -> "Грузовой"
@@ -357,5 +453,5 @@ class MainActivity : Activity(), LocationListener {
     override fun onStop() { mapView.onStop(); super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
-    override fun onDestroy() { screenScope.cancel(); locationManager?.removeUpdates(this); mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { polling = false; screenScope.cancel(); locationManager?.removeUpdates(this); mapView.onDestroy(); super.onDestroy() }
 }
