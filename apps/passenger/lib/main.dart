@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -89,11 +90,15 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
   String _distance = '2.7 км';
   String _duration = '8 мин';
   double _routeDistanceMeters = 2700;
+  JibekOrderRequest? _activeOrder;
+  Timer? _orderRefreshTimer;
+  bool _cancellingOrder = false;
 
   @override
   void initState() {
     super.initState();
     _service = widget.initialService;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadActiveOrder());
     _vehicleClass = widget.initialClass ?? 'Комфорт';
     if (widget.initialDestination?.trim().isNotEmpty ?? false) {
       _to.text = widget.initialDestination!.trim();
@@ -117,6 +122,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
     _to.dispose();
     _stop.dispose();
     _note.dispose();
+    _orderRefreshTimer?.cancel();
     super.dispose();
   }
 
@@ -411,6 +417,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
       ));
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('jibek_passenger_active_order_id', order.id);
+      if (mounted) {
+        setState(() => _activeOrder = order);
+        _startOrderRefresh();
+      }
       final history = prefs.getStringList('bake_taxi_order_history') ?? <String>[];
       history.insert(0, jsonEncode(order.toJson()));
       await prefs.setStringList(
@@ -613,6 +623,206 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
         ]),
       );
 
+
+  Future<void> _loadActiveOrder() async {
+    final prefs = await SharedPreferences.getInstance();
+    final id = prefs.getString('jibek_passenger_active_order_id');
+    if (id == null || id.isEmpty || !mounted) return;
+    final repository = SupabaseJibekOrderRepository();
+    try {
+      final order = await repository.getOrder(orderId: id);
+      if (!mounted) return;
+      if (order.status == JibekOrderStatus.completed ||
+          order.status == JibekOrderStatus.cancelled) {
+        await prefs.remove('jibek_passenger_active_order_id');
+      }
+      setState(() => _activeOrder = order);
+      if (order.status == JibekOrderStatus.searching ||
+          order.status == JibekOrderStatus.accepted ||
+          order.status == JibekOrderStatus.driverArriving ||
+          order.status == JibekOrderStatus.inProgress) {
+        _startOrderRefresh();
+      }
+    } catch (error) {
+      _message('Не удалось загрузить активный заказ: $error');
+    } finally {
+      repository.close();
+    }
+  }
+
+  void _startOrderRefresh() {
+    _orderRefreshTimer?.cancel();
+    _orderRefreshTimer = Timer.periodic(
+      const Duration(seconds: 6),
+      (_) => _refreshActiveOrder(),
+    );
+  }
+
+  Future<void> _refreshActiveOrder() async {
+    final current = _activeOrder;
+    if (current == null || !mounted) return;
+    final repository = SupabaseJibekOrderRepository();
+    try {
+      final order = await repository.getOrder(orderId: current.id);
+      if (!mounted) return;
+      setState(() => _activeOrder = order);
+      if (order.status == JibekOrderStatus.completed ||
+          order.status == JibekOrderStatus.cancelled) {
+        _orderRefreshTimer?.cancel();
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('jibek_passenger_active_order_id');
+        await _saveOrderToHistory(order);
+      }
+    } catch (_) {
+      // Keep the last known status while the network is unavailable.
+    } finally {
+      repository.close();
+    }
+  }
+
+  Future<void> _saveOrderToHistory(JibekOrderRequest order) async {
+    final prefs = await SharedPreferences.getInstance();
+    final history = prefs.getStringList('bake_taxi_order_history') ?? <String>[];
+    final updated = <String>[jsonEncode(order.toJson())];
+    for (final item in history) {
+      try {
+        final decoded = jsonDecode(item);
+        if (decoded is Map && decoded['id']?.toString() == order.id) continue;
+      } catch (_) {}
+      updated.add(item);
+    }
+    await prefs.setStringList(
+      'bake_taxi_order_history',
+      updated.take(30).toList(growable: false),
+    );
+  }
+
+  Future<void> _cancelActiveOrder() async {
+    final order = _activeOrder;
+    if (order == null || _cancellingOrder) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Отменить заказ?'),
+        content: const Text('Водитель больше не сможет принять или выполнить этот заказ.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Назад'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('Отменить заказ'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _cancellingOrder = true);
+    final repository = SupabaseJibekOrderRepository();
+    try {
+      final cancelled = await repository.updateOrderStatus(
+        orderId: order.id,
+        status: JibekOrderStatus.cancelled,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('jibek_passenger_active_order_id');
+      await _saveOrderToHistory(cancelled);
+      _orderRefreshTimer?.cancel();
+      if (mounted) {
+        setState(() => _activeOrder = cancelled);
+        _message('Заказ отменён');
+      }
+    } catch (error) {
+      _message('Не удалось отменить заказ: $error');
+      await _refreshActiveOrder();
+    } finally {
+      repository.close();
+      if (mounted) setState(() => _cancellingOrder = false);
+    }
+  }
+
+  String _activeOrderStatusTitle(JibekOrderStatus status) => switch (status) {
+        JibekOrderStatus.draft => 'Черновик',
+        JibekOrderStatus.searching => 'Ищем водителя',
+        JibekOrderStatus.accepted => 'Водитель найден',
+        JibekOrderStatus.driverArriving => 'Водитель едет к вам',
+        JibekOrderStatus.inProgress => 'Поездка началась',
+        JibekOrderStatus.completed => 'Поездка завершена',
+        JibekOrderStatus.cancelled => 'Заказ отменён',
+      };
+
+  Widget _activeOrderPanel() {
+    final order = _activeOrder!;
+    final canCancel = order.status == JibekOrderStatus.searching ||
+        order.status == JibekOrderStatus.accepted ||
+        order.status == JibekOrderStatus.driverArriving;
+    final terminal = order.status == JibekOrderStatus.completed ||
+        order.status == JibekOrderStatus.cancelled;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 12, offset: Offset(0, -3))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(child: Container(
+            width: 36, height: 4,
+            decoration: BoxDecoration(color: const Color(0xFFD7DCE2), borderRadius: BorderRadius.circular(4)),
+          )),
+          const SizedBox(height: 18),
+          Text(_activeOrderStatusTitle(order.status),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          Text('Куда: \${order.destination.address ?? 'Адрес назначения'}',
+              maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 14, color: Color(0xFF475569))),
+          const SizedBox(height: 5),
+          Text('Стоимость: \${order.priceKzt} ₸',
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+          const Spacer(),
+          if (canCancel)
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _cancellingOrder ? null : _cancelActiveOrder,
+                icon: _cancellingOrder
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.close_rounded),
+                label: Text(_cancellingOrder ? 'Отменяем…' : 'Отменить заказ'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.red,
+                  side: const BorderSide(color: Colors.red),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+              ),
+            ),
+          if (terminal)
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => setState(() => _activeOrder = null),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFFFC928),
+                  foregroundColor: const Color(0xFF172B3A),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+                child: const Text('Новый заказ'),
+              ),
+            ),
+          if (!canCancel && !terminal)
+            const Text('Отмена недоступна после начала поездки.',
+                style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+        ],
+      ),
+    );
+  }
+
   Widget _orderPanel() => Container(
         decoration: const BoxDecoration(
           color: Colors.white,
@@ -777,7 +987,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
             final mapHeight = constraints.maxHeight * 0.55;
             return Column(children: [
               SizedBox(height: mapHeight, width: double.infinity, child: _mapView()),
-              Expanded(child: _orderPanel()),
+              Expanded(child: _activeOrder == null ? _orderPanel() : _activeOrderPanel()),
             ]);
           }),
         ),
