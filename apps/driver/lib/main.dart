@@ -96,6 +96,11 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
       await _nativeMap.invokeMethod('setLocation', {'latitude': position.latitude, 'longitude': position.longitude});
       await _nativeMap.invokeMethod('cameraTo', {'latitude': position.latitude, 'longitude': position.longitude, 'zoom': 15.0});
       _startLocationUpdates();
+      final active = _activeOrder;
+      if (active != null) {
+        await _buildNativeRoute(active.status == JibekOrderStatus.inProgress
+            ? active.destination : active.pickup);
+      }
     } catch (_) {
       _notice('Не удалось определить местоположение');
     } finally {
