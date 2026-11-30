@@ -36,6 +36,45 @@ class NativeSupabaseRepository(context: Context) {
     @Volatile var userId: String? = prefs.getString("user_id", null)
         private set
 
+    init {
+        importFlutterSession()
+    }
+
+    /**
+     * Preserve the existing Flutter driver's Supabase identity when replacing
+     * its Flutter runtime with this native application. Flutter's
+     * SharedPreferences plugin stores values in FlutterSharedPreferences.
+     */
+    private fun importFlutterSession() {
+        if (!accessToken.isNullOrBlank() && !userId.isNullOrBlank()) return
+        val legacy = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val raw = listOf(
+            "flutter.supabase.auth.token",
+            "supabase.auth.token",
+            "flutter.supabase.auth.token"
+        ).firstNotNullOfOrNull { key ->
+            legacy.all[key] as? String
+        } ?: return
+
+        runCatching {
+            val root = JSONObject(raw)
+            val session = root.optJSONObject("currentSession") ?: root
+            val token = session.optString("access_token")
+            val refresh = session.optString("refresh_token")
+            val user = session.optJSONObject("user") ?: root.optJSONObject("user")
+            val id = user?.optString("id").orEmpty()
+            if (token.isBlank() || refresh.isBlank() || id.isBlank()) return@runCatching
+            accessToken = token
+            refreshToken = refresh
+            userId = id
+            prefs.edit()
+                .putString("access_token", token)
+                .putString("refresh_token", refresh)
+                .putString("user_id", id)
+                .apply()
+        }
+    }
+
     suspend fun ensureAnonymousSession(): String = withContext(Dispatchers.IO) {
         if (!accessToken.isNullOrBlank() && !userId.isNullOrBlank()) return@withContext userId!!
         val response = execute(
