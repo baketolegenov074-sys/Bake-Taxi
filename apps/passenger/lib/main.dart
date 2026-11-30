@@ -88,6 +88,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
   bool _sending = false;
   String _distance = '2.7 км';
   String _duration = '8 мин';
+  double _routeDistanceMeters = 2700;
 
   @override
   void initState() {
@@ -306,6 +307,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
       if (!mounted) return;
       setState(() {
         _route = routePoints;
+        _routeDistanceMeters = meters;
         _distance = meters >= 1000
             ? '${(meters / 1000).toStringAsFixed(1)} км'
             : '${meters.round()} м';
@@ -324,13 +326,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
     }
   }
 
-  int get _fare => switch (_vehicleClass) {
-        'Эконом' => 1000,
-        'Комфорт' => 1200,
-        'Бизнес' => 1800,
-        'Вместе' => 800,
-        _ => 2500,
-      };
+  int get _fare => (_routeDistanceMeters / 1000 * 100).round();
 
   String get _serviceTitle => switch (_service) {
         JibekServiceType.cityTaxi => 'Такси',
@@ -720,11 +716,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
-                      _tariffCard('Вместе', 'Попутчики', 'intercity.png', '800 ₸'),
-                      _tariffCard('Эконом', 'от 4 мин', 'econom.png', '1 000 ₸'),
-                      _tariffCard('Комфорт', 'от 2 мин', 'comfort.png', '1 200 ₸'),
-                      _tariffCard('Бизнес', 'от 5 мин', 'business.png', '1 800 ₸'),
-                      _tariffCard('Минивэн', 'от 6 мин', 'minivan.png', '2 500 ₸'),
+                      _tariffCard('Вместе', 'Попутчики', 'intercity.png', '100 ₸/км'),
+                      _tariffCard('Эконом', 'от 4 мин', 'econom.png', '100 ₸/км'),
+                      _tariffCard('Комфорт', 'от 2 мин', 'comfort.png', '100 ₸/км'),
+                      _tariffCard('Бизнес', 'от 5 мин', 'business.png', '100 ₸/км'),
+                      _tariffCard('Минивэн', 'от 6 мин', 'minivan.png', '100 ₸/км'),
                     ],
                   ),
                 ),
