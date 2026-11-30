@@ -115,7 +115,7 @@ class _OwnerEmailLoginState extends State<OwnerEmailLogin> {
     try {
       await Supabase.instance.client.auth.signInWithOtp(
         email: 'baketolegenov074@gmail.com',
-        shouldCreateUser: true,
+        shouldCreateUser: false,
       );
       if (mounted) setState(() { _sent = true; _message = 'Код отправлен на baketolegenov074@gmail.com'; });
     } catch (error) {
