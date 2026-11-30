@@ -6,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:jibek_shared/jibek_shared.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'driver_navigator.dart';
 import 'permissions/startup_permissions.dart';
 import 'driver_profile_page.dart';
@@ -48,7 +49,7 @@ class DriverMapPage extends StatefulWidget {
   State<DriverMapPage> createState() => _DriverMapPageState();
 }
 
-class _DriverMapPageState extends State<DriverMapPage> {
+class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserver {
   final MapController _mapController = MapController();
   final LatLng _shymkent = const LatLng(42.3154, 69.5869);
   LatLng? _driverPoint;
@@ -62,9 +63,12 @@ class _DriverMapPageState extends State<DriverMapPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await requestBakeTaxiPermissions();
-      if (mounted) await _locateDriver();
+      if (!mounted) return;
+      await _locateDriver();
+      if (mounted) await _restoreDriverSession();
     });
   }
 
@@ -97,9 +101,54 @@ class _DriverMapPageState extends State<DriverMapPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ordersTimer?.cancel();
     _mapController.dispose();
     super.dispose();
+  }
+
+  static const _onlinePreferenceKey = 'bake_driver_online';
+  static const _servicesPreferenceKey = 'bake_driver_services';
+
+  Future<void> _restoreDriverSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final wasOnline = prefs.getBool(_onlinePreferenceKey) ?? false;
+    final savedServices = prefs.getStringList(_servicesPreferenceKey);
+    if (!mounted) return;
+    if (savedServices != null) {
+      const allowed = {'Такси', 'Минивэн', 'Межгород', 'Посылки', 'Грузовой', 'Эвакуатор', 'Шиномонтаж'};
+      _services
+        ..clear()
+        ..addAll(savedServices.where(allowed.contains));
+    }
+    if (!wasOnline || _services.isEmpty) return;
+    setState(() => _online = true);
+    _startOrdersPolling();
+    await _refreshOrders();
+  }
+
+  void _startOrdersPolling() {
+    _ordersTimer?.cancel();
+    if (!_online || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    _ordersTimer = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (mounted && _online && !_loadingOrders && _activeOrder == null) {
+        _refreshOrders();
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (_online) {
+        _startOrdersPolling();
+        _refreshOrders();
+      }
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _ordersTimer?.cancel();
+    }
   }
 
   void _notice(String message) {
@@ -429,21 +478,19 @@ class _DriverMapPageState extends State<DriverMapPage> {
         services: value ? _selectedServices : <JibekServiceType>{},
       );
       if (!mounted) return;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_onlinePreferenceKey, value);
+      await prefs.setStringList(_servicesPreferenceKey, _services.toList());
+      if (!mounted) return;
       setState(() {
         _online = value;
         if (!value) {
           _ordersTimer?.cancel();
-        } else {
-          _ordersTimer?.cancel();
-          _ordersTimer = Timer.periodic(const Duration(seconds: 8), (_) {
-            if (mounted && _online && !_loadingOrders && _activeOrder == null) _refreshOrders();
-          });
-        }
-        if (!value) {
           _orders = [];
           _activeOrder = null;
         }
       });
+      if (value) _startOrdersPolling();
       _notice(value
           ? 'Вы на линии. Статус сохранён на сервере.'
           : 'Вы отключились от линии.');
@@ -715,39 +762,32 @@ class DriverAppShell extends StatefulWidget {
 class _DriverAppShellState extends State<DriverAppShell> {
   int _tab = 0;
 
-  Widget _page() {
-    switch (_tab) {
-      case 0:
-        return const DriverMapPage();
-      case 1:
-        return const DriverSectionPage(
+  List<Widget> _pages() => const [
+        DriverMapPage(),
+        DriverSectionPage(
           title: 'Межгород',
           subtitle: 'Заказы между городами будут отображаться здесь',
           icon: Icons.route_rounded,
           detail: 'Включите приём заказов и выберите тариф «Межгород» в настройках поиска.',
-        );
-      case 2:
-        return const DriverSectionPage(
+        ),
+        DriverSectionPage(
           title: 'Деньги',
           subtitle: 'Заработок и выплаты',
           icon: Icons.account_balance_wallet_rounded,
           detail: 'Здесь будет история заработка за смены и информация о выплатах.',
-        );
-      case 3:
-        return const DriverSectionPage(
+        ),
+        DriverSectionPage(
           title: 'Чаты',
           subtitle: 'Сообщения',
           icon: Icons.chat_bubble_rounded,
           detail: 'Новые сообщения по заказам будут появляться здесь.',
-        );
-      default:
-        return const DriverProfilePage();
-    }
-  }
+        ),
+        DriverProfilePage(),
+      ];
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: _page(),
+    body: IndexedStack(index: _tab, children: _pages()),
     bottomNavigationBar: NavigationBar(
       height: 68,
       selectedIndex: _tab,
