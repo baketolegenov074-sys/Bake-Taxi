@@ -52,6 +52,7 @@ class DriverMapPage extends StatefulWidget {
 class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserver {
   static const MethodChannel _nativeMap = MethodChannel('bake_taxi/native_map');
   StreamSubscription<Position>? _positionSubscription;
+  Position? _driverPoint;
   bool _online = false;
   bool _loadingLocation = false;
   final Set<String> _services = {'Такси', 'Минивэн', 'Межгород', 'Посылки', 'Грузовой', 'Эвакуатор', 'Шиномонтаж'};
@@ -89,6 +90,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         return;
       }
       final position = await Geolocator.getCurrentPosition();
+      _driverPoint = position;
       await _nativeMap.invokeMethod('setLocation', {'latitude': position.latitude, 'longitude': position.longitude});
       await _nativeMap.invokeMethod('cameraTo', {'latitude': position.latitude, 'longitude': position.longitude, 'zoom': 15.0});
       _startLocationUpdates();
@@ -107,6 +109,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         distanceFilter: 1,
       ),
     ).listen((position) {
+      _driverPoint = position;
       _nativeMap.invokeMethod('setLocation', {
         'latitude': position.latitude,
         'longitude': position.longitude,
