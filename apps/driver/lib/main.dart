@@ -192,6 +192,8 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
               styleString: 'https://styles.maptoolkit.org/street.json',
               initialCameraPosition: CameraPosition(target: _shymkent, zoom: 13),
               myLocationEnabled: true,
+              attributionEnabled: true,
+              attributionButtonPosition: AttributionButtonPosition.bottomRight,
               onMapCreated: (controller) => _mapController = controller,
             ),
           ),
