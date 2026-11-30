@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
  * Native REST/Auth adapter matching packages/jibek_shared Supabase contract.
  * Uses only the publishable key and an anonymous-user JWT; never a service-role key.
  */
-class NativeSupabaseRepository(context: Context) {
+class NativeSupabaseRepository(private val context: Context) {
     companion object {
         private const val BASE = "https://cnyshqvdonqhkkcqgucf.supabase.co"
         private const val PUBLISHABLE_KEY = "sb_publishable_E3GcVNj3AdFcfsKtMb1Bog_m1ZMrgpZ"
