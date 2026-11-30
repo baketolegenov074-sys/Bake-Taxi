@@ -186,14 +186,29 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         ..addAll(savedServices.where(allowed.contains));
     }
     if (!wasOnline || _services.isEmpty) return;
+
+    // A persisted "online" flag is not proof that this process has a live GPS fix.
+    final position = await _acquireDriverPosition();
+    if (!mounted) return;
     final repository = SupabaseJibekOrderRepository();
     try {
       await repository.updateDriverPresence(
-        isOnline: true,
-        services: _selectedServices,
+        isOnline: position != null,
+        services: position != null ? _selectedServices : <JibekServiceType>{},
       );
+      final prefs = await SharedPreferences.getInstance();
+      if (position == null) {
+        await prefs.setBool(_onlinePreferenceKey, false);
+        if (!mounted) return;
+        setState(() => _online = false);
+        _notice('Статус «На линии» сброшен: GPS не получил координаты. Нажмите выход на линию после появления GPS.');
+        return;
+      }
     } catch (_) {
-      _notice('Не удалось восстановить связь с сервером');
+      if (!mounted) return;
+      setState(() => _online = false);
+      _notice('Не удалось восстановить связь с сервером. Вы остались офлайн.');
+      return;
     } finally {
       repository.close();
     }
