@@ -159,4 +159,12 @@ class MainActivity : FlutterActivity() {
             NativeMapViewFactory(this, mapEngine, mapChannel, lifecycle)
         )
     }
+ 
+    override fun onDestroy() {
+        orderRingtone?.stop()
+        navigationTts?.stop()
+        navigationTts?.shutdown()
+        mapScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        super.onDestroy()
+    }
 }
