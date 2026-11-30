@@ -34,7 +34,11 @@ class NativeValhallaEngine(context: Context) : AutoCloseable {
 
     fun routeRaw(startLat: Double, startLon: Double, endLat: Double, endLon: Double): String? =
         synchronized(lock) {
-            val active = engine ?: if (initialize()) engine else null ?: return null
+            var active = engine
+            if (active == null) {
+                if (!initialize()) return null
+                active = engine ?: return null
+            }
             val request = org.json.JSONObject()
                 .put("locations", org.json.JSONArray()
                     .put(org.json.JSONObject().put("lat", startLat).put("lon", startLon).put("type", "break"))
