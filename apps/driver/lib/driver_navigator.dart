@@ -118,12 +118,7 @@ Future<void> openDriverNavigation(
 
   final preferences = await SharedPreferences.getInstance();
   final selected = preferences.getString(_navigatorPreferenceKey) ?? 'bake';
-  if (selected == 'bake') {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Встроенный маршрут BAKE уже отображается на карте')),
-    );
-    return;
-  }
+  if (selected == 'bake') return;
   final lat = point.latitude;
   final lon = point.longitude;
 
