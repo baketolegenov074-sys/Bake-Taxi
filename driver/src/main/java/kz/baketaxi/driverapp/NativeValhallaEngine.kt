@@ -1,75 +1,67 @@
 package kz.baketaxi.driverapp
 
-import android.content.Context
 import android.util.Log
-import com.valhalla.valhalla.Valhalla
-import com.valhalla.valhalla.config.ValhallaConfigFactory
-import java.io.File
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 /**
- * Direct native Valhalla engine for the Kotlin driver APK.
- * No Flutter MethodChannel or Flutter runtime is involved.
+ * Online Valhalla client for the native Kotlin driver app.
+ * No local tile archive or Flutter runtime is required.
  */
-class NativeValhallaEngine(context: Context) : AutoCloseable {
-    private val appContext = context.applicationContext
-    private val lock = Any()
-    @Volatile private var engine: Valhalla? = null
-    @Volatile private var loadedPath: String? = null
+class NativeValhallaEngine : AutoCloseable {
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(35, TimeUnit.SECONDS)
+        .build()
 
-    fun initialize(): Boolean = synchronized(lock) {
-        val tileFile = findTileExtract() ?: run {
-            Log.w(TAG, "Shymkent Valhalla tile extract is not installed")
-            return false
-        }
-        val path = tileFile.absolutePath
-        if (engine != null && loadedPath == path) return true
-        val replacement = Valhalla(appContext, ValhallaConfigFactory.usingTileExtract(path))
-        val previous = engine
-        engine = replacement
-        loadedPath = path
-        previous?.close()
-        Log.i(TAG, "Native Valhalla initialized from $path")
-        true
-    }
+    fun initialize(): Boolean = true
 
-    fun routeRaw(startLat: Double, startLon: Double, endLat: Double, endLon: Double): String? =
-        synchronized(lock) {
-            var active = engine
-            if (active == null) {
-                if (!initialize()) return null
-                active = engine ?: return null
+    fun routeRaw(startLat: Double, startLon: Double, endLat: Double, endLon: Double): String {
+        val requestJson = JSONObject()
+            .put("locations", JSONArray()
+                .put(JSONObject().put("lat", startLat).put("lon", startLon).put("type", "break"))
+                .put(JSONObject().put("lat", endLat).put("lon", endLon).put("type", "break")))
+            .put("costing", "auto")
+            .put("costing_options", JSONObject().put("auto", JSONObject().put("shortest", false)))
+            .put("alternates", 2)
+            .put("format", "osrm")
+            .put("shape_format", "geojson")
+            .put("units", "kilometers")
+            .toString()
+
+        val body = requestJson.toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = Request.Builder()
+            .url(ROUTE_URL)
+            .post(body)
+            .header("User-Agent", "BAKE-Taxi-Driver/2.0")
+            .header("Accept", "application/json")
+            .build()
+
+        http.newCall(request).execute().use { response ->
+            val responseBody = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                Log.e(TAG, "Valhalla HTTP ${response.code}: ${responseBody.take(500)}")
+                error("Valhalla HTTP ${response.code}")
             }
-            val request = org.json.JSONObject()
-                .put("locations", org.json.JSONArray()
-                    .put(org.json.JSONObject().put("lat", startLat).put("lon", startLon).put("type", "break"))
-                    .put(org.json.JSONObject().put("lat", endLat).put("lon", endLon).put("type", "break")))
-                .put("alternates", 2)
-                .put("costing", "auto")
-                .put("costing_options", org.json.JSONObject().put("auto", org.json.JSONObject().put("shortest", true)))
-                .put("format", "osrm")
-                .put("overview", "full")
-                .put("directions_options", org.json.JSONObject().put("overview", "full"))
-                .put("shape_format", "geojson")
-                .put("generalize", 0)
-                .put("turn_lanes", true)
-                .toString()
-            active.routeRaw(request)
+            if (responseBody.isBlank()) error("Пустой ответ Valhalla")
+            val json = JSONObject(responseBody)
+            if (json.optString("code").isNotBlank() && json.optString("code") != "Ok") {
+                error(json.optString("message", "Valhalla не построил маршрут"))
+            }
+            return responseBody
         }
-
-    private fun findTileExtract(): File? {
-        val candidates = listOf(
-            File(appContext.filesDir, "valhalla/shymkent-valhalla.tar"),
-            File(appContext.filesDir, "shymkent-valhalla.tar"),
-            File(appContext.getExternalFilesDir(null), "valhalla/shymkent-valhalla.tar")
-        )
-        return candidates.firstOrNull { it.isFile && it.length() > 0L }
     }
 
-    override fun close() = synchronized(lock) {
-        engine?.close()
-        engine = null
-        loadedPath = null
-    }
+    override fun close() { http.dispatcher.executorService.shutdown() }
 
-    private companion object { const val TAG = "BAKE-VALHALLA" }
+    private companion object {
+        const val TAG = "BAKE-VALHALLA-ONLINE"
+        const val ROUTE_URL = "https://valhalla1.openstreetmap.de/route"
+    }
 }
