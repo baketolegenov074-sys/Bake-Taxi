@@ -62,7 +62,7 @@ class PassengerMapPage extends StatefulWidget {
   State<PassengerMapPage> createState() => _PassengerMapPageState();
 }
 
-class _PassengerMapPageState extends State<PassengerMapPage> {
+class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBindingObserver {
   static const _shymkent = LatLng(42.3154, 69.5869);
 
   final MapController _map = MapController();
@@ -93,10 +93,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
   JibekOrderRequest? _activeOrder;
   Timer? _orderRefreshTimer;
   bool _cancellingOrder = false;
+  bool _refreshingActiveOrder = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _service = widget.initialService;
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadActiveOrder());
     _vehicleClass = widget.initialClass ?? 'Комфорт';
@@ -118,6 +120,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _from.dispose();
     _to.dispose();
     _stop.dispose();
@@ -158,6 +161,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
       item['display_name']?.toString() ?? query,
       LatLng(lat, lon),
     );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _activeOrder != null) { _startOrderRefresh(); _refreshActiveOrder(); }
+    else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive || state == AppLifecycleState.detached) { _orderRefreshTimer?.cancel(); }
   }
 
   Future<void> _searchFrom() async {
@@ -266,6 +275,15 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
     } finally {
       if (mounted) setState(() => _locating = false);
     }
+  }
+
+  Future<void> _openMapPicker({required bool destination}) async {
+    final initial = destination ? (_toPoint ?? _fromPoint ?? _shymkent) : (_fromPoint ?? _shymkent);
+    final result = await Navigator.of(context).push<PlaceResult>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => MapPointPickerPage(initialPoint: initial, title: destination ? 'Выберите точку B — Куда' : 'Выберите точку A — Откуда')));
+    if (result == null || !mounted) return;
+    setState(() { if (destination) { _toPoint = result.point; _to.text = result.title; } else { _fromPoint = result.point; _from.text = result.title; } });
+    _map.move(result.point, 16);
+    await _buildRoute();
   }
 
   Future<void> _buildRoute() async {
@@ -437,41 +455,25 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
   }
 
   Widget _addressField({
-    required String label,
-    required TextEditingController controller,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onSearch,
+    required String label, required TextEditingController controller,
+    required IconData icon, required Color color, required VoidCallback onSearch,
     Widget? trailing,
-  }) {
-    return Row(children: [
-      Icon(icon, color: color, size: 19),
-      const SizedBox(width: 7),
-      SizedBox(
-        width: 54,
-        child: Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
-      ),
-      Expanded(
-        child: TextField(
-          controller: controller,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => onSearch(),
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-          decoration: const InputDecoration(
-            isDense: true,
-            border: InputBorder.none,
-            contentPadding: EdgeInsets.symmetric(vertical: 9),
-          ),
-        ),
-      ),
+  }) => Container(
+    margin: const EdgeInsets.symmetric(vertical: 5),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(color: const Color(0xFFF5F7FA), borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFFE2E8F0))),
+    child: Row(children: [
+      Icon(icon, color: color, size: 22), const SizedBox(width: 8),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: color)),
+        TextField(controller: controller, textInputAction: TextInputAction.search, onSubmitted: (_) => onSearch(), minLines: 1, maxLines: 2,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          decoration: const InputDecoration(hintText: 'Улица, дом или место', isDense: true, border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 7))),
+      ])),
       if (trailing != null) trailing,
-      IconButton(
-        onPressed: _searching ? null : onSearch,
-        visualDensity: VisualDensity.compact,
-        icon: const Icon(Icons.search_rounded, size: 20),
-      ),
-    ]);
-  }
+      IconButton(onPressed: _searching ? null : onSearch, tooltip: 'Найти адрес', icon: const Icon(Icons.search_rounded, size: 22)),
+    ]),
+  );
 
   Widget _tariffCard(String title, String subtitle, String asset, String price) {
     final selected = _vehicleClass == title && _service == JibekServiceType.cityTaxi;
@@ -560,7 +562,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
       child: Stack(children: [
         FlutterMap(
           mapController: _map,
-          options: const MapOptions(initialCenter: _shymkent, initialZoom: 14),
+          options: MapOptions(initialCenter: _shymkent, initialZoom: 14, onTap: (_, __) => _openMapPicker(destination: true)),
           children: [
             TileLayer(
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -652,15 +654,14 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
 
   void _startOrderRefresh() {
     _orderRefreshTimer?.cancel();
-    _orderRefreshTimer = Timer.periodic(
-      const Duration(seconds: 6),
-      (_) => _refreshActiveOrder(),
-    );
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    _orderRefreshTimer = Timer.periodic(const Duration(seconds: 15), (_) => _refreshActiveOrder());
   }
 
   Future<void> _refreshActiveOrder() async {
     final current = _activeOrder;
-    if (current == null || !mounted) return;
+    if (current == null || !mounted || _refreshingActiveOrder) return;
+    _refreshingActiveOrder = true;
     final repository = SupabaseJibekOrderRepository();
     try {
       final order = await repository.getOrder(orderId: current.id);
@@ -677,6 +678,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
       // Keep the last known status while the network is unavailable.
     } finally {
       repository.close();
+      _refreshingActiveOrder = false;
     }
   }
 
@@ -834,6 +836,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(12, 7, 12, 4),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [const Expanded(child: Text('Адреса поездки', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))), TextButton.icon(onPressed: () => _openMapPicker(destination: true), icon: const Icon(Icons.map_outlined, size: 18), label: const Text('Выбрать на карте'))]),
                 Center(
                   child: Container(
                     width: 34,
@@ -842,27 +845,21 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
                   ),
                 ),
                 const SizedBox(height: 5),
-                _addressField(
-                  label: 'Откуда',
-                  controller: _from,
-                  icon: Icons.trip_origin_rounded,
-                  color: const Color(0xFF159447),
-                  onSearch: _searchFrom,
-                ),
+                GestureDetector(onTap: () => _openMapPicker(destination: false), child: _addressField(
+                  label: 'Откуда • точка A', controller: _from, icon: Icons.trip_origin_rounded,
+                  color: const Color(0xFF159447), onSearch: _searchFrom,
+                )),
                 const Divider(height: 1),
-                _addressField(
-                  label: 'Куда',
-                  controller: _to,
-                  icon: Icons.location_on_rounded,
-                  color: const Color(0xFFD83232),
-                  onSearch: _searchDestination,
+                GestureDetector(onTap: () => _openMapPicker(destination: true), child: _addressField(
+                  label: 'Куда • точка B', controller: _to, icon: Icons.location_on_rounded,
+                  color: const Color(0xFFD83232), onSearch: _searchDestination,
                   trailing: IconButton(
                     tooltip: 'Добавить остановку',
                     visualDensity: VisualDensity.compact,
                     onPressed: () => setState(() => _addStop = !_addStop),
                     icon: Icon(_addStop ? Icons.remove_circle_outline : Icons.add_circle_outline, size: 20),
                   ),
-                ),
+                )),
                 if (_addStop) ...[
                   const Divider(height: 1),
                   _addressField(
@@ -986,12 +983,66 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
           child: LayoutBuilder(builder: (context, constraints) {
             final mapHeight = constraints.maxHeight * 0.55;
             return Column(children: [
-              SizedBox(height: mapHeight, width: double.infinity, child: _mapView()),
+              SizedBox(height: mapHeight, width: double.infinity, child: Material(child: InkWell(
+                onTap: () => _openMapPicker(destination: true),
+                child: Stack(fit: StackFit.expand, children: [
+                  _mapView(),
+                  Positioned(left: 12, bottom: 12, child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)), child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.touch_app_rounded, size: 17), SizedBox(width: 6), Text('Нажмите, чтобы выбрать точку')]))),
+                ]),
+              ))),
               Expanded(child: _activeOrder == null ? _orderPanel() : _activeOrderPanel()),
             ]);
           }),
         ),
       );
+}
+
+class MapPointPickerPage extends StatefulWidget {
+  const MapPointPickerPage({super.key, required this.initialPoint, required this.title});
+  final LatLng initialPoint;
+  final String title;
+  @override
+  State<MapPointPickerPage> createState() => _MapPointPickerPageState();
+}
+class _MapPointPickerPageState extends State<MapPointPickerPage> {
+  late LatLng _selected = widget.initialPoint;
+  String _address = 'Нажмите на карту, чтобы выбрать место';
+  bool _resolving = false;
+  Future<void> _resolveAddress(LatLng point) async {
+    setState(() { _selected = point; _resolving = true; _address = 'Определяем полный адрес…'; });
+    try {
+      final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {'lat': point.latitude.toString(), 'lon': point.longitude.toString(), 'format': 'jsonv2', 'zoom': '18', 'addressdetails': '1', 'accept-language': 'ru'});
+      final response = await http.get(uri, headers: {'User-Agent': 'BakeTaxiPassenger/1.0', 'Accept': 'application/json'});
+      if (response.statusCode != 200) throw Exception('Address service error');
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final a = data['address'] as Map<String, dynamic>? ?? {};
+      final road = a['road'] ?? a['pedestrian'] ?? a['residential'] ?? a['footway'];
+      final house = a['house_number'];
+      final district = a['suburb'] ?? a['city_district'] ?? a['borough'];
+      final city = a['city'] ?? a['town'] ?? a['village'] ?? 'Шымкент';
+      final full = [if (road != null) road.toString(), if (house != null) 'дом ' + house.toString(), if (district != null) district.toString(), city.toString(), 'Казахстан'].join(', ');
+      if (mounted) setState(() => _address = road == null ? (data['display_name']?.toString() ?? full) : full);
+    } catch (_) {
+      if (mounted) setState(() => _address = 'Адрес не определён • ' + point.latitude.toStringAsFixed(6) + ', ' + point.longitude.toStringAsFixed(6));
+    } finally { if (mounted) setState(() => _resolving = false); }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.title), actions: [
+      TextButton(onPressed: _resolving ? null : () => Navigator.pop(context, PlaceResult(_address, _selected)), child: const Text('Подтвердить')),
+    ]),
+    body: Stack(children: [
+      FlutterMap(options: MapOptions(initialCenter: widget.initialPoint, initialZoom: 16, onTap: (_, point) => _resolveAddress(point)), children: [
+        TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'kz.baketaxi.client'),
+        MarkerLayer(markers: [Marker(point: _selected, width: 44, height: 52, child: const Icon(Icons.location_pin, color: Color(0xFFD83232), size: 44))]),
+      ]),
+      Positioned(left: 12, right: 12, bottom: 18, child: Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [
+        const Icon(Icons.location_on_rounded, color: Color(0xFFD83232)), const SizedBox(width: 9),
+        Expanded(child: Text(_address, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
+        if (_resolving) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+      ])))),
+    ]),
+  );
 }
 
 class TariffDetailPage extends StatelessWidget {
