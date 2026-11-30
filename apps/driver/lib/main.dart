@@ -122,6 +122,18 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         ..addAll(savedServices.where(allowed.contains));
     }
     if (!wasOnline || _services.isEmpty) return;
+    final repository = SupabaseJibekOrderRepository();
+    try {
+      await repository.updateDriverPresence(
+        isOnline: true,
+        services: _selectedServices,
+      );
+    } catch (_) {
+      _notice('Не удалось восстановить связь с сервером');
+    } finally {
+      repository.close();
+    }
+    if (!mounted) return;
     setState(() => _online = true);
     _startOrdersPolling();
     await _refreshOrders();
