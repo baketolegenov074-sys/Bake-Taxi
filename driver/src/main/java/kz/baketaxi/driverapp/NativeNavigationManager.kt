@@ -12,7 +12,7 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 class NativeNavigationManager(context: Context) {
-    private val valhalla = NativeValhallaEngine(context)
+    private val valhalla = NativeValhallaEngine()
     fun initializeValhalla(): Boolean = valhalla.initialize()
     fun close() = valhalla.close()
     data class Place(val label: String, val lat: Double, val lon: Double)
@@ -58,8 +58,7 @@ class NativeNavigationManager(context: Context) {
     } catch (_: Exception) { emptyList() }
 
     fun buildRoutes(start: LatLng, end: LatLng): List<RouteResult> {
-        // Prefer the embedded offline Valhalla engine. Keep OSRM as an online
-        // safety fallback until the Shymkent tile extract is present and validated.
+        // Use the public online Valhalla service first; OSRM remains a network fallback.
         val valhallaJson = runCatching { valhalla.routeRaw(start.latitude, start.longitude, end.latitude, end.longitude) }.getOrNull()
         val responseJson = valhallaJson ?: run {
             val url = "https://router.project-osrm.org/route/v1/driving/${start.longitude},${start.latitude};${end.longitude},${end.latitude}?alternatives=true&steps=true&overview=full&geometries=geojson"
