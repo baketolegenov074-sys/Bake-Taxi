@@ -51,6 +51,7 @@ class DriverMapPage extends StatefulWidget {
 
 class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserver {
   static const MethodChannel _nativeMap = MethodChannel('bake_taxi/native_map');
+  StreamSubscription<Position>? _positionSubscription;
   bool _online = false;
   bool _loadingLocation = false;
   final Set<String> _services = {'Такси', 'Минивэн', 'Межгород', 'Посылки', 'Грузовой', 'Эвакуатор', 'Шиномонтаж'};
@@ -90,6 +91,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
       final position = await Geolocator.getCurrentPosition();
       await _nativeMap.invokeMethod('setLocation', {'latitude': position.latitude, 'longitude': position.longitude});
       await _nativeMap.invokeMethod('cameraTo', {'latitude': position.latitude, 'longitude': position.longitude, 'zoom': 15.0});
+      _startLocationUpdates();
     } catch (_) {
       _notice('Не удалось определить местоположение');
     } finally {
@@ -97,10 +99,26 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     }
   }
 
+  void _startLocationUpdates() {
+    _positionSubscription?.cancel();
+    _positionSubscription = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        distanceFilter: 1,
+      ),
+    ).listen((position) {
+      _nativeMap.invokeMethod('setLocation', {
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+      });
+    });
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _ordersTimer?.cancel();
+    _positionSubscription?.cancel();
     super.dispose();
   }
 
