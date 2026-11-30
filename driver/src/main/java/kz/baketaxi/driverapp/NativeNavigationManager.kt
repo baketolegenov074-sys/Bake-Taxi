@@ -70,7 +70,7 @@ class NativeNavigationManager(context: Context) {
         val root = JSONObject(responseJson)
         if (root.optString("code") != "Ok") error(root.optString("message", "Маршрут не найден"))
         val routes = root.optJSONArray("routes") ?: error("Маршрутизатор не вернул маршруты")
-        buildList {
+        return buildList {
             for (i in 0 until minOf(routes.length(), 3)) {
                 val route = routes.optJSONObject(i) ?: continue
                 val coords = route.getJSONObject("geometry").getJSONArray("coordinates")
