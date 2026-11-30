@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'driver_navigator.dart';
 
 Future<void> showDriverSearchSettings(BuildContext context) async {
   await showModalBottomSheet<void>(
@@ -53,6 +54,8 @@ class _DriverSearchSettingsState extends State<_DriverSearchSettings> {
             _tariff('Перевозка домашних животных', wide: true),
           ],
         ),
+        const SizedBox(height: 22),
+        const DriverNavigatorPreferenceTile(),
         const SizedBox(height: 22),
         const Text('Улучшить геопозицию', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
         const SizedBox(height: 12),
