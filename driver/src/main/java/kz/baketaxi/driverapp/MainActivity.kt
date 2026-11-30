@@ -81,7 +81,7 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var ordersContainer: LinearLayout
     private lateinit var onlineButton: Button
     private val activeServices = linkedSetOf<String>()
-    private val navigationManager = NativeNavigationManager()
+    private val navigationManager = NativeNavigationManager(this)
     private var lastGpsLocation: Location? = null
     private var selectedRoute: NativeNavigationManager.RouteResult? = null
     private var pendingOrderTarget: LatLng? = null
@@ -106,6 +106,7 @@ class MainActivity : Activity(), LocationListener {
         navigationLanguage = prefs.getString("navigation_voice_language", "ru") ?: "ru"
         navigationVoice = NativeNavigationVoice(this, navigationLanguage)
         buildScreen(savedInstanceState)
+        screenScope.launch(Dispatchers.IO) { runCatching { navigationManager.initializeValhalla() } }
         requestLocationPermission()
         restoreDriverSession()
     }
@@ -822,5 +823,5 @@ class MainActivity : Activity(), LocationListener {
     override fun onStop() { mapView.onStop(); super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
-    override fun onDestroy() { polling = false; navigationVoice?.release(); navigationVoice = null; screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; orderAlertTone.release(); mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { polling = false; navigationVoice?.release(); navigationVoice = null; navigationManager.close(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; orderAlertTone.release(); mapView.onDestroy(); super.onDestroy() }
 }
