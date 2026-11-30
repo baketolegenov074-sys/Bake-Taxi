@@ -5,7 +5,6 @@ on:
     branches:
       - flutter-migration
     paths-ignore:
-      - '.github/workflows/build.yml'
       - '.github/workflows/analyze-passenger.yml'
     tags:
       - 'v*'
@@ -67,7 +66,13 @@ jobs:
             if [[ "$application_id" == "kz.baketaxi.driverapp" ]]; then
               echo "===== Building native Kotlin/MapLibre driver ====="
               gradle --no-daemon :driver:assembleRelease
-              cp "driver/build/outputs/apk/release/driver-release.apk" "dist/$output_name"
+              mapfile -t driver_apks < <(find driver/build/outputs -type f -name '*.apk' -print)
+              if [[ ${#driver_apks[@]} -ne 1 || ! -s "${driver_apks[0]:-}" ]]; then
+                echo "Expected exactly one native driver APK; found ${#driver_apks[@]}."
+                find driver/build/outputs -maxdepth 6 -type f -print || true
+                exit 1
+              fi
+              cp "${driver_apks[0]}" "dist/$output_name"
               test -s "dist/$output_name"
               echo "Created native dist/$output_name"
               return
