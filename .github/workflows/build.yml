@@ -63,6 +63,21 @@ jobs:
             local output_name="$5"
             local icon_source="$6"
 
+            if [[ "$application_id" == "kz.baketaxi.driverapp" ]]; then
+              echo "===== Building native Kotlin/MapLibre driver ====="
+              gradle --no-daemon :driver:assembleRelease
+              mapfile -t driver_apks < <(find driver/build/outputs -type f -name '*.apk' -print)
+              if [[ ${#driver_apks[@]} -ne 1 || ! -s "${driver_apks[0]:-}" ]]; then
+                echo "Expected exactly one native driver APK; found ${#driver_apks[@]}."
+                find driver/build/outputs -maxdepth 6 -type f -print || true
+                exit 1
+              fi
+              cp "${driver_apks[0]}" "dist/${output_name}"
+              test -s "dist/${output_name}"
+              echo "Created native dist/${output_name}"
+              return
+            fi
+
             echo "===== Preparing ${output_name} ====="
             (
               cd "$app_dir"
