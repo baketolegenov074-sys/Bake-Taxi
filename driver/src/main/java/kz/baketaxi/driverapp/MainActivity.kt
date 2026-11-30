@@ -54,7 +54,9 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var gpsLabel: TextView
     private lateinit var navigationLabel: TextView
     private var navigationVoice: NativeNavigationVoice? = null
-    private var announcedStepIndex = -1
+    private var activeStepIndex = 0
+    private var announcedStepStage = -1
+    private var previousStepDistance: Float? = null
     private var navigationLanguage = "ru"
     private lateinit var onlineLabel: TextView
     private var locationManager: LocationManager? = null
@@ -99,7 +101,7 @@ class MainActivity : Activity(), LocationListener {
         )
         navigator = prefs.getString("driver_default_navigator", "bake") ?: "bake"
         navigationLanguage = prefs.getString("navigation_voice_language", "ru") ?: "ru"
-        navigationVoice = NativeNavigationVoice(this)
+        navigationVoice = NativeNavigationVoice(this, navigationLanguage)
         buildScreen(savedInstanceState)
         requestLocationPermission()
         restoreDriverSession()
@@ -282,8 +284,10 @@ class MainActivity : Activity(), LocationListener {
         if (points.size < 2) return
         routeLines.add(mapbox.addPolyline(PolylineOptions().addAll(points).color(Color.rgb(25, 105, 220)).width(6f)))
         selectedRoute = route
-        announcedStepIndex = -1
-        navigationLabel.text = route.steps.firstOrNull()?.instruction ?: "Следуйте по маршруту"
+        activeStepIndex = route.steps.indexOfFirst { it.maneuverType != "depart" }.let { if (it < 0) 0 else it }
+        announcedStepStage = -1
+        previousStepDistance = null
+        navigationLabel.text = route.steps.getOrNull(activeStepIndex)?.instruction ?: "Следуйте по маршруту"
         val bounds = org.maplibre.android.geometry.LatLngBounds.Builder().includes(points).build()
         mapbox.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds, dp(48)))
         val firstStep = route.steps.firstOrNull()?.instruction ?: "Следуйте по маршруту"
@@ -304,23 +308,54 @@ class MainActivity : Activity(), LocationListener {
     private fun updateNavigationGuidance(location: Location) {
         val route = selectedRoute ?: return
         if (route.steps.isEmpty()) return
-        var nearestIndex = -1
-        var nearestDistance = Float.MAX_VALUE
-        for (index in route.steps.indices) {
-            val step = route.steps[index]
-            val target = Location("route-step").apply { latitude = step.latitude; longitude = step.longitude }
-            val distance = location.distanceTo(target)
-            if (distance < nearestDistance) { nearestDistance = distance; nearestIndex = index }
+
+        // Progress is monotonic: never jump to a geographically closer later step.
+        while (activeStepIndex < route.steps.lastIndex && route.steps[activeStepIndex].maneuverType == "depart") {
+            activeStepIndex++
+            announcedStepStage = -1
+            previousStepDistance = null
         }
-        if (nearestIndex < 0) return
-        val step = route.steps[nearestIndex]
+
+        val step = route.steps.getOrNull(activeStepIndex) ?: return
+        val target = Location("route-step").apply {
+            latitude = step.latitude
+            longitude = step.longitude
+        }
+        val distance = location.distanceTo(target)
+        val previous = previousStepDistance
+        val passedManeuver = previous != null && previous <= 80f && distance > previous + 12f
+        val reachedManeuver = distance <= 35f
+        if ((reachedManeuver || passedManeuver) && activeStepIndex < route.steps.lastIndex) {
+            activeStepIndex++
+            announcedStepStage = -1
+            previousStepDistance = null
+            updateNavigationGuidance(location)
+            return
+        }
+        previousStepDistance = distance
+
         val instruction = if (navigationLanguage == "kk") step.instructionKazakh else step.instruction
-        navigationLabel.text = if (nearestDistance >= 1000f) "${"%.1f".format(nearestDistance / 1000f)} км · $instruction" else "${nearestDistance.toInt()} м · $instruction"
-        val announceAt = when { nearestDistance <= 45f -> 0; nearestDistance <= 160f -> 1; nearestDistance <= 500f -> 2; else -> -1 }
-        if (announceAt >= 0 && nearestIndex != announcedStepIndex) {
-            val prefix = when (announceAt) { 0 -> "Сейчас. "; 1 -> "Через 150 метров. "; else -> "Через 500 метров. " }
+        navigationLabel.text = if (distance >= 1000f) {
+            "${"%.1f".format(distance / 1000f)} км · $instruction"
+        } else {
+            "${distance.toInt()} м · $instruction"
+        }
+
+        // Announce each threshold once for this step, in approach order.
+        val stage = when {
+            distance <= 45f -> 0
+            distance <= 160f -> 1
+            distance <= 500f -> 2
+            else -> -1
+        }
+        if (stage >= 0 && stage > announcedStepStage) {
+            val prefix = when (stage) {
+                0 -> "Сейчас. "
+                1 -> "Через 150 метров. "
+                else -> "Через 500 метров. "
+            }
             navigationVoice?.speak(prefix + instruction)
-            announcedStepIndex = nearestIndex
+            announcedStepStage = stage
         }
     }
     private fun toggleOnline() {
