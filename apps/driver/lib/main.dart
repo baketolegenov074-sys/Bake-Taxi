@@ -531,6 +531,14 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
             _activeOrder = active;
             _orders = [];
           });
+          final target = active.status == JibekOrderStatus.inProgress
+              ? active.destination : active.pickup;
+          if (_driverPoint != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _buildNativeRoute(target);
+            });
+          }
+          return;
         }
       } else {
         final orders =
@@ -770,8 +778,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
             width: double.infinity,
             height: 54,
             child: FilledButton.icon(
-              onPressed: () => openDriverNavigation(
-                context,
+              onPressed: () => _buildNativeRoute(
                 order.status == JibekOrderStatus.inProgress
                     ? order.destination
                     : order.pickup,
