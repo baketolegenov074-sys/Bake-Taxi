@@ -19,9 +19,6 @@ import android.widget.TextView
 import android.widget.Toast
 import android.widget.CheckBox
 import android.widget.EditText
-import org.maplibre.android.annotations.MarkerOptions
-import org.maplibre.android.annotations.Polyline
-import org.maplibre.android.annotations.PolylineOptions
 import android.app.AlertDialog
 import android.content.SharedPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +48,7 @@ class MainActivity : Activity(), LocationListener {
     private val muted = Color.rgb(105, 116, 128)
     private lateinit var mapView: MapView
     private var map: MapLibreMap? = null
+    private lateinit var mapEngine: MapEngineManager
     private lateinit var gpsLabel: TextView
     private lateinit var navigationLabel: TextView
     private var navigationVoice: NativeNavigationVoice? = null
@@ -82,8 +80,6 @@ class MainActivity : Activity(), LocationListener {
     private val activeServices = linkedSetOf<String>()
     private val navigationManager = NativeNavigationManager()
     private var lastGpsLocation: Location? = null
-    private var destinationMarker: org.maplibre.android.annotations.Marker? = null
-    private val routeLines = mutableListOf<Polyline>()
     private var selectedRoute: NativeNavigationManager.RouteResult? = null
     private lateinit var searchInput: EditText
 
@@ -112,15 +108,18 @@ class MainActivity : Activity(), LocationListener {
         mapView = MapView(this)
         mapView.onCreate(savedInstanceState)
         root.addView(mapView, FrameLayout.LayoutParams(-1, -1))
-        mapView.getMapAsync { mapbox ->
-            map = mapbox
-            mapbox.setStyle(Style.Builder().fromUri("https://styles.maptoolkit.org/street.json")) {
-                mapbox.cameraPosition = CameraPosition.Builder()
-                    .target(LatLng(42.3154, 69.5869)).zoom(13.5).build()
-                mapbox.uiSettings.isCompassEnabled = true
-                mapbox.uiSettings.isAttributionEnabled = true
+        mapEngine = MapEngineManager(this, screenScope)
+        mapEngine.initialize(
+            mapView,
+            onLongPress = { point ->
+                selectDestination(NativeNavigationManager.Place("Точка на карте", point.latitude, point.longitude))
+            },
+            onReady = {
+                map = mapEngine.map
+                map?.uiSettings?.isCompassEnabled = true
+                map?.uiSettings?.isAttributionEnabled = true
             }
-        }
+        )
 
         val searchBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -252,7 +251,8 @@ class MainActivity : Activity(), LocationListener {
         val target = LatLng(place.lat, place.lon)
         if (navigator != "bake") { launchExternalNavigator(place); return }
         val current = lastGpsLocation
-        map?.let { mapbox -> destinationMarker?.let { mapbox.removeMarker(it) }; destinationMarker = mapbox.addMarker(MarkerOptions().position(target).title(place.label)); mapbox.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(target, 15.5)) }
+        mapEngine.setDestination(target)
+        mapEngine.cameraTo(target, 15.5)
         if (current == null) { Toast.makeText(this, "Ожидание GPS для построения маршрута", Toast.LENGTH_LONG).show(); return }
         screenScope.launch {
             try {
@@ -283,10 +283,9 @@ class MainActivity : Activity(), LocationListener {
     }
     private fun showRoute(route: NativeNavigationManager.RouteResult) {
         val mapbox = map ?: return
-        routeLines.forEach { mapbox.removePolyline(it) }; routeLines.clear()
         val points = route.points.map { LatLng(it.latitude(), it.longitude()) }
         if (points.size < 2) return
-        routeLines.add(mapbox.addPolyline(PolylineOptions().addAll(points).color(Color.rgb(25, 105, 220)).width(6f)))
+        mapEngine.setRoute(route.points)
         selectedRoute = route
         activeStepIndex = route.steps.indexOfFirst { it.maneuverType != "depart" }.let { if (it < 0) 0 else it }
         announcedStepStage = -1
@@ -299,10 +298,8 @@ class MainActivity : Activity(), LocationListener {
     }
     private fun clearNavigationRoute() {
         navigationVoice?.stop()
-        routeLines.forEach { line -> map?.removePolyline(line) }
-        routeLines.clear()
-        destinationMarker?.let { marker -> map?.removeMarker(marker) }
-        destinationMarker = null
+        mapEngine.setRoute(emptyList())
+        mapEngine.setDestination(null)
         selectedRoute = null
         activeStepIndex = 0
         announcedStepStage = -1
@@ -619,25 +616,7 @@ class MainActivity : Activity(), LocationListener {
         lastGpsLocation = Location(location)
         updateNavigationGuidance(location)
         gpsLabel.text = "GPS: %.5f, %.5f · ±%.0f м".format(location.latitude, location.longitude, location.accuracy)
-        val point = LatLng(location.latitude, location.longitude)
-        map?.let { current ->
-            current.locationComponent.let { component ->
-                if (current.style != null && hasLocationPermission()) {
-                    try {
-                        if (!component.isLocationComponentActivated) {
-                            component.activateLocationComponent(
-                                org.maplibre.android.location.LocationComponentActivationOptions.builder(this, current.style!!)
-                                    .useDefaultLocationEngine(true).build()
-                            )
-                            component.isLocationComponentEnabled = true
-                            component.cameraMode = org.maplibre.android.location.modes.CameraMode.TRACKING
-                        }
-                    } catch (_: Exception) {
-                        current.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLng(point))
-                    }
-                }
-            }
-        }
+        mapEngine.updateRealLocation(location)
     }
 
     private fun moveToLastLocation() {
