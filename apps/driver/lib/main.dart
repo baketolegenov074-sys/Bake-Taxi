@@ -55,6 +55,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   Position? _driverPoint;
   bool _online = false;
   bool _loadingLocation = false;
+  Future<Position?>? _locationFuture;
   final Set<String> _services = {'Такси', 'Минивэн', 'Межгород', 'Посылки', 'Грузовой', 'Эвакуатор', 'Шиномонтаж'};
   List<JibekOrderRequest> _orders = [];
   JibekOrderRequest? _activeOrder;
@@ -75,34 +76,65 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     });
   }
 
+  Future<Position?> _acquireDriverPosition() {
+    final pending = _locationFuture;
+    if (pending != null) return pending;
+    final future = _readDriverPosition();
+    _locationFuture = future;
+    return future.whenComplete(() {
+      if (identical(_locationFuture, future)) _locationFuture = null;
+    });
+  }
+
+  Future<Position?> _readDriverPosition() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      _notice('Включите геолокацию в настройках телефона');
+      return null;
+    }
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      _notice('Разрешите приложению доступ к местоположению');
+      return null;
+    }
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.bestForNavigation,
+          timeLimit: Duration(seconds: 18),
+        ),
+      );
+      _driverPoint = position;
+      await _nativeMap.invokeMethod('setLocation', {
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+      });
+      await _nativeMap.invokeMethod('cameraTo', {
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+        'zoom': 16.0,
+      });
+      _startLocationUpdates();
+      return position;
+    } catch (error) {
+      _notice('GPS не получил координаты за 18 секунд. Проверьте сигнал и разрешение геолокации.');
+      return null;
+    }
+  }
+
   Future<void> _locateDriver() async {
+    if (_loadingLocation) return;
     setState(() => _loadingLocation = true);
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        _notice('Включите геолокацию в настройках телефона');
-        return;
+      final position = await _acquireDriverPosition();
+      if (position != null && _activeOrder != null) {
+        final target = _activeOrder!.status == JibekOrderStatus.inProgress
+            ? _activeOrder!.destination : _activeOrder!.pickup;
+        await _buildNativeRoute(target);
       }
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        _notice('Для отображения вашей точки разрешите геолокацию');
-        return;
-      }
-      final position = await Geolocator.getCurrentPosition();
-      _driverPoint = position;
-      await _nativeMap.invokeMethod('setLocation', {'latitude': position.latitude, 'longitude': position.longitude});
-      await _nativeMap.invokeMethod('cameraTo', {'latitude': position.latitude, 'longitude': position.longitude, 'zoom': 15.0});
-      _startLocationUpdates();
-      final active = _activeOrder;
-      if (active != null) {
-        await _buildNativeRoute(active.status == JibekOrderStatus.inProgress
-            ? active.destination : active.pickup);
-      }
-    } catch (_) {
-      _notice('Не удалось определить местоположение');
     } finally {
       if (mounted) setState(() => _loadingLocation = false);
     }
@@ -184,6 +216,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _locateDriver();
       if (_online) {
         _startOrdersPolling();
         _refreshOrders();
@@ -700,9 +733,14 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
 
 
   Future<void> _buildNativeRoute(JibekGeoPoint target) async {
-    final current = _driverPoint;
-    if (current == null || !target.isValid) {
-      _notice('Нет GPS или координат точки заказа');
+    if (!target.isValid) {
+      _notice('В заказе отсутствуют координаты точки назначения');
+      return;
+    }
+    var current = _driverPoint;
+    if (current == null) current = await _acquireDriverPosition();
+    if (current == null) {
+      _notice('Маршрут не построен: ожидаются координаты GPS');
       return;
     }
     try {
