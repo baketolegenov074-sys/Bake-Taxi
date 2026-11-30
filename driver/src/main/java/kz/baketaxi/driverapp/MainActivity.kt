@@ -94,6 +94,56 @@ class MainActivity : Activity(), LocationListener {
     private val orderAlertTone = ToneGenerator(AudioManager.STREAM_ALARM, 85)
     private lateinit var searchInput: EditText
 
+    /**
+     * Import driver preferences saved by the previous Flutter application.
+     * This keeps the online state, service filters and navigator selection
+     * when the APK is replaced by the native Kotlin build.
+     */
+    private fun migrateFlutterDriverPreferences() {
+        val legacy = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+        val editor = prefs.edit()
+
+        if (!prefs.contains("online")) {
+            val wasOnline = (legacy.all["flutter.bake_driver_online"] as? Boolean)
+                ?: (legacy.all["bake_driver_online"] as? Boolean)
+                ?: false
+            editor.putBoolean("online", wasOnline)
+        }
+
+        if (!prefs.contains("services")) {
+            val rawServices = legacy.all["flutter.bake_driver_services"]
+                ?: legacy.all["bake_driver_services"]
+            val oldNames = when (rawServices) {
+                is Set<*> -> rawServices.mapNotNull { it as? String }
+                is String -> runCatching {
+                    val array = org.json.JSONArray(rawServices)
+                    List(array.length()) { index -> array.optString(index) }
+                }.getOrDefault(emptyList())
+                else -> emptyList()
+            }
+            val mapping = mapOf(
+                "Такси" to "cityTaxi",
+                "Минивэн" to "cityTaxi",
+                "Межгород" to "intercity",
+                "Посылки" to "parcel",
+                "Грузовой" to "freight",
+                "Эвакуатор" to "towTruck",
+                "Шиномонтаж" to "mobileTire"
+            )
+            val migrated = oldNames.mapNotNull { mapping[it] }.toSet()
+            if (migrated.isNotEmpty()) editor.putStringSet("services", migrated)
+        }
+
+        if (!prefs.contains("driver_default_navigator")) {
+            val oldNavigator = (legacy.all["flutter.driver_default_navigator"] as? String)
+                ?: (legacy.all["driver_default_navigator"] as? String)
+            if (!oldNavigator.isNullOrBlank()) {
+                editor.putString("driver_default_navigator", oldNavigator)
+            }
+        }
+        editor.apply()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = navy
@@ -102,6 +152,7 @@ class MainActivity : Activity(), LocationListener {
         MapLibre.getInstance(applicationContext)
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         repository = NativeSupabaseRepository(this)
+        migrateFlutterDriverPreferences()
         activeServices.addAll(
             (prefs.getStringSet("services", setOf("cityTaxi", "intercity", "parcel", "freight", "towTruck", "mobileTire")) ?: emptySet())
                 .filter { serviceLabels.containsKey(it) }
