@@ -1,5 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'order_repository.dart';
+
 const jibekSupabaseUrl = 'https://cnyshqvdonqhkkcqgucf.supabase.co';
 const jibekSupabasePublishableKey = 'sb_publishable_E3GcVNj3AdFcfsKtMb1Bog_m1ZMrgpZ';
 
