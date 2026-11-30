@@ -2,11 +2,11 @@
 
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:jibek_shared/jibek_shared.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart';
 import 'driver_navigator.dart';
 import 'permissions/startup_permissions.dart';
 import 'driver_profile_page.dart';
@@ -50,9 +50,7 @@ class DriverMapPage extends StatefulWidget {
 }
 
 class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserver {
-  MaplibreMapController? _mapController;
-  final LatLng _shymkent = const LatLng(42.3154, 69.5869);
-  LatLng? _driverPoint;
+  static const MethodChannel _nativeMap = MethodChannel('bake_taxi/native_map');
   bool _online = false;
   bool _loadingLocation = false;
   final Set<String> _services = {'Такси', 'Минивэн', 'Межгород', 'Посылки', 'Грузовой', 'Эвакуатор', 'Шиномонтаж'};
@@ -89,9 +87,8 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         return;
       }
       final position = await Geolocator.getCurrentPosition();
-      final point = LatLng(position.latitude, position.longitude);
-      setState(() => _driverPoint = point);
-      _mapController?.animateCamera(CameraUpdate.newLatLngZoom(point, 15));
+      await _nativeMap.invokeMethod('setLocation', {'latitude': position.latitude, 'longitude': position.longitude});
+      await _nativeMap.invokeMethod('cameraTo', {'latitude': position.latitude, 'longitude': position.longitude, 'zoom': 15.0});
     } catch (_) {
       _notice('Не удалось определить местоположение');
     } finally {
@@ -163,12 +160,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   }
 
   Future<void> _zoomMap(double delta) async {
-    final controller = _mapController;
-    if (controller == null) return;
-    final camera = await controller.getCameraPosition();
-    if (camera == null) return;
-    final zoom = (camera.zoom + delta).clamp(3.0, 19.0).toDouble();
-    await controller.animateCamera(CameraUpdate.newLatLngZoom(camera.target, zoom));
+    await _nativeMap.invokeMethod('zoom', {'delta': delta});
   }
 
   void _notice(String message) {
@@ -188,13 +180,10 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
       body: Stack(
         children: [
           Positioned.fill(
-            child: MaplibreMap(
-              styleString: 'https://styles.maptoolkit.org/street.json',
-              initialCameraPosition: CameraPosition(target: _shymkent, zoom: 13),
-              myLocationEnabled: true,
-              attributionEnabled: true,
-              attributionButtonPosition: AttributionButtonPosition.bottomRight,
-              onMapCreated: (controller) => _mapController = controller,
+            child: AndroidView(
+              viewType: 'bake_taxi/native_map_view',
+              creationParams: const <String, Object>{},
+              creationParamsCodec: const StandardMessageCodec(),
             ),
           ),
           SafeArea(
