@@ -84,6 +84,10 @@ class MainActivity : Activity(), LocationListener {
     private val navigationManager = NativeNavigationManager(this)
     private var lastGpsLocation: Location? = null
     private var selectedRoute: NativeNavigationManager.RouteResult? = null
+    private var activeNavigationTarget: LatLng? = null
+    private var offRouteFixCount = 0
+    private var lastRerouteAt = 0L
+    private var rerouteInProgress = false
     private var pendingOrderTarget: LatLng? = null
     private val knownOrderIds = linkedSetOf<String>()
     private var hasLoadedAvailableOrders = false
@@ -277,6 +281,8 @@ class MainActivity : Activity(), LocationListener {
     private fun selectDestination(place: NativeNavigationManager.Place) {
         val target = LatLng(place.lat, place.lon)
         if (navigator != "bake") { launchExternalNavigator(place); return }
+        activeNavigationTarget = target
+        offRouteFixCount = 0
         val current = lastGpsLocation
         mapEngine.setDestination(target)
         mapEngine.cameraTo(target, 15.5)
@@ -314,6 +320,7 @@ class MainActivity : Activity(), LocationListener {
         if (points.size < 2) return
         mapEngine.setRoute(route.points)
         selectedRoute = route
+        offRouteFixCount = 0
         activeStepIndex = route.steps.indexOfFirst { it.maneuverType != "depart" }.let { if (it < 0) 0 else it }
         announcedStepStage = -1
         previousStepDistance = null
@@ -328,6 +335,9 @@ class MainActivity : Activity(), LocationListener {
         mapEngine.setRoute(emptyList())
         mapEngine.setDestination(null)
         selectedRoute = null
+        activeNavigationTarget = null
+        offRouteFixCount = 0
+        rerouteInProgress = false
         activeStepIndex = 0
         announcedStepStage = -1
         previousStepDistance = null
@@ -400,6 +410,55 @@ class MainActivity : Activity(), LocationListener {
             announcedStepStage = stage
         }
     }
+    /**
+     * Rebuild the active route only after three consecutive reliable GPS fixes
+     * confirm that the vehicle has left the route. A cooldown prevents request loops.
+     */
+    private fun checkOffRouteAndReroute(location: Location) {
+        val route = selectedRoute ?: return
+        val target = activeNavigationTarget ?: return
+        if (rerouteInProgress || route.points.size < 2) return
+
+        val deviation = NativeRouteMonitor.distanceToRouteMeters(
+            location.latitude, location.longitude, route.points
+        )
+        val thresholdMeters = maxOf(55.0, location.accuracy.toDouble() * 2.0)
+        if (deviation <= thresholdMeters) {
+            offRouteFixCount = 0
+            return
+        }
+
+        offRouteFixCount++
+        if (offRouteFixCount < 3) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastRerouteAt < 15_000L) return
+
+        offRouteFixCount = 0
+        lastRerouteAt = now
+        rerouteInProgress = true
+        screenScope.launch {
+            try {
+                val start = LatLng(location.latitude, location.longitude)
+                val routes = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    navigationManager.buildRoutes(start, target)
+                }
+                if (activeNavigationTarget?.latitude != target.latitude ||
+                    activeNavigationTarget?.longitude != target.longitude) return@launch
+                val replacement = routes.firstOrNull() ?: error("Не удалось перестроить маршрут")
+                showRoute(replacement)
+                Toast.makeText(this@MainActivity, "Маршрут перестроен", Toast.LENGTH_SHORT).show()
+            } catch (error: Exception) {
+                Toast.makeText(
+                    this@MainActivity,
+                    error.message ?: "Не удалось перестроить маршрут",
+                    Toast.LENGTH_LONG
+                ).show()
+            } finally {
+                rerouteInProgress = false
+            }
+        }
+    }
+
     private fun toggleOnline() {
         if (!online && activeServices.isEmpty()) {
             Toast.makeText(this, "Выберите хотя бы одну услугу", Toast.LENGTH_LONG).show()
@@ -503,6 +562,8 @@ class MainActivity : Activity(), LocationListener {
         val lon = point.optDouble("longitude", Double.NaN)
         if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) return
         val target = LatLng(lat, lon)
+        activeNavigationTarget = target
+        mapEngine.setDestination(target)
         val start = lastGpsLocation
         if (start == null) { pendingOrderTarget = target; return }
         pendingOrderTarget = null
@@ -549,7 +610,7 @@ class MainActivity : Activity(), LocationListener {
                     try {
                         val result = repository.updateOrderStatus(currentOrderId, status)
                         text = "Статус: ${result.optString("status")}"
-                        if (status == "completed") { currentOrderId = ""; pendingOrderTarget = null; mapEngine.setRoute(emptyList()); mapEngine.setDestination(null); refreshOrders() }
+                        if (status == "completed") { currentOrderId = ""; pendingOrderTarget = null; clearNavigationRoute(); refreshOrders() }
                         else { renderActiveOrder(result); navigateToActiveOrder(result) }
                     } catch (error: Exception) {
                         isEnabled = true
@@ -581,6 +642,14 @@ class MainActivity : Activity(), LocationListener {
         screenScope.launch {
             try {
                 repository.ensureAnonymousSession()
+                // Restore an assigned trip even if Android killed the process while the
+                // driver was offline or the online preference was not persisted.
+                val activeOrder = repository.activeDriverOrder()
+                if (activeOrder != null) {
+                    currentOrderId = activeOrder.optString("id")
+                    renderActiveOrder(activeOrder)
+                    navigateToActiveOrder(activeOrder)
+                }
                 if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
                     // Location updates start asynchronously. Wait for the first fresh GPS fix
                     // instead of immediately forcing a previously-online driver offline.
@@ -776,6 +845,7 @@ class MainActivity : Activity(), LocationListener {
         lastGpsLocation = Location(location)
         updateNavigationGuidance(location)
         mapEngine.updateRealLocation(location)
+        checkOffRouteAndReroute(location)
         pendingOrderTarget?.let { target ->
             pendingOrderTarget = null
             screenScope.launch {
