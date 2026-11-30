@@ -1006,8 +1006,13 @@ class MapPointPickerPage extends StatefulWidget {
 }
 class _MapPointPickerPageState extends State<MapPointPickerPage> {
   late LatLng _selected = widget.initialPoint;
-  String _address = 'Нажмите на карту, чтобы выбрать место';
+  String _address = 'Определяем адрес…';
   bool _resolving = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _resolveAddress(widget.initialPoint));
+  }
   Future<void> _resolveAddress(LatLng point) async {
     setState(() { _selected = point; _resolving = true; _address = 'Определяем полный адрес…'; });
     try {
