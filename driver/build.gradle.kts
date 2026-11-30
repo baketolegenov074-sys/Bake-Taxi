@@ -9,6 +9,15 @@ android {
         versionCode = 2
         versionName = "2.0.0-native"
     }
+    signingConfigs {
+        // TEMPORARY: CI debug key allows installation, but is not a permanent update key.
+        getByName("debug")
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
