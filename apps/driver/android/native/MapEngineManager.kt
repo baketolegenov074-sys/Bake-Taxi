@@ -55,21 +55,75 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
         map?.getStyle { it.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(Feature.fromGeometry(point)) }
     }
     fun buildDrivingRoute(start: LatLng, end: LatLng): List<Point> {
-        val url = "https://router.project-osrm.org/route/v1/driving/${start.longitude},${start.latitude};${end.longitude},${end.latitude}?overview=full&geometries=geojson"
-        return http.newCall(Request.Builder().url(url).header("User-Agent", "Bake-Taxi-Driver/1.0").build()).execute().use { response ->
-            if (!response.isSuccessful) error("Маршрут недоступен: HTTP ${response.code}")
-            val root = JSONObject(response.body?.string() ?: error("Пустой ответ маршрутизатора"))
-            if (root.optString("code") != "Ok") error(root.optString("message", "Маршрут не найден"))
-            val routes = root.optJSONArray("routes") ?: error("Маршрут не найден")
-            if (routes.length() == 0) error("Маршрут не найден")
-            val coordinates = routes.getJSONObject(0).getJSONObject("geometry").getJSONArray("coordinates")
-            buildList {
-                for (i in 0 until coordinates.length()) {
-                    val pair = coordinates.getJSONArray(i)
-                    add(Point.fromLngLat(pair.getDouble(0), pair.getDouble(1)))
-                }
-            }
+        val requestJson = JSONObject().apply {
+            put("locations", org.json.JSONArray().apply {
+                put(JSONObject().put("lat", start.latitude).put("lon", start.longitude).put("type", "break"))
+                put(JSONObject().put("lat", end.latitude).put("lon", end.longitude).put("type", "break"))
+            })
+            put("costing", "auto")
+            put("units", "kilometers")
+            put("language", "ru-RU")
+            put("directions_type", "maneuvers")
+            put("shape_format", "polyline6")
         }
+        val body = requestJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        return http.newCall(
+            Request.Builder()
+                .url("https://valhalla1.openstreetmap.de/route")
+                .post(body)
+                .header("User-Agent", "Bake-Taxi-Driver/1.0")
+                .header("X-Client-Id", "bake-taxi-android")
+                .build()
+        ).execute().use { response ->
+            val responseText = response.body?.string().orEmpty()
+            if (!response.isSuccessful) error("Valhalla недоступна: HTTP ${response.code}")
+            val root = JSONObject(responseText)
+            root.optJSONObject("trip")?.optJSONArray("legs")
+                ?: error(root.optJSONObject("error")?.optString("message") ?: "Valhalla не вернула маршрут")
+            val legs = root.getJSONObject("trip").getJSONArray("legs")
+            if (legs.length() == 0) error("Маршрут не найден")
+            val points = ArrayList<Point>()
+            for (i in 0 until legs.length()) {
+                val encoded = legs.getJSONObject(i).optString("shape")
+                if (encoded.isBlank()) continue
+                points.addAll(decodePolyline6(encoded))
+            }
+            if (points.size < 2) error("Valhalla вернула пустую геометрию маршрута")
+            points
+        }
+    }
+
+    private fun decodePolyline6(encoded: String): List<Point> {
+        val points = ArrayList<Point>()
+        var index = 0
+        var latitude = 0
+        var longitude = 0
+        while (index < encoded.length) {
+            var result = 0
+            var shift = 0
+            var chunk: Int
+            do {
+                if (index >= encoded.length || shift > 30) error("Некорректная геометрия Valhalla")
+                chunk = encoded[index++].code - 63
+                if (chunk < 0 || chunk > 0x3f) error("Некорректная геометрия Valhalla")
+                result = result or ((chunk and 0x1f) shl shift)
+                shift += 5
+            } while (chunk >= 0x20)
+            latitude += if ((result and 1) != 0) (result shr 1).inv() else (result shr 1)
+
+            result = 0
+            shift = 0
+            do {
+                if (index >= encoded.length || shift > 30) error("Некорректная геометрия Valhalla")
+                chunk = encoded[index++].code - 63
+                if (chunk < 0 || chunk > 0x3f) error("Некорректная геометрия Valhalla")
+                result = result or ((chunk and 0x1f) shl shift)
+                shift += 5
+            } while (chunk >= 0x20)
+            longitude += if ((result and 1) != 0) (result shr 1).inv() else (result shr 1)
+            points.add(Point.fromLngLat(longitude / 1_000_000.0, latitude / 1_000_000.0))
+        }
+        return points
     }
     fun followLocation(point: LatLng, bearing: Double = 0.0) {
         map?.animateCamera(
