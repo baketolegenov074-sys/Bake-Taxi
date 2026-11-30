@@ -83,6 +83,38 @@ jobs:
           if gradle is None:
               raise SystemExit("Android app Gradle file was not generated")
           source = gradle.read_text(encoding="utf-8")
+          if gradle.suffix == ".kts":
+              source, min_sdk_count = re.subn(
+                  r'minSdk\\s*=\\s*flutter\\.minSdkVersion',
+                  'minSdk = 23',
+                  source,
+                  count=1,
+              )
+              if min_sdk_count != 1:
+                  raise SystemExit("Could not set driver minSdk to 23 for MapLibre Native")
+              if 'ndkVersion = "27.0.12077973"' not in source:
+                  source = re.sub(
+                      r'(android\\s*\\{)',
+                      r'\\1\\n    ndkVersion = "27.0.12077973"',
+                      source,
+                      count=1,
+                  )
+          else:
+              source, min_sdk_count = re.subn(
+                  r'minSdkVersion\\s+flutter\\.minSdkVersion',
+                  'minSdkVersion 23',
+                  source,
+                  count=1,
+              )
+              if min_sdk_count != 1:
+                  raise SystemExit("Could not set driver minSdkVersion to 23 for MapLibre Native")
+              if 'ndkVersion "27.0.12077973"' not in source:
+                  source = re.sub(
+                      r'(android\\s*\\{)',
+                      r'\\1\\n    ndkVersion "27.0.12077973"',
+                      source,
+                      count=1,
+                  )
           if 'org.maplibre.gl:android-sdk:13.7.1' not in source:
               if gradle.suffix == ".kts":
                   source += '\n\ndependencies {\n    implementation("org.maplibre.gl:android-sdk:13.7.1")\n    implementation("com.squareup.okhttp3:okhttp:4.12.0")\n    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")\n    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")\n}\n'
