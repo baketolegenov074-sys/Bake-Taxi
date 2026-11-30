@@ -2,6 +2,8 @@ package kz.baketaxi.driver_taxi
 
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -17,11 +19,16 @@ class MainActivity : FlutterActivity() {
     private lateinit var mapEngine: MapEngineManager
     private lateinit var mapChannel: MethodChannel
     private var orderRingtone: Ringtone? = null
+    private val navigationManager = NativeNavigationManager()
+    private var navigationTts: TextToSpeech? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MapEngineManager.initializeSdk(applicationContext)
         mapEngine = MapEngineManager(applicationContext, mapScope)
+        navigationTts = TextToSpeech(applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) navigationTts?.language = Locale("ru", "RU")
+        }
         mapChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bake_taxi/native_map")
         mapChannel.setMethodCallHandler { call, result ->
             try {
@@ -89,6 +96,48 @@ class MainActivity : FlutterActivity() {
                                 }
                             }
                         }
+                    }
+                    "buildNavigationRoute" -> {
+                        val startLat = call.argument<Number>("startLatitude")?.toDouble()
+                        val startLon = call.argument<Number>("startLongitude")?.toDouble()
+                        val endLat = call.argument<Number>("endLatitude")?.toDouble()
+                        val endLon = call.argument<Number>("endLongitude")?.toDouble()
+                        if (startLat == null || startLon == null || endLat == null || endLon == null) {
+                            result.error("ARGUMENT", "Route coordinates missing", null)
+                        } else {
+                            mapScope.launch {
+                                try {
+                                    val route = withContext(Dispatchers.IO) {
+                                        navigationManager.buildRoutes(
+                                            org.maplibre.android.geometry.LatLng(startLat, startLon),
+                                            org.maplibre.android.geometry.LatLng(endLat, endLon)
+                                        ).firstOrNull() ?: error("Маршрут не найден")
+                                    }
+                                    mapEngine.setRoute(route.points)
+                                    mapEngine.setDestination(org.maplibre.android.geometry.LatLng(endLat, endLon))
+                                    result.success(mapOf(
+                                        "distanceMeters" to route.distanceMeters,
+                                        "durationSeconds" to route.durationSeconds,
+                                        "steps" to route.steps.map { step -> mapOf(
+                                            "instruction" to step.instruction,
+                                            "instructionKazakh" to step.instructionKazakh,
+                                            "latitude" to step.latitude,
+                                            "longitude" to step.longitude,
+                                            "distanceMeters" to step.distanceMeters
+                                        ) }
+                                    ))
+                                } catch (error: Exception) {
+                                    result.error("NAVIGATION", error.message ?: "Не удалось построить маршрут", null)
+                                }
+                            }
+                        }
+                    }
+                    "speakNavigationInstruction" -> {
+                        val text = call.argument<String>("text").orEmpty()
+                        val language = call.argument<String>("language") ?: "ru"
+                        navigationTts?.language = if (language.startsWith("kk")) Locale("kk", "KZ") else Locale("ru", "RU")
+                        if (text.isNotBlank()) navigationTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "bake-navigation")
+                        result.success(null)
                     }
                     "setRoute" -> {
                         val coords = call.argument<List<Map<String, Number>>>("points") ?: emptyList()
