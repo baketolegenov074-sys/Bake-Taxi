@@ -687,6 +687,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
       final target = accepted.status == JibekOrderStatus.inProgress
           ? accepted.destination : accepted.pickup;
       await _buildNativeRoute(target);
+      await openDriverNavigation(context, target);
     } on JibekApiException catch (e) {
       _notice('Не удалось принять: ' + e.message);
       _refreshOrders();
@@ -822,6 +823,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
       _notice(updated.status == JibekOrderStatus.completed ? 'Заказ завершён' : _statusLabel(updated.status));
       if (updated.status == JibekOrderStatus.inProgress) {
         await _buildNativeRoute(updated.destination);
+        await openDriverNavigation(context, updated.destination);
       }
       if (_online && updated.status == JibekOrderStatus.completed) _refreshOrders();
     } on JibekApiException catch (e) {
