@@ -1,5 +1,7 @@
 package kz.baketaxi.driver_taxi
 
+import android.media.Ringtone
+import android.media.RingtoneManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -14,6 +16,7 @@ class MainActivity : FlutterActivity() {
     private val mapScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var mapEngine: MapEngineManager
     private lateinit var mapChannel: MethodChannel
+    private var orderRingtone: Ringtone? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -23,6 +26,21 @@ class MainActivity : FlutterActivity() {
         mapChannel.setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
+                    "playOrderAlert" -> {
+                        if (orderRingtone?.isPlaying != true) {
+                            val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                            orderRingtone?.stop()
+                            orderRingtone = sound?.let { RingtoneManager.getRingtone(applicationContext, it) }
+                            orderRingtone?.play()
+                        }
+                        result.success(null)
+                    }
+                    "stopOrderAlert" -> {
+                        orderRingtone?.stop()
+                        orderRingtone = null
+                        result.success(null)
+                    }
                     "zoom" -> { mapEngine.zoom((call.argument<Number>("delta") ?: 1).toDouble()); result.success(null) }
                     "cameraTo" -> {
                         val lat = (call.argument<Number>("latitude") ?: 42.3417).toDouble()
