@@ -63,6 +63,7 @@ class MainActivity : Activity(), LocationListener {
     private var online = false
     private var polling = false
     private var locationUpdatesStarted = false
+    private var hasCenteredOnGps = false
     private var navigator = "bake"
     // IDs match JibekServiceType in packages/jibek_shared.
     private val serviceLabels = linkedMapOf(
@@ -160,71 +161,61 @@ class MainActivity : Activity(), LocationListener {
         controlParams.setMargins(0, dp(18), dp(14), 0)
         root.addView(controls, controlParams)
 
+        // Compact BAKE TAXI panel only. Navigation stays embedded in the map;
+        // no separate navigator control panel is added over the taxi interface.
+        gpsLabel = text("Ожидание GPS", 12f, muted, false)
+        navigationLabel = text("Маршрут не построен", 14f, navy, true)
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(22))
-            background = panel(Color.WHITE, 24)
+            setPadding(dp(14), dp(8), dp(14), dp(10))
+            background = panel(Color.WHITE, 22)
             elevation = dp(12).toFloat()
         }
-        val grab = TextView(this).apply {
+        bottom.addView(TextView(this).apply {
             text = "━━━━"
-            textSize = 16f
+            textSize = 14f
             gravity = Gravity.CENTER
             setTextColor(Color.LTGRAY)
+        })
+        val taxiHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        bottom.addView(grab)
-        bottom.addView(text("BAKE TAXI", 21f, navy, true))
-        onlineLabel = text("Вы не на линии", 15f, muted, true)
-        onlineLabel.setPadding(0, dp(5), 0, dp(8))
-        bottom.addView(onlineLabel)
-        gpsLabel = text("Ожидание GPS", 13f, muted, false)
-        bottom.addView(gpsLabel)
-        navigationLabel = text("Маршрут не построен", 14f, navy, true)
-        navigationLabel.setPadding(0, dp(8), 0, dp(8))
-        bottom.addView(navigationLabel)
-        bottom.addView(Button(this).apply {
-            text = "ЯЗЫК ГОЛОСА: РУССКИЙ"
-            setOnClickListener { chooseNavigationLanguage(this) }
-        }, LinearLayout.LayoutParams(-1, dp(42)))
-        bottom.addView(Button(this).apply {
-            text = "СБРОСИТЬ МАРШРУТ"
-            setOnClickListener { clearNavigationRoute() }
-        }, LinearLayout.LayoutParams(-1, dp(40)))
-        bottom.addView(text("УСЛУГИ И ТАРИФЫ", 13f, navy, true))
-        val servicesPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        serviceLabels.forEach { (key, label) ->
-            val check = CheckBox(this).apply {
-                text = label
-                isChecked = activeServices.contains(key)
-                setTextColor(ink)
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked) activeServices.add(key) else activeServices.remove(key)
-                    prefs.edit().putStringSet("services", activeServices.toSet()).apply()
-                    if (online) updatePresence(true)
-                }
-            }
-            servicesPanel.addView(check)
+        taxiHeader.addView(text("BAKE TAXI", 18f, navy, true), LinearLayout.LayoutParams(0, -2, 1f))
+        onlineLabel = text("Вы не на линии", 13f, muted, true)
+        taxiHeader.addView(onlineLabel)
+        bottom.addView(taxiHeader)
+        val taxiActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        bottom.addView(servicesPanel)
-        val profileButton = Button(this).apply { text = "ПРОФИЛЬ И НАВИГАТОР"; setOnClickListener { showDriverSettings() } }
-        bottom.addView(profileButton, LinearLayout.LayoutParams(-1, dp(44)))
+        taxiActions.addView(Button(this).apply {
+            text = "УСЛУГИ"
+            setOnClickListener { showServicesDialog() }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        taxiActions.addView(Button(this).apply {
+            text = "ПРОФИЛЬ"
+            setOnClickListener { showDriverSettings() }
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        bottom.addView(taxiActions)
         onlineButton = Button(this).apply {
             text = "ВЫЙТИ НА ЛИНИЮ"
             setTextColor(navy)
             setBackgroundColor(gold)
             setOnClickListener { toggleOnline() }
         }
-        bottom.addView(onlineButton, LinearLayout.LayoutParams(-1, dp(52)))
-        val refresh = Button(this).apply {
+        bottom.addView(onlineButton, LinearLayout.LayoutParams(-1, dp(48)))
+        val orderActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        orderActions.addView(Button(this).apply {
             text = "ОБНОВИТЬ ЗАКАЗЫ"
             setOnClickListener { refreshOrders() }
-        }
-        bottom.addView(refresh, LinearLayout.LayoutParams(-1, dp(48)))
+        }, LinearLayout.LayoutParams(-1, dp(42)))
+        bottom.addView(orderActions)
         ordersContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         bottom.addView(ordersContainer)
-        bottom.addView(text("Заказы загружаются из taxi_orders через Supabase.", 12f, muted, false).apply {
-            setPadding(0, dp(8), 0, 0)
-        })
         val bottomParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
         bottomParams.setMargins(dp(10), 0, dp(10), dp(8))
         root.addView(bottom, bottomParams)
@@ -532,6 +523,22 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
+    private fun showServicesDialog() {
+        val keys = serviceLabels.keys.toList()
+        val labels = keys.map { serviceLabels[it] ?: it }.toTypedArray()
+        val checked = BooleanArray(keys.size) { activeServices.contains(keys[it]) }
+        AlertDialog.Builder(this).setTitle("Услуги и тарифы")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                if (isChecked) activeServices.add(keys[which]) else activeServices.remove(keys[which])
+            }
+            .setPositiveButton("СОХРАНИТЬ") { _, _ ->
+                prefs.edit().putStringSet("services", activeServices.toSet()).apply()
+                if (online) updatePresence(true)
+            }
+            .setNegativeButton("ОТМЕНА", null)
+            .show()
+    }
+
     private fun showDriverSettings() {
         val keys = listOf("bake", "2gis", "yandex", "google", "profile")
         val labels = arrayOf("BAKE Навигатор (встроенный)", "2ГИС", "Яндекс Навигатор", "Google Карты", "Профиль водителя")
@@ -601,22 +608,40 @@ class MainActivity : Activity(), LocationListener {
             val manager = locationManager ?: return
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
                 ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
-            val providers = manager.getProviders(true)
-            providers.forEach { provider ->
-                manager.requestLocationUpdates(provider, 1000L, 1f, this)
-                manager.getLastKnownLocation(provider)?.let { onLocationChanged(it) }
+            // Use satellite GPS only; NETWORK_PROVIDER can report 50-200 m offsets.
+            if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                gpsLabel.text = "Ожидание спутников GPS"
+                return
             }
-            locationUpdatesStarted = providers.isNotEmpty()
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, this)
+            manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { cached ->
+                if (cached.hasAccuracy() && cached.accuracy <= 35f &&
+                    System.currentTimeMillis() - cached.time <= 30_000L) onLocationChanged(cached)
+            }
+            locationUpdatesStarted = true
         } catch (_: SecurityException) {
             gpsLabel.text = "Нет разрешения на GPS"
         }
     }
 
     override fun onLocationChanged(location: Location) {
+        // Reject weak, stale and out-of-order fixes instead of moving the driver marker
+        // to a coarse network position.
+        if (!location.hasAccuracy() || location.accuracy > 35f) return
+        if (System.currentTimeMillis() - location.time > 30_000L) return
+        val previous = lastGpsLocation
+        if (previous != null && location.elapsedRealtimeNanos <= previous.elapsedRealtimeNanos) return
         lastGpsLocation = Location(location)
         updateNavigationGuidance(location)
-        gpsLabel.text = "GPS: %.5f, %.5f · ±%.0f м".format(location.latitude, location.longitude, location.accuracy)
         mapEngine.updateRealLocation(location)
+        if (!hasCenteredOnGps) {
+            hasCenteredOnGps = true
+            map?.animateCamera(
+                org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(
+                    LatLng(location.latitude, location.longitude), 16.0
+                ), 500
+            )
+        }
     }
 
     private fun moveToLastLocation() {
@@ -624,8 +649,7 @@ class MainActivity : Activity(), LocationListener {
             val manager = locationManager ?: return
             if (!hasLocationPermission()) { requestLocationPermission(); return }
             val last = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                ?: manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-            if (last == null) {
+            if (last == null || !last.hasAccuracy() || last.accuracy > 35f) {
                 Toast.makeText(this, "Ожидание координат GPS", Toast.LENGTH_SHORT).show()
             } else {
                 map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(
