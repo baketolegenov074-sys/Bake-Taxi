@@ -562,14 +562,29 @@ class MainActivity : Activity(), LocationListener {
 
     private var currentOrderId: String = ""
 
+    private suspend fun awaitFreshGpsFix(timeoutMs: Long = 18_000L): Location? {
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val fix = lastGpsLocation
+            if (fix != null && fix.hasAccuracy() && fix.accuracy <= 35f &&
+                System.currentTimeMillis() - fix.time in 0..30_000L) return fix
+            delay(250)
+        }
+        return lastGpsLocation?.takeIf {
+            it.hasAccuracy() && it.accuracy <= 35f &&
+                System.currentTimeMillis() - it.time in 0..30_000L
+        }
+    }
+
     private fun restoreDriverSession() {
         screenScope.launch {
             try {
                 repository.ensureAnonymousSession()
                 if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
-                    val fix = lastGpsLocation
-                    val freshGps = fix != null && fix.hasAccuracy() && fix.accuracy <= 35f && System.currentTimeMillis() - fix.time <= 30_000L
-                    if (freshGps) {
+                    // Location updates start asynchronously. Wait for the first fresh GPS fix
+                    // instead of immediately forcing a previously-online driver offline.
+                    val fix = awaitFreshGpsFix()
+                    if (fix != null) {
                         repository.setPresence(true, activeServices)
                         online = true
                         onlineLabel.text = "Вы на линии · поиск заказов"
@@ -582,7 +597,7 @@ class MainActivity : Activity(), LocationListener {
                         online = false
                         onlineLabel.text = "Нет свежего GPS · офлайн"
                         onlineButton.text = "ВЫЙТИ НА ЛИНИЮ"
-                        Toast.makeText(this@MainActivity, "Статус сброшен: ожидается точное GPS-положение", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@MainActivity, "Статус сброшен: GPS не получил точные координаты за 18 секунд", Toast.LENGTH_LONG).show()
                     }
                 }
             } catch (error: Exception) {
