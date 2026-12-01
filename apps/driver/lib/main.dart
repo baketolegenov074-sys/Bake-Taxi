@@ -264,7 +264,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _locateDriver();
+      if (_permissionsReady) _locateDriver();
       if (_online) {
         _startOrdersPolling();
         _refreshOrders();
