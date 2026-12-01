@@ -1049,20 +1049,20 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
 
   int _roundFareTo50(num value) => (value / 50).ceil() * 50;
 
-  int get _economyFare {
-    final base = 250 + (_routeDistanceMeters / 1000 * 100);
-    return _roundFareTo50(math.max(450, base));
-  }
+  double get _economyFareRaw =>
+      math.max(450, 250 + (_routeDistanceMeters / 1000 * 100));
+
+  int get _economyFare => _roundFareTo50(_economyFareRaw);
 
   int _fareForClass(String vehicleClass) {
-    final economy = _economyFare;
+    final economyRaw = _economyFareRaw;
     switch (vehicleClass) {
       case 'Комфорт':
-        return _roundFareTo50(math.max(550, economy * 1.25));
+        return _roundFareTo50(math.max(550, economyRaw * 1.25));
       case 'Бизнес':
-        return _roundFareTo50(math.max(700, economy * 1.5));
+        return _roundFareTo50(math.max(700, economyRaw * 1.5));
       default:
-        return economy;
+        return _economyFare;
     }
   }
 
