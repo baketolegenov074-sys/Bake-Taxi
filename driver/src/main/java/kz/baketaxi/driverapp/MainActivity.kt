@@ -88,6 +88,8 @@ class MainActivity : Activity(), LocationListener {
     private val navigationManager = NativeNavigationManager(this)
     private var lastGpsLocation: Location? = null
     private var selectedRoute: NativeNavigationManager.RouteResult? = null
+    private var availableRoutes: List<NativeNavigationManager.RouteResult> = emptyList()
+    private var selectedRouteIndex: Int = 0
     private var activeNavigationTarget: LatLng? = null
     private var offRouteFixCount = 0
     private var lastRerouteAt = 0L
@@ -226,7 +228,7 @@ class MainActivity : Activity(), LocationListener {
         tabs.addView(tab("♙ Профиль", "profile"), LinearLayout.LayoutParams(0, dp(46), 1f))
         bottomPanel.addView(tabs)
         root.addView(bottomPanel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            setMargins(dp(8), 0, dp(8), dp(8))
+            setMargins(dp(8), 0, dp(8), dp(30))
         })
         setContentView(root)
         selectDriverTab("orders")
@@ -341,6 +343,9 @@ class MainActivity : Activity(), LocationListener {
             try {
                 val routes = kotlinx.coroutines.withContext(Dispatchers.IO) { navigationManager.buildRoutes(LatLng(current.latitude, current.longitude), target) }
                 if (routes.isEmpty()) { Toast.makeText(this@MainActivity, "Маршрут не найден", Toast.LENGTH_LONG).show(); return@launch }
+                availableRoutes = routes
+                selectedRouteIndex = 0
+                mapEngine.setRouteAlternatives(routes.map { it.points }, selectedRouteIndex)
                 val labels = routes.mapIndexed { index, route -> "${index + 1}. ${"%.1f".format(route.distanceMeters / 1000.0)} км · ${(route.durationSeconds / 60.0).toInt()} мин" }.toTypedArray()
                 AlertDialog.Builder(this@MainActivity).setTitle("Выберите маршрут").setItems(labels) { dialog, index -> dialog.dismiss(); showRoute(routes[index]) }.setNegativeButton("Отмена", null).show()
             } catch (error: Exception) { Toast.makeText(this@MainActivity, error.message ?: "Ошибка построения маршрута", Toast.LENGTH_LONG).show() }
@@ -368,15 +373,26 @@ class MainActivity : Activity(), LocationListener {
         val mapbox = map ?: return
         val points = route.points.map { LatLng(it.latitude(), it.longitude()) }
         if (points.size < 2) return
-        mapEngine.setRoute(route.points)
+        selectedRouteIndex = availableRoutes.indexOf(route).takeIf { it >= 0 } ?: 0
+        mapEngine.setRouteAlternatives(
+            if (availableRoutes.isEmpty()) listOf(route.points) else availableRoutes.map { it.points },
+            selectedRouteIndex
+        )
         selectedRoute = route
         offRouteFixCount = 0
         activeStepIndex = route.steps.indexOfFirst { it.maneuverType != "depart" }.let { if (it < 0) 0 else it }
         announcedStepStage = -1
         previousStepDistance = null
         navigationLabel.text = route.steps.getOrNull(activeStepIndex)?.instruction ?: "Следуйте по маршруту"
-        val bounds = org.maplibre.android.geometry.LatLngBounds.Builder().includes(points).build()
-        mapbox.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds, dp(48)))
+        val currentGps = lastGpsLocation
+        if (currentGps != null) {
+            mapEngine.follow(
+                LatLng(currentGps.latitude, currentGps.longitude),
+                if (currentGps.hasBearing()) currentGps.bearing.toDouble() else mapbox.cameraPosition.bearing
+            )
+        } else {
+            mapEngine.cameraTo(points.first(), 18.0)
+        }
         val firstStep = route.steps.firstOrNull()?.instruction ?: "Следуйте по маршруту"
         Toast.makeText(this, "${"%.1f".format(route.distanceMeters / 1000.0)} км · ${(route.durationSeconds / 60.0).toInt()} мин\n$firstStep", Toast.LENGTH_LONG).show()
     }
@@ -385,6 +401,9 @@ class MainActivity : Activity(), LocationListener {
         mapEngine.setRoute(emptyList())
         mapEngine.setDestination(null)
         selectedRoute = null
+        availableRoutes = emptyList()
+        selectedRouteIndex = 0
+        mapEngine.setRouteAlternatives(emptyList(), 0)
         activeNavigationTarget = null
         offRouteFixCount = 0
         rerouteInProgress = false
@@ -472,16 +491,16 @@ class MainActivity : Activity(), LocationListener {
         val deviation = NativeRouteMonitor.distanceToRouteMeters(
             location.latitude, location.longitude, route.points
         )
-        val thresholdMeters = maxOf(55.0, location.accuracy.toDouble() * 2.0)
+        val thresholdMeters = maxOf(35.0, location.accuracy.toDouble() * 1.5)
         if (deviation <= thresholdMeters) {
             offRouteFixCount = 0
             return
         }
 
         offRouteFixCount++
-        if (offRouteFixCount < 3) return
+        if (offRouteFixCount < 2) return
         val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastRerouteAt < 15_000L) return
+        if (now - lastRerouteAt < 5_000L) return
 
         offRouteFixCount = 0
         lastRerouteAt = now
@@ -495,6 +514,8 @@ class MainActivity : Activity(), LocationListener {
                 if (activeNavigationTarget?.latitude != target.latitude ||
                     activeNavigationTarget?.longitude != target.longitude) return@launch
                 val replacement = routes.firstOrNull() ?: error("Не удалось перестроить маршрут")
+                availableRoutes = routes
+                selectedRouteIndex = 0
                 showRoute(replacement)
                 Toast.makeText(this@MainActivity, "Маршрут перестроен", Toast.LENGTH_SHORT).show()
             } catch (error: Exception) {
@@ -1012,6 +1033,12 @@ class MainActivity : Activity(), LocationListener {
         lastGpsLocation = Location(location)
         updateNavigationGuidance(location)
         mapEngine.updateRealLocation(location)
+        if (selectedRoute != null) {
+            mapEngine.follow(
+                LatLng(location.latitude, location.longitude),
+                if (location.hasBearing() && location.speed >= 1.5f) location.bearing.toDouble() else (map?.cameraPosition?.bearing ?: 0.0)
+            )
+        }
         checkOffRouteAndReroute(location)
         pendingOrderTarget?.let { target ->
             pendingOrderTarget = null
