@@ -846,7 +846,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             ];
             // Не принимаем название района/города за полный адрес:
             // при отсутствии улицы или номера дома используем Nominatim.
-            if (street != null && street.trim().isNotEmpty) {
+            if (street != null &&
+                street.trim().isNotEmpty &&
+                house != null &&
+                house.toString().trim().isNotEmpty) {
               return parts.toSet().toList().join(', ');
             }
           }
@@ -927,10 +930,39 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   Future<void> _openMapPicker({required bool destination}) async {
     final gpsPoint = await _getCurrentPassengerPoint();
     if (!mounted) return;
-    final initial = gpsPoint ?? (destination ? (_toPoint ?? _fromPoint ?? _shymkent) : (_fromPoint ?? _shymkent));
-    final result = await Navigator.of(context).push<PlaceResult>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => MapPointPickerPage(initialPoint: initial, title: destination ? 'Выберите точку B — Куда' : 'Выберите точку A — Откуда')));
+    final initial = destination
+        ? (_toPoint ?? _fromPoint ?? gpsPoint ?? _shymkent)
+        : (_fromPoint ?? gpsPoint ?? _shymkent);
+    final result = await Navigator.of(context).push<PlaceResult>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => MapPointPickerPage(
+          initialPoint: initial,
+          title: destination
+              ? 'Выберите точку B — Куда'
+              : 'Выберите точку A — Откуда',
+        ),
+      ),
+    );
     if (result == null || !mounted) return;
-    setState(() { if (destination) { _toPoint = result.point; _to.text = result.title; } else { _fromPoint = result.point; _from.text = result.title; } });
+
+    _suggestionDebounce?.cancel();
+    ++_suggestionRequestId;
+    final controller = destination ? _to : _from;
+    setState(() {
+      if (destination) {
+        _toPoint = result.point;
+      } else {
+        _fromPoint = result.point;
+      }
+      controller.value = TextEditingValue(
+        text: result.title,
+        selection: TextSelection.collapsed(offset: result.title.length),
+      );
+      _addressSuggestions = const [];
+      _activeSuggestionDestination = null;
+      _loadingSuggestions = false;
+    });
     _map.move(result.point, 16);
     await _buildRoute();
   }
@@ -1666,7 +1698,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           child: LayoutBuilder(builder: (context, constraints) {
             // Expand the order panel while address matches are displayed.
             final suggestionsOpen = _activeSuggestionDestination != null;
-            final mapHeight = constraints.maxHeight * (suggestionsOpen ? 0.32 : 0.55);
+            final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+            // Give the address panel the whole available screen while typing;
+            // the map returns when the keyboard is dismissed.
+            final mapHeight = keyboardOpen
+                ? 0.0
+                : constraints.maxHeight * (suggestionsOpen ? 0.32 : 0.55);
             return Column(children: [
               SizedBox(height: mapHeight, width: double.infinity, child: Stack(fit: StackFit.expand, children: [
                 _mapView(),
@@ -1764,7 +1801,11 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
               // A nearby POI or city name is not a street address.
               // Let Nominatim resolve the actual road/house when Photon
               // cannot provide street-level details.
-              if (streetLine.isNotEmpty) {
+              // Prefer a house-level address. If Photon only knows the
+              // street, let Nominatim try to resolve the building number.
+              if (streetLine.isNotEmpty &&
+                  house != null &&
+                  house.trim().isNotEmpty) {
                 final parts = <String>[
                   if (name != null && name.isNotEmpty && name != streetLine) name,
                   streetLine,
