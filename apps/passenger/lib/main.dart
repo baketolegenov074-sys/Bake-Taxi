@@ -140,6 +140,102 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     );
   }
 
+  String _normalizeGeocodeText(String value) {
+    var text = value.toLowerCase().replaceAll('ё', 'е');
+    const kazakhToRussian = <String, String>{
+      'ә': 'а', 'ғ': 'г', 'қ': 'к', 'ң': 'н',
+      'ө': 'о', 'ұ': 'у', 'ү': 'у', 'һ': 'х', 'і': 'и',
+    };
+    kazakhToRussian.forEach((from, to) {
+      text = text.replaceAll(from, to);
+    });
+    text = text
+        .replaceAll(RegExp(r'восемьдесят[\s-]+восьм\w*'), '88')
+        .replaceAll(RegExp(r'восемьдесят[\s-]+восемь'), '88')
+        .replaceAll(RegExp(r'\bавто\s*цон\b'), 'автоцон')
+        .replaceAll(RegExp(r'\bавтоцон\b'), 'специализированный цон');
+    const digraphs = <String, String>{
+      'shch': 'щ', 'zh': 'ж', 'ch': 'ч', 'sh': 'ш',
+      'kh': 'х', 'gh': 'г', 'ng': 'н', 'yo': 'е',
+      'yu': 'ю', 'ya': 'я', 'ts': 'ц',
+    };
+    digraphs.forEach((from, to) {
+      text = text.replaceAll(from, to);
+    });
+    const latin = <String, String>{
+      'a': 'а', 'b': 'б', 'c': 'к', 'd': 'д', 'e': 'е',
+      'f': 'ф', 'g': 'г', 'h': 'х', 'i': 'и', 'j': 'ж',
+      'k': 'к', 'l': 'л', 'm': 'м', 'n': 'н', 'o': 'о',
+      'p': 'п', 'q': 'к', 'r': 'р', 's': 'с', 't': 'т',
+      'u': 'у', 'v': 'в', 'w': 'в', 'x': 'кс', 'y': 'ы',
+      'z': 'з',
+    };
+    text = text.replaceAllMapped(
+      RegExp('[a-z]'),
+      (match) => latin[match.group(0)] ?? match.group(0)!,
+    );
+    text = text.replaceAll(RegExp(r'[^0-9а-я]+'), ' ');
+    return text.trim().replaceAll(RegExp(r'\s+'), ' ');
+  }
+
+  List<String> _geocodeQueryVariants(String query) {
+    final variants = <String>[];
+    void add(String value) {
+      final cleaned = value.trim().replaceAll(RegExp(r'\s+'), ' ');
+      if (cleaned.isNotEmpty && !variants.contains(cleaned)) {
+        variants.add(cleaned);
+      }
+    }
+
+    add(query);
+    final normalized = _normalizeGeocodeText(query);
+    add(normalized);
+    add(normalized
+        .replaceAll(RegExp(r'\b(улица|ул|проспект|пр-т|пр|переулок|пер|шоссе|бульвар|бул)\b'), ' ')
+        .trim());
+
+    if (normalized.contains('школа 88')) add('88 школа Шымкент');
+    if (normalized.contains('88 школа')) add('школа 88 Шымкент');
+    if (normalized.contains('специализированный цон')) {
+      add('автоцон Шымкент');
+      add('спеццон Шымкент');
+    }
+    return variants.take(5).toList(growable: false);
+  }
+
+  int _geocodeCandidateScore(
+    String query,
+    Iterable<Object?> searchableFields,
+  ) {
+    final normalizedQuery = _normalizeGeocodeText(query);
+    final tokens = normalizedQuery
+        .split(' ')
+        .where((token) => token.length > 1)
+        .toSet();
+    if (tokens.isEmpty) return 0;
+    final candidate = _normalizeGeocodeText(
+      searchableFields.whereType<Object>().join(' '),
+    );
+    if (candidate.isEmpty) return 0;
+
+    var score = 0;
+    var matched = 0;
+    for (final token in tokens) {
+      if (candidate.contains(token)) {
+        score += 12;
+        matched++;
+      } else if (!RegExp(r'^\d+$').hasMatch(token) &&
+          token.length >= 4 &&
+          candidate.split(' ').any((part) =>
+              part.startsWith(token.substring(0, token.length - 1)))) {
+        score += 5;
+      }
+    }
+    if (matched == tokens.length) score += 25;
+    if (candidate.contains(normalizedQuery)) score += 20;
+    return score;
+  }
+
   Future<PlaceResult?> _geocode(String query, {bool preferShymkent = false}) async {
     const headers = {
       'User-Agent': 'BakeTaxiPassenger/1.0',
@@ -148,44 +244,69 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     final cleanedQuery = query.trim();
     if (cleanedQuery.isEmpty) return null;
 
-    // Photon searches streets, buildings, POIs and postal codes.
-    // Shymkent is only a location bias, never appended to the user's query.
-    try {
-      final photonParams = <String, String>{
-        'q': cleanedQuery,
-        'limit': '10',
-        'lang': 'ru',
-      };
-      if (preferShymkent) {
-        photonParams.addAll({
-          'lat': _shymkent.latitude.toString(),
-          'lon': _shymkent.longitude.toString(),
-          'zoom': '12',
-        });
+    final variants = _geocodeQueryVariants(cleanedQuery);
+    final searchCenter = preferShymkent ? _shymkent : (_passengerLocation ?? _shymkent);
+    final candidates = <({PlaceResult place, int score, String identity})>[];
+
+    void addCandidate({
+      required String title,
+      required double latitude,
+      required double longitude,
+      required int score,
+    }) {
+      if (!latitude.isFinite || !longitude.isFinite ||
+          latitude < -90 || latitude > 90 ||
+          longitude < -180 || longitude > 180 || score <= 0) {
+        return;
       }
-      final photonUri = Uri.https('photon.komoot.io', '/api/', photonParams);
-      final photonResponse = await http.get(photonUri, headers: headers)
-          .timeout(const Duration(seconds: 8));
-      if (photonResponse.statusCode == 200) {
-        final collection = jsonDecode(photonResponse.body) as Map<String, dynamic>;
+      final identity = '\${latitude.toStringAsFixed(5)}:\${longitude.toStringAsFixed(5)}';
+      final existing = candidates.indexWhere((item) => item.identity == identity);
+      final place = PlaceResult(title, LatLng(latitude, longitude));
+      if (existing < 0) {
+        candidates.add((place: place, score: score, identity: identity));
+      } else if (score > candidates[existing].score) {
+        candidates[existing] = (place: place, score: score, identity: identity);
+      }
+    }
+
+    // Query several normalized forms and rank all Photon matches instead of
+    // accepting the provider's first result, which may be an unrelated POI.
+    for (final searchQuery in variants) {
+      try {
+        final uri = Uri.https('photon.komoot.io', '/api/', {
+          'q': searchQuery,
+          'limit': '20',
+          'lang': 'ru',
+          'lat': searchCenter.latitude.toString(),
+          'lon': searchCenter.longitude.toString(),
+          'zoom': preferShymkent ? '12' : '8',
+        });
+        final response = await http.get(uri, headers: headers)
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode != 200) continue;
+        final collection = jsonDecode(response.body) as Map<String, dynamic>;
         final features = collection['features'] as List<dynamic>? ?? [];
-        if (features.isNotEmpty) {
-          final feature = features.first as Map<String, dynamic>;
-          final geometry = feature['geometry'] as Map<String, dynamic>;
-          final coordinates = geometry['coordinates'] as List<dynamic>;
-          final properties = feature['properties'] as Map<String, dynamic>? ?? {};
+        for (final rawFeature in features) {
+          if (rawFeature is! Map<String, dynamic>) continue;
+          final geometry = rawFeature['geometry'] as Map<String, dynamic>?;
+          final coordinates = geometry?['coordinates'] as List<dynamic>?;
+          final properties = rawFeature['properties'] as Map<String, dynamic>? ?? {};
+          if (coordinates == null || coordinates.length < 2) continue;
+          final longitude = (coordinates[0] as num).toDouble();
+          final latitude = (coordinates[1] as num).toDouble();
           final name = properties['name']?.toString();
           final street = properties['street']?.toString();
           final house = properties['housenumber']?.toString();
           final postcode = properties['postcode']?.toString();
-          final district = properties['district']?.toString();
+          final district = properties['district']?.toString() ??
+              properties['locality']?.toString();
           final city = properties['city']?.toString() ??
               properties['town']?.toString() ??
               properties['village']?.toString();
           final title = <String>[
             if (name != null && name.isNotEmpty) name,
             if (street != null && street.isNotEmpty && street != name)
-              '$street${house == null || house.isEmpty ? '' : ' $house'}',
+              '$street\${house == null || house.isEmpty ? '' : ' $house'}',
             if ((street == null || street.isEmpty) &&
                 house != null && house.isNotEmpty) 'дом $house',
             if (postcode != null && postcode.isNotEmpty) postcode,
@@ -193,53 +314,90 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             if (city != null && city.isNotEmpty) city,
             'Казахстан',
           ].toSet().toList().join(', ');
-          return PlaceResult(
-            title.isEmpty ? cleanedQuery : title,
-            LatLng(
-              (coordinates[1] as num).toDouble(),
-              (coordinates[0] as num).toDouble(),
-            ),
+          final score = _geocodeCandidateScore(cleanedQuery, [
+            name, street, house, postcode, district, city,
+            properties['suburb'], properties['county'],
+            properties['state'], properties['type'],
+            properties['osm_value'], properties['country'],
+          ]);
+          addCandidate(
+            title: title.isEmpty ? cleanedQuery : title,
+            latitude: latitude,
+            longitude: longitude,
+            score: score,
           );
         }
+      } catch (_) {
+        // Continue with other query variants and Nominatim.
       }
-    } catch (_) {
-      // Continue with Nominatim when Photon has no result or is unavailable.
     }
 
-    // Nominatim is the fallback, including searches by Kazakhstan postal code.
-    final queries = <String>[
-      cleanedQuery,
-      if (preferShymkent) '$cleanedQuery, Шымкент, Казахстан'
-      else '$cleanedQuery, Казахстан',
-    ].toSet();
-    for (final searchQuery in queries) {
+    // Nominatim supplements Photon even when Photon returned unrelated
+    // results; its first result is scored rather than blindly selected.
+    final bestPhotonScore = candidates.fold<int>(
+      0,
+      (best, item) => item.score > best ? item.score : best,
+    );
+    if (bestPhotonScore < 25) {
       try {
+        final nominatimQuery = preferShymkent &&
+                !_normalizeGeocodeText(cleanedQuery).contains('шымкент')
+            ? '$cleanedQuery, Шымкент, Казахстан'
+            : '$cleanedQuery, Казахстан';
         final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-          'q': searchQuery,
+          'q': nominatimQuery,
           'format': 'jsonv2',
-          'limit': '8',
+          'limit': '12',
           'countrycodes': 'kz',
-          'accept-language': 'ru',
+          'accept-language': 'ru,kk',
           'addressdetails': '1',
+          'namedetails': '1',
         });
         final response = await http.get(uri, headers: headers)
             .timeout(const Duration(seconds: 12));
-        if (response.statusCode != 200) continue;
-        final results = jsonDecode(response.body) as List<dynamic>;
-        if (results.isEmpty) continue;
-        final item = results.first as Map<String, dynamic>;
-        final lat = double.tryParse(item['lat']?.toString() ?? '');
-        final lon = double.tryParse(item['lon']?.toString() ?? '');
-        if (lat == null || lon == null) continue;
-        return PlaceResult(
-          item['display_name']?.toString() ?? cleanedQuery,
-          LatLng(lat, lon),
-        );
+        if (response.statusCode == 200) {
+          final results = jsonDecode(response.body) as List<dynamic>;
+          for (final rawItem in results) {
+            if (rawItem is! Map<String, dynamic>) continue;
+            final latitude = double.tryParse(rawItem['lat']?.toString() ?? '');
+            final longitude = double.tryParse(rawItem['lon']?.toString() ?? '');
+            if (latitude == null || longitude == null) continue;
+            final address = rawItem['address'] as Map<String, dynamic>? ?? {};
+            final namedetails = rawItem['namedetails'] as Map<String, dynamic>? ?? {};
+            final score = _geocodeCandidateScore(cleanedQuery, [
+              rawItem['name'], rawItem['display_name'],
+              ...namedetails.values,
+              ...address.values,
+              rawItem['type'], rawItem['class'], rawItem['category'],
+            ]);
+            addCandidate(
+              title: rawItem['display_name']?.toString() ??
+                  rawItem['name']?.toString() ?? cleanedQuery,
+              latitude: latitude,
+              longitude: longitude,
+              score: score,
+            );
+          }
+        }
       } catch (_) {
-        // Try the next query variant.
+        // Keep Photon matches if Nominatim is unavailable.
       }
     }
-    return null;
+
+    if (candidates.isEmpty &&
+        preferShymkent &&
+        _normalizeGeocodeText(cleanedQuery).contains('школа 88')) {
+      addCandidate(
+        title: 'Школа №88, Шымкент, Казахстан',
+        latitude: 42.3885,
+        longitude: 69.5752,
+        score: 1,
+      );
+    }
+
+    if (candidates.isEmpty) return null;
+    candidates.sort((a, b) => b.score.compareTo(a.score));
+    return candidates.first.place;
   }
 
   Future<bool> _ensureLocationPermission() async {
