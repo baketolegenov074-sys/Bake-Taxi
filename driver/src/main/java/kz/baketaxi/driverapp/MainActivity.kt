@@ -164,7 +164,25 @@ class MainActivity : Activity(), LocationListener {
             setOnClickListener { searchAddress(searchInput.text.toString()) }
         }, LinearLayout.LayoutParams(dp(82), dp(42)))
         root.addView(search, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
-            setMargins(dp(10), dp(10), dp(70), 0)
+            setMargins(dp(10), dp(10), dp(88), 0)
+        })
+        val incomeShortcut = TextView(this).apply {
+            text = "₸\nДоход"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(navy)
+            setTypeface(typeface, Typeface.BOLD)
+            background = panel(Color.WHITE, 16)
+            elevation = dp(8).toFloat()
+            setPadding(dp(5), dp(4), dp(5), dp(4))
+            contentDescription = "Открыть раздел доходов"
+            setOnClickListener {
+                selectDriverTab("money")
+                setDriverPanelExpanded(true)
+            }
+        }
+        root.addView(incomeShortcut, FrameLayout.LayoutParams(dp(66), dp(52), Gravity.TOP or Gravity.END).apply {
+            setMargins(0, dp(10), dp(10), 0)
         })
 
         navigationCard = LinearLayout(this).apply {
@@ -270,21 +288,25 @@ class MainActivity : Activity(), LocationListener {
             gravity = Gravity.CENTER_VERTICAL
         }
         val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        labels.addView(text("BAKE TAXI", 16f, navy, true))
-        onlineLabel = text("Вы не на линии", 11f, muted, true)
+        labels.addView(text("BAKE TAXI", 17f, navy, true))
+        onlineLabel = text("●  Вы не на линии", 11f, muted, true)
         labels.addView(onlineLabel)
         status.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
         onlineButton = Button(this).apply {
-            text = "ВЫЙТИ НА ЛИНИЮ"
-            textSize = 11f
+            text = "НА ЛИНИЮ"
+            textSize = 12f
+            isAllCaps = false
+            setPadding(dp(14), 0, dp(14), 0)
             setTextColor(navy)
-            background = panel(gold, 14)
+            background = panel(gold, 16)
             setOnClickListener { toggleOnline() }
         }
         status.addView(onlineButton, LinearLayout.LayoutParams(-2, dp(42)))
         bottomPanel.addView(status)
 
-        gpsLabel = text("GPS: ожидание координат", 10f, muted, false)
+        gpsLabel = text("⌖  GPS: ожидание координат", 10f, muted, false).apply {
+            setPadding(dp(2), dp(5), 0, dp(2))
+        }
         bottomPanel.addView(gpsLabel)
 
         tabContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -313,8 +335,8 @@ class MainActivity : Activity(), LocationListener {
             background = panel(Color.rgb(246, 248, 251), 16)
             setOnClickListener { selectDriverTab(id) }
         }.also { driverTabButtons[id] = it }
-        tabs.addView(tab("▦", "Заказы", "orders"), LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
-        tabs.addView(tab("₸", "Деньги", "money"), LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
+        tabs.addView(tab("▣", "Заказы", "orders"), LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
+        tabs.addView(tab("₸", "Доход", "money"), LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
         tabs.addView(tab("●", "Профиль", "profile"), LinearLayout.LayoutParams(0, dp(46), 1f))
         bottomPanel.addView(tabs)
         root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(238), Gravity.BOTTOM).apply {
@@ -346,15 +368,45 @@ class MainActivity : Activity(), LocationListener {
         driverTabButtons.forEach { (id, button) ->
             val selected = id == selectedDriverTab
             button.background = panel(
-                if (selected) Color.rgb(25, 91, 165) else Color.rgb(241, 245, 249), 14
+                if (selected) Color.rgb(16, 39, 69) else Color.rgb(244, 246, 249), 15
             )
             button.setTextColor(if (selected) Color.WHITE else navy)
         }
         tabContent.removeAllViews()
         tabContent.visibility = View.VISIBLE
+
+        fun heading(kicker: String, title: String, subtitle: String) {
+            tabContent.addView(text(kicker, 10f, Color.rgb(125, 137, 151), true))
+            tabContent.addView(text(title, 19f, navy, true).apply {
+                setPadding(0, dp(2), 0, dp(2))
+            })
+            tabContent.addView(text(subtitle, 11f, muted, false).apply {
+                setPadding(0, 0, 0, dp(9))
+            })
+        }
+        fun card(title: String, subtitle: String, onClick: (() -> Unit)? = null) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                background = panel(Color.rgb(246, 248, 250), 14)
+                if (onClick != null) {
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { onClick() }
+                }
+            }
+            item.addView(text(title, 13f, navy, true))
+            item.addView(text(subtitle, 11f, muted, false).apply {
+                setPadding(0, dp(2), 0, 0)
+            })
+            tabContent.addView(item, LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(7)
+            })
+        }
         when (tab) {
             "orders" -> {
-                tabContent.addView(text("ЗАКАЗЫ", 12f, muted, true))
+                heading("РАБОЧИЙ ЭКРАН", if (currentOrderId.isBlank()) "Заказы рядом" else "Текущий заказ",
+                    if (online) "Вы на линии · новые заявки поступают автоматически" else "Выйдите на линию, чтобы получать заказы")
                 ordersContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                 tabContent.addView(ordersContainer)
                 if (currentOrderId.isNotBlank()) {
@@ -362,39 +414,61 @@ class MainActivity : Activity(), LocationListener {
                         repository.activeDriverOrder()?.let { renderActiveOrder(it) }
                     }
                 } else if (online) refreshOrders()
-                else ordersContainer.addView(text("Выйдите на линию, чтобы получать заказы", 13f, muted, false))
-                tabContent.addView(Button(this).apply {
-                    text = "ОБНОВИТЬ ЗАКАЗЫ"
+                else card("Вы не на линии", "Нажмите «На линию», чтобы начать получать заявки")
+                val refresh = Button(this).apply {
+                    text = "Обновить заказы"
+                    isAllCaps = false
+                    setTextColor(navy)
+                    background = panel(Color.rgb(235, 240, 246), 13)
                     setOnClickListener { refreshOrders() }
-                })
+                }
+                tabContent.addView(refresh, LinearLayout.LayoutParams(-1, dp(44)))
             }
             "money" -> {
-                tabContent.addView(text("ДЕНЬГИ", 12f, muted, true))
-                tabContent.addView(text("Баланс", 12f, muted, false))
-                tabContent.addView(text("Баланс пока не подключён", 18f, navy, true))
-                tabContent.addView(text("Заработок и километры будут показываться после завершения и расчёта поездок", 12f, muted, false))
-                tabContent.addView(text("История поездок", 15f, navy, true))
-                tabContent.addView(text("Пока поездок нет", 12f, muted, false))
+                heading("ФИНАНСЫ ВОДИТЕЛЯ", "Доходы", "Статистика появится после подключения финансового API")
+                val balance = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(15), dp(14), dp(15), dp(14))
+                    background = panel(navy, 18)
+                }
+                balance.addView(text("ТЕКУЩИЙ БАЛАНС", 10f, Color.rgb(210, 220, 231), true))
+                balance.addView(text("— ₸", 27f, Color.WHITE, true).apply {
+                    setPadding(0, dp(4), 0, dp(2))
+                })
+                balance.addView(text("Нет подтверждённых данных от сервиса", 11f, Color.rgb(210, 220, 231), false))
+                tabContent.addView(balance, LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = dp(9)
+                })
+                card("Сегодня", "Доход за смену — ожидает подключения")
+                card("История выплат", "Суммы и даты выплат появятся после подключения")
+                card("Поездки и километры", "Статистика завершённых заказов — ожидает подключения")
             }
             "profile" -> {
-                tabContent.addView(text("КАБИНЕТ ВОДИТЕЛЯ", 12f, muted, true))
-                val entries = listOf("Регистрация водителя" to "Фамилия, имя, телефон", "Автомобиль" to "Марка, модель, госномер, фото", "Тарифы" to "Эконом · Комфорт · Комфорт+ · Бизнес", "Межгород" to "Настройка междугородних заказов", "Оплата" to "Переводом и другие способы", "История поездок" to "Завершённые поездки и суммы", "Язык и голосовой навигатор" to "Язык приложения и озвучки", "Безопасность" to "Настройки безопасности", "Служба поддержки" to "Связаться с поддержкой")
-                entries.forEach { entry ->
-                    val item = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(dp(9), dp(6), dp(9), dp(6))
-                        background = panel(Color.rgb(246, 248, 251), 10)
-                    }
-                    item.addView(text(entry.first, 13f, navy, true))
-                    item.addView(text(entry.second, 11f, muted, false))
-                    tabContent.addView(item, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+                heading("АККАУНТ ВОДИТЕЛЯ", "Профиль", "Настройки работы в BAKE Taxi")
+                card("Статус водителя", if (online) "На линии · принимаете заказы" else "Не на линии")
+                card("Услуги и тарифы", activeServices.mapNotNull { serviceLabels[it] }
+                    .ifEmpty { listOf("Тарифы не выбраны") }.joinToString(" · ")) { showServicesDialog() }
+                card("Автомобиль и документы", "Данные автомобиля · подключение профиля ожидается")
+                card("Навигация", "Выбран: " + when (navigator) {
+                    "2gis" -> "2ГИС"
+                    "yandex" -> "Яндекс Навигатор"
+                    "google" -> "Google Карты"
+                    else -> "BAKE Навигатор"
+                }) { showNavigatorPicker() }
+                card("Язык голосовых подсказок", if (navigationLanguage == "kk") "Қазақша" else "Русский") {
+                    chooseNavigationLanguage(Button(this))
                 }
-                tabContent.addView(Button(this).apply { text = "НАСТРОЙКИ НАВИГАТОРА"; setOnClickListener { showNavigatorPicker() } })
-                tabContent.addView(Button(this).apply { text = "ВЫЙТИ ИЗ АККАУНТА"; setOnClickListener { confirmSignOut() } })
-                tabContent.addView(Button(this).apply { text = "УДАЛИТЬ АККАУНТ"; setOnClickListener { confirmAccountDeletion() } })
+                card("Служба поддержки", "Чат поддержки пока не подключён")
+                card("Безопасность и документы", "Раздел будет подключён к кабинету водителя")
+                card("Профиль и GPS", "Открыть технические данные") { showProfile() }
+                val signOut = Button(this).apply {
+                    text = "Выйти из аккаунта"
+                    isAllCaps = false
+                    setOnClickListener { confirmSignOut() }
+                }
+                tabContent.addView(signOut, LinearLayout.LayoutParams(-1, dp(44)))
             }
         }
-        setDriverPanelExpanded(false)
     }
 
     private fun confirmSignOut() {
@@ -406,8 +480,8 @@ class MainActivity : Activity(), LocationListener {
                     online = false
                     polling = false
                     prefs.edit().putBoolean("online", false).apply()
-                    onlineLabel.text = "Вы не на линии"
-                    onlineButton.text = "ВЫЙТИ НА ЛИНИЮ"
+                    onlineLabel.text = "○  Вы не на линии"
+                    onlineButton.text = "НА ЛИНИЮ"
                 }
             }.show()
     }
@@ -676,8 +750,8 @@ class MainActivity : Activity(), LocationListener {
                 repository.setPresence(next, activeServices)
                 online = next
                 prefs.edit().putBoolean("online", online).apply()
-                onlineLabel.text = if (online) "На линии · ждём заказ" else "Вы не на линии"
-                onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "ВЫЙТИ НА ЛИНИЮ"
+                onlineLabel.text = if (online) "●  На линии · ждём заказ" else "○  Вы не на линии"
+                onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "НА ЛИНИЮ"
                 selectDriverTab("orders")
                 if (online) { refreshOrders(); startOrderPolling() }
                 else { polling = false; ordersContainer.removeAllViews() }
@@ -924,7 +998,7 @@ class MainActivity : Activity(), LocationListener {
                     if (fix != null) {
                         repository.setPresence(true, activeServices)
                         online = true
-                        onlineLabel.text = "На линии · ждём заказ"
+                        onlineLabel.text = "●  На линии · ждём заказ"
                         onlineButton.text = "УЙТИ С ЛИНИИ"
                         startOrderPolling()
                         refreshOrders()
@@ -932,8 +1006,8 @@ class MainActivity : Activity(), LocationListener {
                         repository.setPresence(false, emptySet())
                         prefs.edit().putBoolean("online", false).apply()
                         online = false
-                        onlineLabel.text = "Нет свежего GPS · офлайн"
-                        onlineButton.text = "ВЫЙТИ НА ЛИНИЮ"
+                        onlineLabel.text = "○  Нет свежего GPS · офлайн"
+                        onlineButton.text = "НА ЛИНИЮ"
                         Toast.makeText(this@MainActivity, "Статус сброшен: GPS не получил точные координаты за 18 секунд", Toast.LENGTH_LONG).show()
                     }
                 }
