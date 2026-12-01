@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -70,6 +71,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
   bool _refreshingOrder = false;
   bool _cancellingOrder = false;
   BakeTaxiOrderRequest? _createdOrder;
+  LatLng? _driverPoint;
+  double _driverBearing = 0;
+  Timer? _orderPollTimer;
+  Timer? _driverAnimationTimer;
+  bool _pollingOrder = false;
   static const _apiUrl = String.fromEnvironment('BAKE_TAXI_API_URL', defaultValue: String.fromEnvironment('JIBEK_API_URL'));
   static const _devUserId = String.fromEnvironment('BAKE_TAXI_DEV_USER_ID', defaultValue: String.fromEnvironment('JIBEK_DEV_USER_ID'));
 
@@ -94,6 +100,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
 
   @override
   void dispose() {
+    _orderPollTimer?.cancel();
+    _driverAnimationTimer?.cancel();
     _fromController.dispose();
     _toController.dispose();
     _noteController.dispose();
@@ -347,6 +355,16 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
           point: _stopPoint!, width: 42, height: 42,
           child: const Icon(Icons.more_horiz, color: Color(0xFFB7791F), size: 34),
         ),
+      if (_driverPoint != null)
+        Marker(
+          point: _driverPoint!,
+          width: 54,
+          height: 54,
+          child: Transform.rotate(
+            angle: _driverBearing * math.pi / 180,
+            child: const Icon(Icons.navigation_rounded, color: Color(0xFF168C8C), size: 44),
+          ),
+        ),
       if (_toPoint != null)
         Marker(
           point: _toPoint!,
@@ -424,9 +442,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
                 borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
                 boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 18, offset: Offset(0, -4))],
               ),
-              child: ListView(
+              child: SafeArea(
+                top: false,
+                child: ListView(
                 controller: scrollController,
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.of(context).viewPadding.bottom + 28),
                 children: [
                   Center(child: Container(width: 42, height: 4, decoration: BoxDecoration(color: const Color(0xFFD9DEE5), borderRadius: BorderRadius.circular(8)))),
                   const SizedBox(height: 16),
@@ -587,7 +607,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
                     const Text('Выберите тариф', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: Color(0xFF172B3A))),
                     const SizedBox(height: 8),
                     SizedBox(height: 128, child: ListView(scrollDirection: Axis.horizontal, children: [
-                      _tariffCard('Вместе', Icons.people_alt_rounded, 'от 2 мин', _tariffPriceLabel('Вместе')),
+                      _tariffCard('Эконом / Вместе', Icons.people_alt_rounded, 'от 2 мин', _tariffPriceLabel('Эконом')),
                       _tariffCard('Эконом', Icons.directions_car_rounded, 'от 2 мин', _tariffPriceLabel('Эконом')),
                       _tariffCard('Комфорт', Icons.airline_seat_recline_extra_rounded, 'от 5 мин', _tariffPriceLabel('Комфорт')),
                       _tariffCard('Бизнес', Icons.directions_car_filled_rounded, 'от 7 мин', _tariffPriceLabel('Бизнес')),
@@ -624,12 +644,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
                   Row(children: [
                     Expanded(child: OutlinedButton.icon(
                       onPressed: () => setState(() => _paymentMethod = _paymentMethod == 'Наличные' ? 'Kaspi' : 'Наличные'),
-                      icon: const Icon(Icons.payments_outlined), label: Text(_paymentMethod),
+                      icon: const Icon(Icons.payments_outlined), label: FittedBox(fit: BoxFit.scaleDown, child: Text(_paymentMethod, maxLines: 1, softWrap: false)),
                     )),
                     const SizedBox(width: 8),
                     Expanded(child: OutlinedButton.icon(
                       onPressed: _showPreferences,
-                      icon: const Icon(Icons.tune_rounded), label: const Text('Пожелания'),
+                      icon: const Icon(Icons.tune_rounded), label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Пожелания', maxLines: 1, softWrap: false)),
                     )),
                   ]),
                   const SizedBox(height: 8),
@@ -662,7 +682,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
                   const SizedBox(height: 8),
                   const Text('Введите адрес назначения или коснитесь карты. Для построения маршрута разрешите геолокацию.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF7A8796), fontSize: 12)),
                 ],
-              ),
+              )),
             ),
           ),
         ],
@@ -678,7 +698,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
         fontSize: 13,
         fontWeight: FontWeight.w800,
         color: _service == service ? const Color(0xFF202833) : const Color(0xFF65707C),
-      )),
+      ), maxLines: 1, softWrap: false, overflow: TextOverflow.visible),
       selected: _service == service,
       selectedColor: const Color(0xFFFFD43B),
       backgroundColor: const Color(0xFFF3F4F6),
@@ -722,11 +742,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
   }
 
   Widget _tariffCard(String label, IconData icon, String eta, String price) {
-    final selected = _class == label;
+    final isEconomyTogether = label == 'Эконом / Вместе';
+    final selected = isEconomyTogether ? _class == 'Эконом' : _class == label;
     return GestureDetector(
-      onTap: () => setState(() => _class = label),
+      onTap: () => setState(() => _class = isEconomyTogether ? 'Эконом' : label),
       child: Container(
-        width: 142, margin: const EdgeInsets.only(right: 9), padding: const EdgeInsets.all(11),
+        width: 154, margin: const EdgeInsets.only(right: 9), padding: const EdgeInsets.all(11),
         decoration: BoxDecoration(
           color: selected ? const Color(0xFFFFF8DE) : Colors.white,
           border: Border.all(color: selected ? const Color(0xFFFFC928) : const Color(0xFFE9EBEF), width: selected ? 2 : 1),
@@ -735,9 +756,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(icon, size: 30, color: const Color(0xFF10243A)),
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w900)),
-          Text(eta, style: const TextStyle(fontSize: 11, color: Color(0xFF687386))),
-          Text(price, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+          Text(label, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+          Text(eta, maxLines: 1, softWrap: false, style: const TextStyle(fontSize: 11, color: Color(0xFF687386))),
+          Text(price, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
         ]),
       ),
     );
@@ -814,6 +835,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
       final created = await repository.createOrder(draft);
       if (!mounted) return;
       setState(() => _createdOrder = created);
+      _startOrderPolling();
       final preferences = await SharedPreferences.getInstance();
       await preferences.setString('jibek_passenger_active_order_id', created.id);
       await _saveOrderToHistory(created);
@@ -834,6 +856,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
         final order = await repository.getOrder(orderId: orderId);
         if (!mounted) return;
         setState(() => _createdOrder = order);
+        if (!_isTerminalOrder(order.status)) _startOrderPolling();
+        _animateDriverFromOrder(order);
         await _saveOrderState(order);
       } on BakeTaxiApiException catch (error) {
         if (error.statusCode == 404 || error.statusCode == 403) {
@@ -897,6 +921,77 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
         devUserIdProvider: () async => _devUserId,
       );
 
+  bool _isTerminalOrder(BakeTaxiOrderStatus status) =>
+      status == BakeTaxiOrderStatus.completed || status == BakeTaxiOrderStatus.cancelled;
+
+  void _startOrderPolling() {
+    _orderPollTimer?.cancel();
+    if (_createdOrder == null || _isTerminalOrder(_createdOrder!.status)) return;
+    _pollActiveOrder();
+    _orderPollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      _pollActiveOrder();
+    });
+  }
+
+  void _animateDriverFromOrder(BakeTaxiOrderRequest order) {
+    if (!order.hasDriverLocation) return;
+    _animateDriverTo(
+      LatLng(order.driverLat!, order.driverLon!),
+      order.driverBearing ?? _driverBearing,
+    );
+  }
+
+  void _animateDriverTo(LatLng target, double bearing) {
+    _driverAnimationTimer?.cancel();
+    final start = _driverPoint;
+    if (start == null) {
+      setState(() {
+        _driverPoint = target;
+        _driverBearing = bearing;
+      });
+      return;
+    }
+    final startedAt = DateTime.now();
+    final initialBearing = _driverBearing;
+    var bearingDelta = (bearing - initialBearing + 540) % 360 - 180;
+    _driverAnimationTimer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final progress = (DateTime.now().difference(startedAt).inMilliseconds / 2800).clamp(0.0, 1.0);
+      setState(() {
+        _driverPoint = LatLng(
+          start.latitude + (target.latitude - start.latitude) * progress,
+          start.longitude + (target.longitude - start.longitude) * progress,
+        );
+        _driverBearing = (initialBearing + bearingDelta * progress + 360) % 360;
+      });
+      if (progress >= 1) timer.cancel();
+    });
+  }
+
+  Future<void> _pollActiveOrder() async {
+    final order = _createdOrder;
+    if (_pollingOrder || order == null || _apiUrl.isEmpty || _devUserId.isEmpty ||
+        _isTerminalOrder(order.status)) return;
+    _pollingOrder = true;
+    final repository = _orderRepository();
+    try {
+      final updated = await repository.getOrder(orderId: order.id);
+      if (!mounted || _createdOrder?.id != order.id) return;
+      setState(() => _createdOrder = updated);
+      _animateDriverFromOrder(updated);
+      await _saveOrderState(updated);
+      if (_isTerminalOrder(updated.status)) _orderPollTimer?.cancel();
+    } catch (_) {
+      // The next three-second tick retries temporary network failures.
+    } finally {
+      repository.close();
+      _pollingOrder = false;
+    }
+  }
+
   Future<void> _boostOrder() async {
     final order = _createdOrder;
     if (order == null || order.status != BakeTaxiOrderStatus.searching || _apiUrl.isEmpty || _devUserId.isEmpty) return;
@@ -923,6 +1018,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
       final updated = await repository.getOrder(orderId: order.id);
       if (!mounted) return;
       setState(() => _createdOrder = updated);
+      _animateDriverFromOrder(updated);
+      if (_isTerminalOrder(updated.status)) _orderPollTimer?.cancel();
       await _saveOrderState(updated);
       _message('Статус обновлён: ${_statusLabel(updated.status)}');
     } on BakeTaxiApiException catch (e) {
