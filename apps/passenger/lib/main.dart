@@ -1691,6 +1691,7 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
   String _address = 'Определяем адрес…';
   bool _resolving = false;
   Timer? _reverseGeocodeDebounce;
+  int _reverseRequestId = 0;
   @override
   void initState() {
     super.initState();
@@ -1705,6 +1706,7 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
   void _onMapMoved(MapCamera camera, bool hasGesture) {
     if (!hasGesture) return;
     final point = camera.center;
+    ++_reverseRequestId; // Ignore any reverse-geocode response for the previous map position.
     _reverseGeocodeDebounce?.cancel();
     setState(() {
       _selected = point;
@@ -1718,6 +1720,7 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
 
   Future<void> _resolveAddress(LatLng point) async {
     if (!mounted) return;
+    final requestId = ++_reverseRequestId;
     setState(() {
       _selected = point;
       _resolving = true;
@@ -1823,7 +1826,7 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
     } catch (_) {
       // Keep the selected coordinates as a usable destination if reverse lookup fails.
     } finally {
-      if (mounted) {
+      if (mounted && requestId == _reverseRequestId) {
         setState(() {
           _address = resolvedAddress;
           _resolving = false;
