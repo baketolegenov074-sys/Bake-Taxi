@@ -52,6 +52,8 @@ class DriverMapPage extends StatefulWidget {
 class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserver {
   static const MethodChannel _nativeMap = MethodChannel('bake_taxi/native_map');
   StreamSubscription<Position>? _positionSubscription;
+  Timer? _driverLocationTimer;
+  bool _sendingDriverLocation = false;
   Position? _driverPoint;
   bool _online = false;
   bool _loadingLocation = false;
@@ -196,10 +198,50 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     });
   }
 
+  void _startDriverLocationPublishing() {
+    _driverLocationTimer?.cancel();
+    final order = _activeOrder;
+    if (order == null || order.status == BakeOrderStatus.completed ||
+        order.status == BakeOrderStatus.cancelled) return;
+    _publishDriverLocation();
+    _driverLocationTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => _publishDriverLocation(),
+    );
+  }
+
+  Future<void> _publishDriverLocation() async {
+    final order = _activeOrder;
+    final point = _driverPoint;
+    if (!mounted || order == null || point == null || _sendingDriverLocation ||
+        order.status == BakeOrderStatus.completed ||
+        order.status == BakeOrderStatus.cancelled) return;
+    _sendingDriverLocation = true;
+    final rawBearing = point.heading;
+    final bearing = rawBearing.isFinite && rawBearing >= 0
+        ? ((rawBearing % 360) + 360) % 360
+        : 0.0;
+    final repository = SupabaseBakeOrderRepository();
+    try {
+      await repository.updateDriverLocation(
+        orderId: order.id,
+        latitude: point.latitude,
+        longitude: point.longitude,
+        bearing: bearing,
+      );
+    } catch (_) {
+      // A transient network error is retried on the next 3-second tick.
+    } finally {
+      repository.close();
+      _sendingDriverLocation = false;
+    }
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _ordersTimer?.cancel();
+    _driverLocationTimer?.cancel();
     _positionSubscription?.cancel();
     super.dispose();
   }
@@ -597,6 +639,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
           _ordersTimer?.cancel();
           _orders = [];
           _activeOrder = null;
+          _driverLocationTimer?.cancel();
         }
       });
       if (value) _startOrdersPolling();
@@ -626,6 +669,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
             _activeOrder = active;
             _orders = [];
           });
+          _startDriverLocationPublishing();
           final target = active.status == BakeOrderStatus.inProgress
               ? active.destination : active.pickup;
           if (_driverPoint != null) {
@@ -636,6 +680,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
           return;
         }
       } else {
+        _driverLocationTimer?.cancel();
         final orders =
             await repository.getAvailableOrders(services: _selectedServices);
         if (_services.contains('Минивэн') && !_services.contains('Такси')) {
@@ -781,6 +826,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         _orders.removeWhere((item) => item.id == accepted.id);
         _activeOrder = accepted;
       });
+      _startDriverLocationPublishing();
       _notice('Заказ принят');
       final target = accepted.status == BakeOrderStatus.inProgress
           ? accepted.destination : accepted.pickup;
@@ -933,6 +979,11 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
       setState(() {
         _activeOrder = updated.status == BakeOrderStatus.completed ? null : updated;
       });
+      if (updated.status == BakeOrderStatus.completed || updated.status == BakeOrderStatus.cancelled) {
+        _driverLocationTimer?.cancel();
+      } else {
+        _startDriverLocationPublishing();
+      }
       _notice(updated.status == BakeOrderStatus.completed ? 'Заказ завершён' : _statusLabel(updated.status));
       if (updated.status == BakeOrderStatus.inProgress) {
         await _buildNativeRoute(updated.destination);
