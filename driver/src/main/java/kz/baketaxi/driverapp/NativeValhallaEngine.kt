@@ -146,10 +146,14 @@ class NativeValhallaEngine : AutoCloseable {
         }
     }
 
-    override fun close() {\n        http.dispatcher.executorService.shutdown()\n        locateHttp.dispatcher.executorService.shutdown()\n    }
+    override fun close() {
+        http.dispatcher.executorService.shutdown()
+        locateHttp.dispatcher.executorService.shutdown()
+    }
 
     private companion object {
         const val TAG = "BAKE-VALHALLA-ONLINE"
-        const val ROUTE_URL = "https://valhalla1.openstreetmap.de/route"\n        const val LOCATE_URL = "https://valhalla1.openstreetmap.de/locate"
+        const val ROUTE_URL = "https://valhalla1.openstreetmap.de/route"
+        const val LOCATE_URL = "https://valhalla1.openstreetmap.de/locate"
     }
 }
