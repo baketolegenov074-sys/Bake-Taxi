@@ -1,0 +1,88 @@
+name: BAKE Taxi Kotlin Driver APK
+
+on:
+  push:
+    branches:
+      - flutter-migration
+    paths:
+      - 'driver/**'
+      - '.github/workflows/native-driver.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-native-driver:
+    name: Build independent Kotlin driver APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Configure standalone native Gradle project
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > driver/settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+              plugins {
+                  id("com.android.application") version "8.7.3"
+                  id("org.jetbrains.kotlin.android") version "2.0.21"
+              }
+          }
+
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = "BAKE-Taxi-Native-Driver"
+          EOF
+
+      - name: Build Kotlin driver release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle -p driver --no-daemon clean assembleRelease
+          APK="driver/build/outputs/apk/release/driver-release.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='kz.baketaxi.driverapp.experimental'"
+          mkdir -p dist
+          cp "$APK" dist/BAKE-Taxi-Driver-Kotlin.apk
+          sha256sum dist/BAKE-Taxi-Driver-Kotlin.apk
+          ls -lh dist/BAKE-Taxi-Driver-Kotlin.apk
+
+      - name: Upload Kotlin driver APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BAKE-Taxi-Driver-Kotlin
+          path: dist/BAKE-Taxi-Driver-Kotlin.apk
+          if-no-files-found: error
+          retention-days: 30
