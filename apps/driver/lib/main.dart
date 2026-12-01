@@ -3,7 +3,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:jibek_shared/jibek_shared.dart';
+import 'package:bake_shared/bake_shared.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
@@ -15,12 +15,12 @@ import 'widgets/bake_taxi_splash.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initializeJibekSupabase();
-  runApp(const JibekDriverApp());
+  await initializeBakeSupabase();
+  runApp(const BakeDriverApp());
 }
 
-class JibekDriverApp extends StatelessWidget {
-  const JibekDriverApp({super.key});
+class BakeDriverApp extends StatelessWidget {
+  const BakeDriverApp({super.key});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -33,7 +33,7 @@ class JibekDriverApp extends StatelessWidget {
         },
         title: 'Bake Taxi Водитель',
         debugShowCheckedModeBanner: false,
-        theme: JibekTheme.light(),
+        theme: BakeTheme.light(),
         home: const BakeTaxiSplash(
           gifAsset: 'assets/bake_intro.gif',
           subtitle: 'Кабинет водителя',
@@ -59,8 +59,8 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   bool _permissionsReady = false;
   bool _mapReady = false;
   final Set<String> _services = {'Такси', 'Минивэн', 'Межгород', 'Посылки', 'Грузовой', 'Эвакуатор', 'Шиномонтаж'};
-  List<JibekOrderRequest> _orders = [];
-  JibekOrderRequest? _activeOrder;
+  List<BakeOrderRequest> _orders = [];
+  BakeOrderRequest? _activeOrder;
   bool _loadingOrders = false;
   final Set<String> _notifiedOrderIds = <String>{};
   final Set<String> _skippedOrderIds = <String>{};
@@ -165,7 +165,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     try {
       final position = await _acquireDriverPosition();
       if (position != null && _activeOrder != null) {
-        final target = _activeOrder!.status == JibekOrderStatus.inProgress
+        final target = _activeOrder!.status == BakeOrderStatus.inProgress
             ? _activeOrder!.destination : _activeOrder!.pickup;
         await _buildNativeRoute(target);
       }
@@ -223,11 +223,11 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     // A persisted "online" flag is not proof that this process has a live GPS fix.
     final position = await _acquireDriverPosition();
     if (!mounted) return;
-    final repository = SupabaseJibekOrderRepository();
+    final repository = SupabaseBakeOrderRepository();
     try {
       await repository.updateDriverPresence(
         isOnline: position != null,
-        services: position != null ? _selectedServices : <JibekServiceType>{},
+        services: position != null ? _selectedServices : <BakeServiceType>{},
       );
       final prefs = await SharedPreferences.getInstance();
       if (position == null) {
@@ -315,7 +315,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
                     if (_activeOrder != null) ...[
                       const SizedBox(height: 8),
                       _mapAction(Icons.open_in_new_rounded, 'Открыть выбранный внешний навигатор', () {
-                        final target = _activeOrder!.status == JibekOrderStatus.inProgress
+                        final target = _activeOrder!.status == BakeOrderStatus.inProgress
                             ? _activeOrder!.destination : _activeOrder!.pickup;
                         openDriverNavigation(context, target);
                       }),
@@ -552,15 +552,15 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
 
 
 
-  Set<JibekServiceType> get _selectedServices {
+  Set<BakeServiceType> get _selectedServices {
     const mapping = {
-      'Такси': JibekServiceType.cityTaxi,
-      'Минивэн': JibekServiceType.cityTaxi,
-      'Межгород': JibekServiceType.intercity,
-      'Посылки': JibekServiceType.parcel,
-      'Грузовой': JibekServiceType.freight,
-      'Эвакуатор': JibekServiceType.towTruck,
-      'Шиномонтаж': JibekServiceType.mobileTire,
+      'Такси': BakeServiceType.cityTaxi,
+      'Минивэн': BakeServiceType.cityTaxi,
+      'Межгород': BakeServiceType.intercity,
+      'Посылки': BakeServiceType.parcel,
+      'Грузовой': BakeServiceType.freight,
+      'Эвакуатор': BakeServiceType.towTruck,
+      'Шиномонтаж': BakeServiceType.mobileTire,
     };
     return _services.map((label) => mapping[label]!).toSet();
   }
@@ -579,12 +579,12 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         return;
       }
     }
-    final repository = SupabaseJibekOrderRepository();
+    final repository = SupabaseBakeOrderRepository();
     setState(() => _loadingOrders = true);
     try {
       await repository.updateDriverPresence(
         isOnline: value,
-        services: value ? _selectedServices : <JibekServiceType>{},
+        services: value ? _selectedServices : <BakeServiceType>{},
       );
       if (!mounted) return;
       final prefs = await SharedPreferences.getInstance();
@@ -604,7 +604,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
           ? 'Вы на линии. Статус сохранён на сервере.'
           : 'Вы отключились от линии.');
       if (value) await _refreshOrders(manageLoading: false);
-    } on JibekApiException catch (error) {
+    } on BakeApiException catch (error) {
       _notice('Не удалось изменить статус: ${error.message}');
     } catch (error) {
       _notice('Ошибка Supabase при изменении статуса: $error');
@@ -617,7 +617,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   Future<void> _refreshOrders({bool manageLoading = true}) async {
     if (_services.isEmpty) { _notice('Выберите хотя бы одну услугу'); return; }
         if (manageLoading) setState(() => _loadingOrders = true);
-    final repository = SupabaseJibekOrderRepository();
+    final repository = SupabaseBakeOrderRepository();
     try {
       final active = await repository.getActiveDriverOrder();
       if (active != null) {
@@ -626,7 +626,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
             _activeOrder = active;
             _orders = [];
           });
-          final target = active.status == JibekOrderStatus.inProgress
+          final target = active.status == BakeOrderStatus.inProgress
               ? active.destination : active.pickup;
           if (_driverPoint != null) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -639,7 +639,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         final orders =
             await repository.getAvailableOrders(services: _selectedServices);
         if (_services.contains('Минивэн') && !_services.contains('Такси')) {
-          orders.removeWhere((order) => order.service == JibekServiceType.cityTaxi && order.vehicleClass != 'Минивэн');
+          orders.removeWhere((order) => order.service == BakeServiceType.cityTaxi && order.vehicleClass != 'Минивэн');
         }
         final driverPoint = _driverPoint;
         if (driverPoint != null) {
@@ -668,7 +668,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
           }
         }
       }
-    } on JibekApiException catch (e) {
+    } on BakeApiException catch (e) {
       _notice('Ошибка загрузки: ' + e.message);
     } catch (_) {
       _notice('Нет связи с сервером');
@@ -678,7 +678,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     }
   }
 
-  Widget _orderCard(JibekOrderRequest order) => Card(
+  Widget _orderCard(BakeOrderRequest order) => Card(
     margin: const EdgeInsets.only(bottom: 10),
     clipBehavior: Clip.antiAlias,
     child: InkWell(
@@ -708,14 +708,14 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     ),
   );
 
-  String _pickupDistance(JibekOrderRequest order) {
+  String _pickupDistance(BakeOrderRequest order) {
     final point = _driverPoint;
     if (point == null) return 'геолокация недоступна';
     final meters = Geolocator.distanceBetween(point.latitude, point.longitude, order.pickup.latitude, order.pickup.longitude);
     return meters >= 1000 ? '${(meters / 1000).toStringAsFixed(1)} км' : '${meters.round()} м';
   }
 
-  Future<void> _showIncomingOrderPrompt(JibekOrderRequest order) async {
+  Future<void> _showIncomingOrderPrompt(BakeOrderRequest order) async {
     if (!mounted) return;
     try {
       await _nativeMap.invokeMethod('playOrderAlert');
@@ -771,9 +771,9 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     }
   }
 
-  Future<void> _acceptOrder(JibekOrderRequest order) async {
+  Future<void> _acceptOrder(BakeOrderRequest order) async {
     try { await _nativeMap.invokeMethod('stopOrderAlert'); } catch (_) {}
-    final repository = SupabaseJibekOrderRepository();
+    final repository = SupabaseBakeOrderRepository();
     try {
       final accepted = await repository.acceptOrder(orderId: order.id);
       if (!mounted) return;
@@ -782,11 +782,11 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         _activeOrder = accepted;
       });
       _notice('Заказ принят');
-      final target = accepted.status == JibekOrderStatus.inProgress
+      final target = accepted.status == BakeOrderStatus.inProgress
           ? accepted.destination : accepted.pickup;
       await _buildNativeRoute(target);
       await openDriverNavigation(context, target);
-    } on JibekApiException catch (e) {
+    } on BakeApiException catch (e) {
       _notice('Не удалось принять: ' + e.message);
       _refreshOrders();
     } catch (_) {
@@ -797,7 +797,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   }
 
 
-  Future<void> _buildNativeRoute(JibekGeoPoint target) async {
+  Future<void> _buildNativeRoute(BakeGeoPoint target) async {
     if (!target.isValid) {
       _notice('В заказе отсутствуют координаты точки назначения');
       return;
@@ -832,47 +832,47 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     }
   }
 
-  JibekOrderStatus? _nextStatus(JibekOrderStatus status) {
+  BakeOrderStatus? _nextStatus(BakeOrderStatus status) {
     switch (status) {
-      case JibekOrderStatus.accepted:
-        return JibekOrderStatus.driverArriving;
-      case JibekOrderStatus.driverArriving:
-        return JibekOrderStatus.inProgress;
-      case JibekOrderStatus.inProgress:
-        return JibekOrderStatus.completed;
+      case BakeOrderStatus.accepted:
+        return BakeOrderStatus.driverArriving;
+      case BakeOrderStatus.driverArriving:
+        return BakeOrderStatus.inProgress;
+      case BakeOrderStatus.inProgress:
+        return BakeOrderStatus.completed;
       default:
         return null;
     }
   }
 
-  String _serviceLabel(JibekServiceType service) {
+  String _serviceLabel(BakeServiceType service) {
     switch (service) {
-      case JibekServiceType.cityTaxi:
+      case BakeServiceType.cityTaxi:
         return 'Городское такси';
-      case JibekServiceType.intercity:
+      case BakeServiceType.intercity:
         return 'Межгород';
-      case JibekServiceType.parcel:
+      case BakeServiceType.parcel:
         return 'Доставка посылки';
-      case JibekServiceType.freight:
+      case BakeServiceType.freight:
         return 'Грузовой';
-      case JibekServiceType.towTruck:
+      case BakeServiceType.towTruck:
         return 'Эвакуатор';
-      case JibekServiceType.mobileTire:
+      case BakeServiceType.mobileTire:
         return 'Выездной шиномонтаж';
     }
   }
 
-  String _statusLabel(JibekOrderStatus status) {
+  String _statusLabel(BakeOrderStatus status) {
     switch (status) {
-      case JibekOrderStatus.accepted: return 'Заказ принят';
-      case JibekOrderStatus.driverArriving: return 'Водитель едет к пассажиру';
-      case JibekOrderStatus.inProgress: return 'Поездка началась';
-      case JibekOrderStatus.completed: return 'Поездка завершена';
+      case BakeOrderStatus.accepted: return 'Заказ принят';
+      case BakeOrderStatus.driverArriving: return 'Водитель едет к пассажиру';
+      case BakeOrderStatus.inProgress: return 'Поездка началась';
+      case BakeOrderStatus.completed: return 'Поездка завершена';
       default: return status.name;
     }
   }
 
-  Widget _activeOrderCard(JibekOrderRequest order) {
+  Widget _activeOrderCard(BakeOrderRequest order) {
     final next = _nextStatus(order.status);
     return Card(
       color: const Color(0xFFEAF5F1),
@@ -898,7 +898,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
             height: 54,
             child: FilledButton.icon(
               onPressed: () => _buildNativeRoute(
-                order.status == JibekOrderStatus.inProgress
+                order.status == BakeOrderStatus.inProgress
                     ? order.destination
                     : order.pickup,
               ),
@@ -917,7 +917,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
             const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: FilledButton(
               onPressed: () => _advanceOrder(order, next),
-              child: Text(next == JibekOrderStatus.driverArriving ? 'Я выехал к пассажиру' : next == JibekOrderStatus.inProgress ? 'Начать поездку' : 'Завершить поездку'),
+              child: Text(next == BakeOrderStatus.driverArriving ? 'Я выехал к пассажиру' : next == BakeOrderStatus.inProgress ? 'Начать поездку' : 'Завершить поездку'),
             )),
           ],
         ]),
@@ -925,21 +925,21 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     );
   }
 
-  Future<void> _advanceOrder(JibekOrderRequest order, JibekOrderStatus status) async {
-    final repository = SupabaseJibekOrderRepository();
+  Future<void> _advanceOrder(BakeOrderRequest order, BakeOrderStatus status) async {
+    final repository = SupabaseBakeOrderRepository();
     try {
       final updated = await repository.updateOrderStatus(orderId: order.id, status: status);
       if (!mounted) return;
       setState(() {
-        _activeOrder = updated.status == JibekOrderStatus.completed ? null : updated;
+        _activeOrder = updated.status == BakeOrderStatus.completed ? null : updated;
       });
-      _notice(updated.status == JibekOrderStatus.completed ? 'Заказ завершён' : _statusLabel(updated.status));
-      if (updated.status == JibekOrderStatus.inProgress) {
+      _notice(updated.status == BakeOrderStatus.completed ? 'Заказ завершён' : _statusLabel(updated.status));
+      if (updated.status == BakeOrderStatus.inProgress) {
         await _buildNativeRoute(updated.destination);
         await openDriverNavigation(context, updated.destination);
       }
-      if (_online && updated.status == JibekOrderStatus.completed) _refreshOrders();
-    } on JibekApiException catch (e) {
+      if (_online && updated.status == BakeOrderStatus.completed) _refreshOrders();
+    } on BakeApiException catch (e) {
       _notice('Не удалось обновить статус: ' + e.message);
     } catch (_) {
       _notice('Нет связи с сервером');
@@ -1087,7 +1087,7 @@ class DriverSectionPage extends StatelessWidget {
 
 class DriverIncomingOrderPage extends StatefulWidget {
   const DriverIncomingOrderPage({super.key, required this.order, required this.pickupDistance, required this.onAccept});
-  final JibekOrderRequest order;
+  final BakeOrderRequest order;
   final String pickupDistance;
   final Future<void> Function() onAccept;
   @override
