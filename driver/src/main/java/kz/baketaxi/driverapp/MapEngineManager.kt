@@ -50,7 +50,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
 
  fun initialize(view:MapView,onLongPress:(LatLng)->Unit,onReady:()->Unit){
   view.getMapAsync{m->
-   map=m;m.cameraPosition=CameraPosition.Builder().target(LatLng(0.0,0.0)).zoom(2.0).build()
+   map=m;m.cameraPosition=CameraPosition.Builder().target(LatLng(42.3417,69.5901)).zoom(12.5).build()
    m.uiSettings.isLogoEnabled=false;m.uiSettings.setAttributionMargins(0,0,12,8)
    m.addOnMapLongClickListener{p->onLongPress(p);true}
    m.addOnMapClickListener { coordinate ->
@@ -79,8 +79,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   }
  }
  fun updateRealLocation(location:android.location.Location,roadSnap:NativeValhallaEngine.RoadSnap?=null){
-  // Raw GPS is displayed immediately. A valid Valhalla /locate response replaces it
-  // with the correlated point on the routable road graph.
+  // Called with a road-correlated point, or with raw GPS only after locate failure.
   val target=roadSnap?.let { LatLng(it.latitude,it.longitude) }
       ?: LatLng(location.latitude,location.longitude)
   val targetBearing=when {
@@ -88,10 +87,35 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    location.hasBearing() && location.speed>=0.8f -> location.bearing
    else -> displayedBearing
   }
+  val normalizedBearing=((targetBearing%360f)+360f)%360f
+  val start=displayedGps
+  if(start==null){
+   markerAnimator?.cancel()
+   displayedGps=target
+   displayedBearing=normalizedBearing
+   setGpsPoint(target,normalizedBearing)
+   return
+  }
   markerAnimator?.cancel()
-  displayedGps=target
-  displayedBearing=((targetBearing%360f)+360f)%360f
-  setGpsPoint(target,displayedBearing)
+  val startBearing=displayedBearing
+  var bearingDelta=((normalizedBearing-startBearing+540f)%360f)-180f
+  val animator=ValueAnimator.ofFloat(0f,1f).apply {
+   duration=400L
+   interpolator=LinearInterpolator()
+   addUpdateListener { animation ->
+    val fraction=animation.animatedValue as Float
+    val position=LatLng(
+     start.latitude+(target.latitude-start.latitude)*fraction,
+     start.longitude+(target.longitude-start.longitude)*fraction
+    )
+    val bearing=((startBearing+bearingDelta*fraction)%360f+360f)%360f
+    displayedGps=position
+    displayedBearing=bearing
+    setGpsPoint(position,bearing)
+   }
+  }
+  markerAnimator=animator
+  animator.start()
  }
 
  fun centerOnGps(position:LatLng){
