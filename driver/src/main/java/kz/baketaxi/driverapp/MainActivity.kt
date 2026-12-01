@@ -717,13 +717,13 @@ class MainActivity : Activity(), LocationListener {
         isRoutePreview = currentOrderId.isBlank() && !isGuidanceActive
         updateTripChrome()
         val currentGps = lastGpsLocation
-        if (currentGps != null) {
+        if (currentGps != null && (isGuidanceActive || currentOrderId.isNotBlank())) {
             mapEngine.follow(
                 LatLng(currentGps.latitude, currentGps.longitude),
                 if (currentGps.hasBearing()) currentGps.bearing.toDouble() else mapbox.cameraPosition.bearing
             )
         } else {
-            mapEngine.cameraTo(points.first(), 18.0)
+            mapEngine.cameraTo(points.first(), 15.5)
         }
     }
     private fun startRouteGuidance() {
@@ -852,6 +852,7 @@ class MainActivity : Activity(), LocationListener {
      * confirm that the vehicle has left the route. A cooldown prevents request loops.
      */
     private fun checkOffRouteAndReroute(location: Location) {
+        if (!isGuidanceActive && currentOrderId.isBlank()) return
         val route = selectedRoute ?: return
         val target = activeNavigationTarget ?: return
         if (rerouteInProgress || route.points.size < 2) return
@@ -1643,7 +1644,7 @@ class MainActivity : Activity(), LocationListener {
             }
         }
         mapEngine.updateRealLocation(location)
-        if (selectedRoute != null && followGps) {
+        if (selectedRoute != null && followGps && (isGuidanceActive || currentOrderId.isNotBlank())) {
             mapEngine.follow(LatLng(location.latitude,location.longitude),if(location.hasBearing()&&location.speed>=1.5f)location.bearing.toDouble() else (map?.cameraPosition?.bearing?:0.0))
         }
         checkOffRouteAndReroute(location)
