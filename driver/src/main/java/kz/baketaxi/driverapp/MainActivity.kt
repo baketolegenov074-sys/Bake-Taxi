@@ -295,10 +295,18 @@ class MainActivity : Activity(), LocationListener {
         }
         navigationIconLabel = TextView(this).apply { text = "↑"; textSize = 27f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); background = panel(Color.rgb(25,105,190),11) }
         navigationCard.addView(navigationIconLabel, LinearLayout.LayoutParams(dp(38),dp(38)).apply { rightMargin=dp(8) })
-        navigationLabel = text("",1f,ink,false).apply { visibility=View.GONE }
-        navigationStreetLabel = text("",1f,ink,false).apply { visibility=View.GONE }
-        navigationNextLabel = text("",1f,ink,false).apply { visibility=View.GONE }
+        navigationLabel = text("",15f,ink,true).apply { visibility=View.VISIBLE; maxLines = 2 }
+        navigationStreetLabel = text("",12f,muted,false).apply { visibility=View.VISIBLE; maxLines = 1 }
+        navigationNextLabel = text("",11f,muted,false).apply { visibility=View.VISIBLE; maxLines = 1 }
         navigationDistanceLabel = text("—",16f,Color.rgb(25,91,165),true)
+        val guidanceTextColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        guidanceTextColumn.addView(navigationLabel)
+        guidanceTextColumn.addView(navigationStreetLabel)
+        guidanceTextColumn.addView(navigationNextLabel)
+        navigationCard.addView(guidanceTextColumn, LinearLayout.LayoutParams(0, -2, 1f))
         navigationCard.addView(navigationDistanceLabel)
         root.addView(navigationCard,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.START).apply { setMargins(dp(10),dp(86),0,0) })
 
