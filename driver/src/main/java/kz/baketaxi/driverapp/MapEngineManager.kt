@@ -86,13 +86,14 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  fun setRouteAlternatives(routes:List<List<Point>>,selectedIndex:Int){
   map?.getStyle { style ->
    val main=routes.getOrNull(selectedIndex).orEmpty()
-   style.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(
-    if(main.size<2) FeatureCollection.fromFeatures(emptyArray()) else LineString.fromLngLats(main)
-   )
+   val mainSource=style.getSourceAs<GeoJsonSource>("route-source")
+   if(main.size<2) mainSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+   else mainSource?.setGeoJson(LineString.fromLngLats(main))
    for(i in 0..1){
     val source=style.getSourceAs<GeoJsonSource>("route-alt-source-$i")
     val route=routes.filterIndexed{index,_->index!=selectedIndex}.getOrNull(i).orEmpty()
-    source?.setGeoJson(if(route.size<2) FeatureCollection.fromFeatures(emptyArray()) else LineString.fromLngLats(route))
+    if(route.size<2) source?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+    else source?.setGeoJson(LineString.fromLngLats(route))
    }
   }
  }
