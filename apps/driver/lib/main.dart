@@ -41,6 +41,8 @@ class _DriverMapPageState extends State<DriverMapPage> {
   List<BakeTaxiOrderRequest> _orders = [];
   BakeTaxiOrderRequest? _activeOrder;
   bool _loadingOrders = false;
+  bool _sendingGps = false;
+  Timer? _gpsTimer;
   static const _apiUrl = String.fromEnvironment('BAKE_TAXI_API_URL', defaultValue: String.fromEnvironment('JIBEK_API_URL'));
   static const _devUserId = String.fromEnvironment('BAKE_TAXI_DEV_USER_ID', defaultValue: String.fromEnvironment('JIBEK_DEV_USER_ID'));
 
@@ -83,6 +85,7 @@ class _DriverMapPageState extends State<DriverMapPage> {
   @override
   void dispose() {
     _ordersTimer?.cancel();
+    _gpsTimer?.cancel();
     _mapController.dispose();
     super.dispose();
   }
@@ -399,6 +402,7 @@ class _DriverMapPageState extends State<DriverMapPage> {
         _online = value;
         if (!value) {
           _ordersTimer?.cancel();
+          _gpsTimer?.cancel();
         } else {
           _ordersTimer?.cancel();
           _ordersTimer = Timer.periodic(const Duration(seconds: 8), (_) {
@@ -424,6 +428,47 @@ class _DriverMapPageState extends State<DriverMapPage> {
     }
   }
 
+  void _startDriverGpsUpdates() {
+    if (!_online || _activeOrder == null || _apiUrl.isEmpty || _devUserId.isEmpty) return;
+    _gpsTimer?.cancel();
+    _sendDriverLocation();
+    _gpsTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (mounted && _online && _activeOrder != null) _sendDriverLocation();
+    });
+  }
+
+  Future<void> _sendDriverLocation() async {
+    final order = _activeOrder;
+    if (_sendingGps || !_online || order == null || !mounted) return;
+    _sendingGps = true;
+    final repository = DevBakeTaxiApiRepository(
+      baseUrl: _apiUrl,
+      devUserIdProvider: () async => _devUserId,
+    );
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.bestForNavigation,
+          timeLimit: Duration(seconds: 3),
+        ),
+      );
+      if (!mounted || _activeOrder?.id != order.id || !_online) return;
+      final point = LatLng(position.latitude, position.longitude);
+      setState(() => _driverPoint = point);
+      await repository.updateDriverLocation(
+        orderId: order.id,
+        latitude: position.latitude,
+        longitude: position.longitude,
+        bearing: position.heading.isFinite ? position.heading % 360 : 0,
+      );
+    } catch (_) {
+      // GPS/API failures are retried by the next 3-second tick.
+    } finally {
+      repository.close();
+      _sendingGps = false;
+    }
+  }
+
   Future<void> _refreshOrders({bool manageLoading = true}) async {
     if (_services.isEmpty) { _notice('Выберите хотя бы одну услугу'); return; }
     if (_apiUrl.isEmpty || _devUserId.isEmpty) {
@@ -440,8 +485,10 @@ class _DriverMapPageState extends State<DriverMapPage> {
             _activeOrder = active;
             _orders = [];
           });
+          _startDriverGpsUpdates();
         }
       } else {
+        _gpsTimer?.cancel();
         final orders =
             await repository.getAvailableOrders(services: _selectedServices);
         final driverPoint = _driverPoint;
@@ -516,6 +563,7 @@ class _DriverMapPageState extends State<DriverMapPage> {
         _orders.removeWhere((item) => item.id == accepted.id);
         _activeOrder = accepted;
       });
+      _startDriverGpsUpdates();
       _notice('Заказ принят');
     } on BakeTaxiApiException catch (e) {
       _notice('Не удалось принять: ' + e.message);
@@ -608,6 +656,11 @@ class _DriverMapPageState extends State<DriverMapPage> {
       setState(() {
         _activeOrder = updated.status == BakeTaxiOrderStatus.completed ? null : updated;
       });
+      if (updated.status == BakeTaxiOrderStatus.completed) {
+        _gpsTimer?.cancel();
+      } else {
+        _startDriverGpsUpdates();
+      }
       _notice(updated.status == BakeTaxiOrderStatus.completed ? 'Заказ завершён' : _statusLabel(updated.status));
       if (_online && updated.status == BakeTaxiOrderStatus.completed) _refreshOrders();
     } on BakeTaxiApiException catch (e) {
