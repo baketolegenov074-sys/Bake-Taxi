@@ -913,8 +913,9 @@ class MainActivity : Activity(), LocationListener {
         card.addView(text(if (price > 0) "$price ₸" else "Цена уточняется", 25f, navy, true).apply {
             setPadding(0, dp(12), 0, dp(4))
         })
-        incomingOrderTimerLabel = text("Принять за 15 сек.", 14f, Color.rgb(190, 55, 45), true)
-        card.addView(incomingOrderTimerLabel)
+        val timerLabel = text("Принять за 15 сек.", 14f, Color.rgb(190, 55, 45), true)
+        incomingOrderTimerLabel = timerLabel
+        card.addView(timerLabel)
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(12), 0, 0)
@@ -947,7 +948,7 @@ class MainActivity : Activity(), LocationListener {
             setMargins(dp(18), dp(60), dp(18), dp(60))
         })
 
-        orderAlertTone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1800)
+        orderAlertTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 1800)
         val voiceText = buildString {
             append("Новый заказ. Подача: ")
             append(pickup.optString("address", "адрес не указан"))
