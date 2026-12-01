@@ -90,6 +90,7 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var panelToggle: Button
     private var panelExpanded = false
     private lateinit var onlineButton: Button
+    private lateinit var readyButton: Button
     private val driverTabButtons = linkedMapOf<String, Button>()
     private var selectedDriverTab = "orders"
     private val activeServices = linkedSetOf<String>()
@@ -158,7 +159,7 @@ class MainActivity : Activity(), LocationListener {
             setPadding(dp(14), 0, 0, 0)
         })
         brandRow.addView(text(" TAXI", 25f, Color.WHITE, true))
-        onlineLabel = text("● Онлайн", 15f, Color.rgb(0, 220, 70), true).apply {
+        onlineLabel = text("● Офлайн", 15f, Color.rgb(220, 90, 90), true).apply {
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
         }
         brandRow.addView(onlineLabel, LinearLayout.LayoutParams(0, dp(48), 1f))
@@ -274,7 +275,7 @@ class MainActivity : Activity(), LocationListener {
             LinearLayout.LayoutParams(0, dp(84), 1f))
         bottomPanel.addView(tiles, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
 
-        val readyButton = Button(this).apply {
+        readyButton = Button(this).apply {
             text = "✓   ГОТОВ К ЗАКАЗАМ"; textSize = 18f; isAllCaps = false
             setTextColor(Color.WHITE); background = panel(Color.rgb(0, 205, 55), 22)
             setOnClickListener { toggleOnline() }
@@ -446,6 +447,9 @@ class MainActivity : Activity(), LocationListener {
                     prefs.edit().putBoolean("online", false).apply()
                     onlineLabel.text = "○  Вы не на линии"
                     onlineButton.text = "НА ЛИНИЮ"
+                    readyButton.text = "✓   ГОТОВ К ЗАКАЗАМ"
+                    onlineLabel.text = "● Офлайн"
+                    onlineLabel.setTextColor(Color.rgb(220, 90, 90))
                 }
             }.show()
     }
@@ -716,6 +720,9 @@ class MainActivity : Activity(), LocationListener {
                 prefs.edit().putBoolean("online", online).apply()
                 onlineLabel.text = if (online) "●  На линии · ждём заказ" else "○  Вы не на линии"
                 onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "НА ЛИНИЮ"
+                readyButton.text = if (online) "✓   ВЫ НА ЛИНИИ · ЗАВЕРШИТЬ" else "✓   ГОТОВ К ЗАКАЗАМ"
+                onlineLabel.text = if (online) "● Онлайн" else "● Офлайн"
+                onlineLabel.setTextColor(if (online) Color.rgb(0, 220, 70) else Color.rgb(220, 90, 90))
                 selectDriverTab("orders")
                 if (online) { refreshOrders(); startOrderPolling() }
                 else { polling = false; ordersContainer.removeAllViews() }
@@ -964,6 +971,9 @@ class MainActivity : Activity(), LocationListener {
                         online = true
                         onlineLabel.text = "●  На линии · ждём заказ"
                         onlineButton.text = "УЙТИ С ЛИНИИ"
+                        readyButton.text = "✓   ВЫ НА ЛИНИИ · ЗАВЕРШИТЬ"
+                        onlineLabel.text = "● Онлайн"
+                        onlineLabel.setTextColor(Color.rgb(0, 220, 70))
                         startOrderPolling()
                         refreshOrders()
                     } else {
@@ -972,6 +982,9 @@ class MainActivity : Activity(), LocationListener {
                         online = false
                         onlineLabel.text = "○  Нет свежего GPS · офлайн"
                         onlineButton.text = "НА ЛИНИЮ"
+                        readyButton.text = "✓   ГОТОВ К ЗАКАЗАМ"
+                        onlineLabel.text = "● Офлайн"
+                        onlineLabel.setTextColor(Color.rgb(220, 90, 90))
                         Toast.makeText(this@MainActivity, "Статус сброшен: GPS не получил точные координаты за 18 секунд", Toast.LENGTH_LONG).show()
                     }
                 }
