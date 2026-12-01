@@ -168,6 +168,9 @@ class MainActivity : Activity(), LocationListener {
         mapView.onCreate(savedInstanceState)
         root.addView(mapView, FrameLayout.LayoutParams(-1, -1))
         mapEngine = MapEngineManager(this, screenScope)
+        mapEngine.onAlternativeRouteTap = { routeIndex ->
+            availableRoutes.getOrNull(routeIndex)?.let { showRoute(it) }
+        }
         mapEngine.initialize(mapView, onLongPress = { point ->
             selectDestination(NativeNavigationManager.Place("Точка на карте", point.latitude, point.longitude))
         }, onReady = {
@@ -534,9 +537,7 @@ class MainActivity : Activity(), LocationListener {
                 if (routes.isEmpty()) { Toast.makeText(this@MainActivity, "Маршрут не найден", Toast.LENGTH_LONG).show(); return@launch }
                 availableRoutes = routes
                 selectedRouteIndex = 0
-                mapEngine.setRouteAlternatives(routes.map { it.points }, selectedRouteIndex)
-                val labels = routes.mapIndexed { index, route -> "${index + 1}. ${"%.1f".format(route.distanceMeters / 1000.0)} км · ${(route.durationSeconds / 60.0).toInt()} мин" }.toTypedArray()
-                AlertDialog.Builder(this@MainActivity).setTitle("Выберите маршрут").setItems(labels) { dialog, index -> dialog.dismiss(); showRoute(routes[index]) }.setNegativeButton("Отмена", null).show()
+                showRoute(routes.first())
             } catch (error: Exception) { Toast.makeText(this@MainActivity, error.message ?: "Ошибка построения маршрута", Toast.LENGTH_LONG).show() }
         }
     }
@@ -585,10 +586,26 @@ class MainActivity : Activity(), LocationListener {
         val points = route.points.map { LatLng(it.latitude(), it.longitude()) }
         if (points.size < 2) return
         selectedRouteIndex = availableRoutes.indexOf(route).takeIf { it >= 0 } ?: 0
-        mapEngine.setRouteAlternatives(
-            if (availableRoutes.isEmpty()) listOf(route.points) else availableRoutes.map { it.points },
-            selectedRouteIndex
-        )
+        val routeSet = if (availableRoutes.isEmpty()) listOf(route) else availableRoutes
+        val selected = routeSet.getOrNull(selectedRouteIndex) ?: route
+        val alternativeLabels = routeSet.mapIndexed { index, candidate ->
+            if (index == selectedRouteIndex) "" else {
+                val distanceDeltaKm = (selected.distanceMeters - candidate.distanceMeters) / 1000.0
+                val timeDeltaMin = kotlin.math.round((selected.durationSeconds - candidate.durationSeconds) / 60.0).toInt()
+                val distanceText = "%.1f км".format(kotlin.math.abs(distanceDeltaKm))
+                val timeText = "${kotlin.math.abs(timeDeltaMin)} мин"
+                when {
+                    distanceDeltaKm > 0.05 && timeDeltaMin >= 0 -> "короче на $distanceText · быстрее на $timeText"
+                    distanceDeltaKm < -0.05 && timeDeltaMin <= 0 -> "длиннее на $distanceText · медленнее на $timeText"
+                    distanceDeltaKm > 0.05 -> "короче на $distanceText · $timeText"
+                    distanceDeltaKm < -0.05 -> "длиннее на $distanceText · $timeText"
+                    timeDeltaMin > 0 -> "быстрее на $timeText"
+                    timeDeltaMin < 0 -> "дольше на $timeText"
+                    else -> "альтернативный путь"
+                }
+            }
+        }
+        mapEngine.setRouteAlternatives(routeSet.map { it.points }, selectedRouteIndex, alternativeLabels)
         selectedRoute = route
         // Valhalla snaps the route to the road; use its final geometry point for the finish pin.
         activeNavigationTarget = points.last()
