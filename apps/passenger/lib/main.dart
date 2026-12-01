@@ -1461,6 +1461,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                     onPressed: () => _openMapPicker(destination: false),
                     icon: const Icon(Icons.map_outlined, size: 21),
                   ),
+                ),
                 _suggestionsPanel(destination: false),
                 const Divider(height: 1),
                 _addressField(
