@@ -79,6 +79,7 @@ class MainActivity : Activity(), LocationListener {
     private val permissionCode = 701
     private val prefs: SharedPreferences by lazy { getSharedPreferences("bake_driver_native", MODE_PRIVATE) }
     private var online = false
+    private var presenceSynced = false
     private var polling = false
     private var locationUpdatesStarted = false
     private var hasCenteredOnGps = false
@@ -264,7 +265,7 @@ class MainActivity : Activity(), LocationListener {
         controls.addView(roundControl("+","Увеличить карту"){followGps=false;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn())},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
         controls.addView(roundControl("−","Уменьшить карту"){followGps=false;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut())},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
         controls.addView(roundControl("◎","Моё местоположение GPS"){moveToLastLocation()},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
-        compassControl=roundControl("🧭","Компас: север") { val c=map?.cameraPosition?:return@roundControl;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(c.target).zoom(c.zoom).tilt(c.tilt).bearing(0.0).build()),350) }
+        compassControl=roundControl("🧭","Компас: север") { followGps=false;val c=map?.cameraPosition?:return@roundControl;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(c.target).zoom(c.zoom).tilt(c.tilt).bearing(0.0).build()),350) }
         controls.addView(compassControl,LinearLayout.LayoutParams(dp(48),dp(48)))
         controls.addView(roundControl("×","Сбросить маршрут"){ clearNavigationRoute() },LinearLayout.LayoutParams(dp(48),dp(48)).apply{topMargin=dp(9)})
         root.addView(controls, FrameLayout.LayoutParams(dp(56), -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
@@ -510,6 +511,7 @@ class MainActivity : Activity(), LocationListener {
                 screenScope.launch {
                     runCatching { repository.setPresence(false, emptySet()) }
                     online = false
+                    presenceSynced = false
                     polling = false
                     prefs.edit().putBoolean("online", false).apply()
                     onlineLabel.text = "○  Вы не на линии"
@@ -781,6 +783,7 @@ class MainActivity : Activity(), LocationListener {
             try {
                 repository.setPresence(next, activeServices)
                 online = next
+                presenceSynced = next
                 prefs.edit().putBoolean("online", online).apply()
                 onlineLabel.text = if (online) "●  На линии · ждём заказ" else "○  Вы не на линии"
                 onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "НА ЛИНИЮ"
@@ -1059,7 +1062,7 @@ class MainActivity : Activity(), LocationListener {
                 if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
                     online=true;onlineLabel.text="●  На линии · ждём заказ";onlineButton.text="УЙТИ С ЛИНИИ";startLocationUpdates()
                     val fix=awaitFreshGpsFix()
-                    if(fix!=null){repository.setPresence(true,activeServices);startOrderPolling();refreshOrders()}
+                    if(fix!=null){repository.setPresence(true,activeServices);presenceSynced=true;startOrderPolling();refreshOrders()}
                     else Toast.makeText(this@MainActivity,"На линии · ожидается точный GPS",Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
@@ -1306,6 +1309,13 @@ class MainActivity : Activity(), LocationListener {
         val previous = lastGpsLocation
         if (previous != null && location.elapsedRealtimeNanos <= previous.elapsedRealtimeNanos) return
         lastGpsLocation = Location(location)
+        if (online && !presenceSynced) {
+            presenceSynced = true
+            screenScope.launch {
+                try { repository.setPresence(true, activeServices); startOrderPolling() }
+                catch (_: Exception) { presenceSynced = false }
+            }
+        }
         updateSpeedLimit(location)
         updateNavigationGuidance(location)
         mapEngine.updateRealLocation(location)
