@@ -66,19 +66,15 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   static const _shymkent = LatLng(42.3154, 69.5869);
 
   final MapController _map = MapController();
-  final TextEditingController _from = TextEditingController(text: 'ул. Тауке хана, 52');
-  final TextEditingController _to = TextEditingController(text: 'ТРЦ «Mega Shymkent»');
+  final TextEditingController _from = TextEditingController();
+  final TextEditingController _to = TextEditingController();
   final TextEditingController _stop = TextEditingController();
   final TextEditingController _note = TextEditingController();
 
-  LatLng? _fromPoint = _shymkent;
-  LatLng? _toPoint = const LatLng(42.3238, 69.5965);
+  LatLng? _fromPoint;
+  LatLng? _toPoint;
   LatLng? _stopPoint;
-  List<LatLng> _route = const [
-    _shymkent,
-    LatLng(42.3185, 69.5910),
-    LatLng(42.3238, 69.5965),
-  ];
+  List<LatLng> _route = const [];
 
   late BakeServiceType _service;
   String _vehicleClass = 'Комфорт';
@@ -136,20 +132,69 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     );
   }
 
-  Future<PlaceResult?> _geocode(String query) async {
+  Future<PlaceResult?> _geocode(String query, {bool preferShymkent = false}) async {
+    const headers = {
+      'User-Agent': 'BakeTaxiPassenger/1.0',
+      'Accept': 'application/json',
+    };
+
+    // Photon лучше находит улицы и POI внутри Шымкента.
+    if (preferShymkent) {
+      try {
+        final photonUri = Uri.https('photon.komoot.io', '/api/', {
+          'q': query,
+          'limit': '8',
+          'lang': 'ru',
+          'lat': _shymkent.latitude.toString(),
+          'lon': _shymkent.longitude.toString(),
+          'zoom': '12',
+        });
+        final photonResponse = await http.get(photonUri, headers: headers)
+            .timeout(const Duration(seconds: 8));
+        if (photonResponse.statusCode == 200) {
+          final collection = jsonDecode(photonResponse.body) as Map<String, dynamic>;
+          final features = collection['features'] as List<dynamic>? ?? [];
+          if (features.isNotEmpty) {
+            final feature = features.first as Map<String, dynamic>;
+            final geometry = feature['geometry'] as Map<String, dynamic>;
+            final coordinates = geometry['coordinates'] as List<dynamic>;
+            final properties = feature['properties'] as Map<String, dynamic>? ?? {};
+            final name = properties['name']?.toString();
+            final street = properties['street']?.toString();
+            final house = properties['housenumber']?.toString();
+            final district = properties['district']?.toString();
+            final city = properties['city']?.toString() ?? 'Шымкент';
+            final title = [
+              if (name != null && name.isNotEmpty) name,
+              if (street != null && street.isNotEmpty && street != name) street,
+              if (house != null && house.isNotEmpty) 'дом $house',
+              if (district != null && district.isNotEmpty) district,
+              city,
+              'Казахстан',
+            ].join(', ');
+            return PlaceResult(
+              title.isEmpty ? query : title,
+              LatLng((coordinates[1] as num).toDouble(), (coordinates[0] as num).toDouble()),
+            );
+          }
+        }
+      } catch (_) {
+        // При недоступности Photon продолжаем через Nominatim.
+      }
+    }
+
     final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
       'q': query,
       'format': 'jsonv2',
-      'limit': '1',
+      'limit': '5',
       'countrycodes': 'kz',
       'accept-language': 'ru',
+      'addressdetails': '1',
     });
-    final response = await http.get(uri, headers: {
-      'User-Agent': 'BakeTaxiPassenger/1.0',
-      'Accept': 'application/json',
-    });
+    final response = await http.get(uri, headers: headers)
+        .timeout(const Duration(seconds: 12));
     if (response.statusCode != 200) {
-      throw Exception('Сервис поиска адресов временно недоступен');
+      throw Exception('Сервисы поиска адресов временно недоступны');
     }
     final results = jsonDecode(response.body) as List<dynamic>;
     if (results.isEmpty) return null;
@@ -174,7 +219,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     if (query.isEmpty) return _findMe();
     setState(() => _searching = true);
     try {
-      final result = await _geocode('$query, Шымкент, Казахстан');
+      final result = await _geocode('$query, Шымкент, Казахстан', preferShymkent: true);
       if (result == null) {
         _message('Адрес отправления не найден');
         return;
@@ -197,7 +242,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
     setState(() => _searching = true);
     try {
-      final result = await _geocode('$query, Казахстан');
+      final result = await _geocode('$query, Шымкент, Казахстан', preferShymkent: true);
       if (result == null) {
         _message('Адрес назначения не найден');
         return;
@@ -836,7 +881,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(12, 7, 12, 4),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [const Expanded(child: Text('Адреса поездки', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))), TextButton.icon(onPressed: () => _openMapPicker(destination: true), icon: const Icon(Icons.map_outlined, size: 18), label: const Text('Выбрать на карте'))]),
+                const Text('Адреса поездки', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
                 Center(
                   child: Container(
                     width: 34,
@@ -848,17 +893,30 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                 GestureDetector(onTap: () => _openMapPicker(destination: false), child: _addressField(
                   label: 'Откуда • точка A', controller: _from, icon: Icons.trip_origin_rounded,
                   color: const Color(0xFF159447), onSearch: _searchFrom,
+                  trailing: IconButton(
+                    tooltip: 'Выбрать отправление на карте',
+                    onPressed: () => _openMapPicker(destination: false),
+                    icon: const Icon(Icons.map_outlined, size: 21),
+                  ),
                 )),
                 const Divider(height: 1),
                 GestureDetector(onTap: () => _openMapPicker(destination: true), child: _addressField(
                   label: 'Куда • точка B', controller: _to, icon: Icons.location_on_rounded,
                   color: const Color(0xFFD83232), onSearch: _searchDestination,
-                  trailing: IconButton(
-                    tooltip: 'Добавить остановку',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => setState(() => _addStop = !_addStop),
-                    icon: Icon(_addStop ? Icons.remove_circle_outline : Icons.add_circle_outline, size: 20),
-                  ),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                      tooltip: 'Выбрать назначение на карте',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _openMapPicker(destination: true),
+                      icon: const Icon(Icons.map_outlined, size: 21),
+                    ),
+                    IconButton(
+                      tooltip: 'Добавить остановку',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() => _addStop = !_addStop),
+                      icon: Icon(_addStop ? Icons.remove_circle_outline : Icons.add_circle_outline, size: 20),
+                    ),
+                  ]),
                 )),
                 if (_addStop) ...[
                   const Divider(height: 1),
@@ -985,7 +1043,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             return Column(children: [
               SizedBox(height: mapHeight, width: double.infinity, child: Stack(fit: StackFit.expand, children: [
                 _mapView(),
-                Positioned(left: 12, bottom: 12, child: IgnorePointer(child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)), child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.touch_app_rounded, size: 17), SizedBox(width: 6), Text('Нажмите на карту, чтобы выбрать точку')])))),
+
               ])),
               Expanded(child: _activeOrder == null ? _orderPanel() : _activeOrderPanel()),
             ]);
