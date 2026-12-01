@@ -1,5 +1,7 @@
 package kz.baketaxi.driverapp
 import android.content.Context
+import android.animation.ValueAnimator
+import android.view.animation.LinearInterpolator
 import android.graphics.Color
 import android.widget.ImageView
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +35,8 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  var map:MapLibreMap?=null;private set
  private val http=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
  private var lastPoiLoad=0L
+ private var markerAnimator: ValueAnimator? = null
+ private var displayedGps: LatLng? = null
  fun initialize(view:MapView,onLongPress:(LatLng)->Unit,onReady:()->Unit){
   view.getMapAsync{m->
    map=m;m.cameraPosition=CameraPosition.Builder().target(LatLng(42.3417,69.5901)).zoom(14.5).build()
@@ -43,8 +47,30 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   }
  }
  fun updateRealLocation(location:android.location.Location,displayPosition:LatLng?=null){
-  // Display may be road-snapped; all navigation calculations keep the raw GPS fix.
-  val position=displayPosition?:LatLng(location.latitude,location.longitude)
+  val target=displayPosition?:LatLng(location.latitude,location.longitude)
+  val from=displayedGps ?: target
+  markerAnimator?.cancel()
+  if (displayedGps == null) {
+   displayedGps=target
+   setGpsPoint(target)
+   return
+  }
+  markerAnimator=ValueAnimator.ofFloat(0f,1f).apply {
+   duration=850L
+   interpolator=LinearInterpolator()
+   addUpdateListener { animation ->
+    val t=animation.animatedValue as Float
+    val point=LatLng(
+     from.latitude+(target.latitude-from.latitude)*t,
+     from.longitude+(target.longitude-from.longitude)*t
+    )
+    displayedGps=point
+    setGpsPoint(point)
+   }
+   start()
+  }
+ }
+ private fun setGpsPoint(position:LatLng){
   val point=Point.fromLngLat(position.longitude,position.latitude)
   map?.getStyle { style ->
    style.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(Feature.fromGeometry(point))
@@ -57,16 +83,33 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))}
  }
  fun setRoute(points:List<Point>){map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}}
+ fun setRouteAlternatives(routes:List<List<Point>>,selectedIndex:Int){
+  map?.getStyle { style ->
+   val main=routes.getOrNull(selectedIndex).orEmpty()
+   style.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(
+    if(main.size<2) FeatureCollection.fromFeatures(emptyArray()) else LineString.fromLngLats(main)
+   )
+   for(i in 0..1){
+    val source=style.getSourceAs<GeoJsonSource>("route-alt-source-$i")
+    val route=routes.filterIndexed{index,_->index!=selectedIndex}.getOrNull(i).orEmpty()
+    source?.setGeoJson(if(route.size<2) FeatureCollection.fromFeatures(emptyArray()) else LineString.fromLngLats(route))
+   }
+  }
+ }
  fun setDestination(p:LatLng?){map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("destination-source");if(p==null)src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(p.longitude,p.latitude)))}}
  fun cameraTo(p:LatLng,zoom:Double=14.5){map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(zoom).tilt(0.0).bearing(0.0).build()),500)}
- fun follow(p:LatLng,bearing:Double){map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(17.0).tilt(50.0).bearing(bearing).build()),250)}
+ fun follow(p:LatLng,bearing:Double){map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(18.0).tilt(48.0).bearing(bearing).build()),700)}
  fun loadLogo(image:ImageView){scope.launch(Dispatchers.IO){try{
   val bytes=http.newCall(Request.Builder().url("https://www.maptoolkit.org/assets/maptoolkit-attribution.png").header("User-Agent","BAKE-Navigator/1.0").build()).execute().use{if(!it.isSuccessful)return@launch;it.body?.bytes()?:return@launch}
   val bitmap=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)?:return@launch
   withContext(Dispatchers.Main){image.setImageBitmap(bitmap)}
  }catch(_:Exception){}}}
  private fun addLayers(s:Style){
-  s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(7f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addSource(GeoJsonSource("route-alt-source-0"))
+  s.addLayer(LineLayer("route-alt-layer-0","route-alt-source-0").withProperties(lineColor(Color.parseColor("#9C27B0")),lineWidth(6f),lineOpacity(0.92f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addSource(GeoJsonSource("route-alt-source-1"))
+  s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#2EAD62")),lineWidth(6f),lineOpacity(0.92f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(8f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("destination-source"));s.addLayer(CircleLayer("destination-layer","destination-source").withProperties(circleColor(Color.parseColor("#E53935")),circleRadius(9f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   s.addSource(GeoJsonSource("gps-position-source"));s.addLayer(CircleLayer("gps-position-layer","gps-position-source").withProperties(circleColor(Color.parseColor("#1976D2")),circleRadius(6f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   s.addSource(GeoJsonSource("sim-marker-source"));s.addLayer(CircleLayer("sim-marker-layer","sim-marker-source").withProperties(circleColor(Color.parseColor("#FF9800")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
