@@ -145,75 +145,101 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       'User-Agent': 'BakeTaxiPassenger/1.0',
       'Accept': 'application/json',
     };
+    final cleanedQuery = query.trim();
+    if (cleanedQuery.isEmpty) return null;
 
-    // Photon лучше находит улицы и POI внутри Шымкента.
-    if (preferShymkent) {
-      try {
-        final photonUri = Uri.https('photon.komoot.io', '/api/', {
-          'q': query,
-          'limit': '8',
-          'lang': 'ru',
+    // Photon searches streets, buildings, POIs and postal codes.
+    // Shymkent is only a location bias, never appended to the user's query.
+    try {
+      final photonParams = <String, String>{
+        'q': cleanedQuery,
+        'limit': '10',
+        'lang': 'ru',
+      };
+      if (preferShymkent) {
+        photonParams.addAll({
           'lat': _shymkent.latitude.toString(),
           'lon': _shymkent.longitude.toString(),
           'zoom': '12',
         });
-        final photonResponse = await http.get(photonUri, headers: headers)
-            .timeout(const Duration(seconds: 8));
-        if (photonResponse.statusCode == 200) {
-          final collection = jsonDecode(photonResponse.body) as Map<String, dynamic>;
-          final features = collection['features'] as List<dynamic>? ?? [];
-          if (features.isNotEmpty) {
-            final feature = features.first as Map<String, dynamic>;
-            final geometry = feature['geometry'] as Map<String, dynamic>;
-            final coordinates = geometry['coordinates'] as List<dynamic>;
-            final properties = feature['properties'] as Map<String, dynamic>? ?? {};
-            final name = properties['name']?.toString();
-            final street = properties['street']?.toString();
-            final house = properties['housenumber']?.toString();
-            final district = properties['district']?.toString();
-            final city = properties['city']?.toString() ?? 'Шымкент';
-            final title = [
-              if (name != null && name.isNotEmpty) name,
-              if (street != null && street.isNotEmpty && street != name) street,
-              if (house != null && house.isNotEmpty) 'дом $house',
-              if (district != null && district.isNotEmpty) district,
-              city,
-              'Казахстан',
-            ].join(', ');
-            return PlaceResult(
-              title.isEmpty ? query : title,
-              LatLng((coordinates[1] as num).toDouble(), (coordinates[0] as num).toDouble()),
-            );
-          }
-        }
-      } catch (_) {
-        // При недоступности Photon продолжаем через Nominatim.
       }
+      final photonUri = Uri.https('photon.komoot.io', '/api/', photonParams);
+      final photonResponse = await http.get(photonUri, headers: headers)
+          .timeout(const Duration(seconds: 8));
+      if (photonResponse.statusCode == 200) {
+        final collection = jsonDecode(photonResponse.body) as Map<String, dynamic>;
+        final features = collection['features'] as List<dynamic>? ?? [];
+        if (features.isNotEmpty) {
+          final feature = features.first as Map<String, dynamic>;
+          final geometry = feature['geometry'] as Map<String, dynamic>;
+          final coordinates = geometry['coordinates'] as List<dynamic>;
+          final properties = feature['properties'] as Map<String, dynamic>? ?? {};
+          final name = properties['name']?.toString();
+          final street = properties['street']?.toString();
+          final house = properties['housenumber']?.toString();
+          final postcode = properties['postcode']?.toString();
+          final district = properties['district']?.toString();
+          final city = properties['city']?.toString() ??
+              properties['town']?.toString() ??
+              properties['village']?.toString();
+          final title = <String>[
+            if (name != null && name.isNotEmpty) name,
+            if (street != null && street.isNotEmpty && street != name)
+              '$street${house == null || house.isEmpty ? '' : ' $house'}',
+            if ((street == null || street.isEmpty) &&
+                house != null && house.isNotEmpty) 'дом $house',
+            if (postcode != null && postcode.isNotEmpty) postcode,
+            if (district != null && district.isNotEmpty) district,
+            if (city != null && city.isNotEmpty) city,
+            'Казахстан',
+          ].toSet().toList().join(', ');
+          return PlaceResult(
+            title.isEmpty ? cleanedQuery : title,
+            LatLng(
+              (coordinates[1] as num).toDouble(),
+              (coordinates[0] as num).toDouble(),
+            ),
+          );
+        }
+      }
+    } catch (_) {
+      // Continue with Nominatim when Photon has no result or is unavailable.
     }
 
-    final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-      'q': query,
-      'format': 'jsonv2',
-      'limit': '5',
-      'countrycodes': 'kz',
-      'accept-language': 'ru',
-      'addressdetails': '1',
-    });
-    final response = await http.get(uri, headers: headers)
-        .timeout(const Duration(seconds: 12));
-    if (response.statusCode != 200) {
-      throw Exception('Сервисы поиска адресов временно недоступны');
+    // Nominatim is the fallback, including searches by Kazakhstan postal code.
+    final queries = <String>[
+      cleanedQuery,
+      if (preferShymkent) '$cleanedQuery, Шымкент, Казахстан'
+      else '$cleanedQuery, Казахстан',
+    ].toSet();
+    for (final searchQuery in queries) {
+      try {
+        final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+          'q': searchQuery,
+          'format': 'jsonv2',
+          'limit': '8',
+          'countrycodes': 'kz',
+          'accept-language': 'ru',
+          'addressdetails': '1',
+        });
+        final response = await http.get(uri, headers: headers)
+            .timeout(const Duration(seconds: 12));
+        if (response.statusCode != 200) continue;
+        final results = jsonDecode(response.body) as List<dynamic>;
+        if (results.isEmpty) continue;
+        final item = results.first as Map<String, dynamic>;
+        final lat = double.tryParse(item['lat']?.toString() ?? '');
+        final lon = double.tryParse(item['lon']?.toString() ?? '');
+        if (lat == null || lon == null) continue;
+        return PlaceResult(
+          item['display_name']?.toString() ?? cleanedQuery,
+          LatLng(lat, lon),
+        );
+      } catch (_) {
+        // Try the next query variant.
+      }
     }
-    final results = jsonDecode(response.body) as List<dynamic>;
-    if (results.isEmpty) return null;
-    final item = results.first as Map<String, dynamic>;
-    final lat = double.tryParse(item['lat']?.toString() ?? '');
-    final lon = double.tryParse(item['lon']?.toString() ?? '');
-    if (lat == null || lon == null) return null;
-    return PlaceResult(
-      item['display_name']?.toString() ?? query,
-      LatLng(lat, lon),
-    );
+    return null;
   }
 
   Future<bool> _ensureLocationPermission() async {
@@ -297,7 +323,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     if (query.isEmpty) return _findMe();
     setState(() => _searching = true);
     try {
-      final result = await _geocode('$query, Шымкент, Казахстан', preferShymkent: true);
+      final result = await _geocode(query, preferShymkent: true);
       if (result == null) {
         _message('Адрес отправления не найден');
         return;
@@ -320,7 +346,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
     setState(() => _searching = true);
     try {
-      final result = await _geocode('$query, Казахстан', preferShymkent: true);
+      final result = await _geocode(query);
       if (result == null) {
         _message('Адрес назначения не найден');
         return;
@@ -346,7 +372,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
     setState(() => _searching = true);
     try {
-      final result = await _geocode('$query, Шымкент, Казахстан');
+      final result = await _geocode(query, preferShymkent: true);
       if (result == null) {
         _message('Остановка не найдена');
         return;
