@@ -106,7 +106,6 @@ class MainActivity : Activity(), LocationListener {
     private var activeSectionDialog: Dialog? = null
     private var compassControl: TextView? = null
     private lateinit var panelToggle: Button
-    private var panelExpanded = false
     private lateinit var onlineButton: Button
     private val driverTabButtons = linkedMapOf<String, Button>()
     private var selectedDriverTab = "orders"
@@ -278,29 +277,6 @@ class MainActivity : Activity(), LocationListener {
             background = panel(Color.WHITE, 24)
             elevation = dp(18).toFloat()
         }
-        val handle = View(this).apply {
-            background = panel(Color.rgb(205, 211, 220), 5)
-            setOnClickListener { setDriverPanelExpanded(!panelExpanded) }
-        }
-        bottomPanel.addView(handle, LinearLayout.LayoutParams(dp(38), dp(5)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = dp(9)
-        })
-        bottomPanel.setOnTouchListener(object : View.OnTouchListener {
-            private var startY = 0f
-            override fun onTouch(v: View, event: android.view.MotionEvent): Boolean {
-                when (event.action) {
-                    android.view.MotionEvent.ACTION_DOWN -> { startY = event.rawY; return true }
-                    android.view.MotionEvent.ACTION_UP -> {
-                        val delta = event.rawY - startY
-                        if (kotlin.math.abs(delta) > dp(35)) setDriverPanelExpanded(delta < 0)
-                        else if (v == bottomPanel) setDriverPanelExpanded(!panelExpanded)
-                        return true
-                    }
-                }
-                return true
-            }
-        })
         gpsLabel = text("GPS: ожидание координат", 9f, muted, false).apply { visibility = View.GONE }
         tabContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         tabScrollPanel = android.widget.ScrollView(this).apply {
@@ -325,12 +301,11 @@ class MainActivity : Activity(), LocationListener {
             background = panel(Color.rgb(246, 248, 251), 16)
             setOnClickListener { selectDriverTab(id) }
         }.also { driverTabButtons[id] = it }
-        tabs.addView(tab("⌖", "Карта", "map"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(3) })
-        tabs.addView(tab("▣", "Заказы", "orders"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(3) })
-        tabs.addView(tab("₸", "Доход", "money"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(3) })
-        tabs.addView(tab("●", "Профиль", "profile"), LinearLayout.LayoutParams(0, dp(44), 1f))
+        tabs.addView(tab("▣", "Заказы", "orders"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(5) })
+        tabs.addView(tab("₸", "Доход", "money"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(5) })
+        tabs.addView(tab("●", "Профиль", "profile"), LinearLayout.LayoutParams(0, dp(52), 1f))
         bottomPanel.addView(tabs)
-        root.addView(bottomPanel, FrameLayout.LayoutParams(-1,dp(58),Gravity.BOTTOM).apply { setMargins(dp(8),0,dp(8),dp(5)) })
+        root.addView(bottomPanel, FrameLayout.LayoutParams(-1,dp(62),Gravity.BOTTOM).apply { setMargins(dp(8),0,dp(8),dp(5)) })
         activeOrderPanel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(13),dp(9),dp(13),dp(9));background=panel(Color.WHITE,18);elevation=dp(16).toFloat();visibility=View.GONE }
         activeOrderAddress=text("",13f,navy,true).apply { maxLines=2 }
         activeOrderPanel.addView(activeOrderAddress,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(6)})
@@ -353,18 +328,6 @@ class MainActivity : Activity(), LocationListener {
             windowInsets
         }
         ViewCompat.requestApplyInsets(root)
-        selectDriverTab("map")
-        setDriverPanelExpanded(false)
-    }
-
-    private fun setDriverPanelExpanded(expanded: Boolean) {
-        panelExpanded = false
-        tabScrollPanel.visibility = View.GONE
-        bottomPanel.layoutParams = (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply {
-            height = dp(58)
-            gravity = Gravity.BOTTOM
-        }
-        bottomPanel.requestLayout()
     }
 
     private fun selectDriverTab(tab: String) {
@@ -408,10 +371,6 @@ class MainActivity : Activity(), LocationListener {
             })
         }
         when (tab) {
-            "map" -> {
-                heading("НАВИГАЦИЯ", "Карта", "Поиск адреса или точки назначения")
-                card("Сбросить маршрут", "Очистить текущую цель и маршрут") { clearNavigationRoute() }
-            }
             "orders" -> {
                 heading("РАБОЧИЙ ЭКРАН", if (currentOrderId.isBlank()) "Заказы рядом" else "Текущий заказ",
                     if (online) "Вы на линии · новые заявки поступают автоматически" else "Выйдите на линию, чтобы получать заказы")
@@ -476,8 +435,7 @@ class MainActivity : Activity(), LocationListener {
                 tabContent.addView(signOut, LinearLayout.LayoutParams(-1, dp(44)))
             }
         }
-        if (tab == "map") setDriverPanelExpanded(false)
-        else {
+        run {
             val dialogContent = tabContent
             (dialogContent.parent as? android.view.ViewGroup)?.removeView(dialogContent)
             val dialog = Dialog(this)
@@ -494,8 +452,14 @@ class MainActivity : Activity(), LocationListener {
             dialog.setOnDismissListener {
                 if (activeSectionDialog === dialog) activeSectionDialog = null
                 (ordersContainer.parent as? android.view.ViewGroup)?.removeView(ordersContainer)
+                selectedDriverTab = ""
+                driverTabButtons.values.forEach { button ->
+                    button.background = panel(Color.rgb(246, 248, 251), 16)
+                    button.setTextColor(navy)
+                }
                 val fresh=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
                 tabContent=fresh
+                tabScrollPanel.removeAllViews()
                 tabScrollPanel.addView(fresh)
             }
             dialog.show()
@@ -787,7 +751,6 @@ class MainActivity : Activity(), LocationListener {
                 prefs.edit().putBoolean("online", online).apply()
                 onlineLabel.text = if (online) "●  На линии · ждём заказ" else "○  Вы не на линии"
                 onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "НА ЛИНИЮ"
-                selectDriverTab("map")
                 if (online) { refreshOrders(); startOrderPolling() }
                 else { polling = false; ordersContainer.removeAllViews() }
             } catch (error: Exception) {
@@ -1014,7 +977,6 @@ class MainActivity : Activity(), LocationListener {
                             clearNavigationRoute()
                             refreshOrders()
                         } else {
-                            selectDriverTab("orders")
                             renderActiveOrder(result)
                             navigateToActiveOrder(result)
                         }
