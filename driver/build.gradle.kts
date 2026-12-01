@@ -3,11 +3,11 @@ android {
     namespace = "kz.baketaxi.driverapp"
     compileSdk = 35
     defaultConfig {
-        applicationId = "kz.baketaxi.driverapp"
+        applicationId = "kz.baketaxi.driverapp.experimental"
         minSdk = 23
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0.0-native"
+        versionCode = 3
+        versionName = "2.1.0-kotlin-experimental"
     }
     signingConfigs {
         // TEMPORARY: CI debug key allows installation, but is not a permanent update key.
