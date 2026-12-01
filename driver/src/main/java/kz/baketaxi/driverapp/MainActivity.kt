@@ -486,8 +486,25 @@ class MainActivity : Activity(), LocationListener {
         activeOrderPanel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(13),dp(9),dp(13),dp(9));background=panel(Color.WHITE,18);elevation=dp(16).toFloat();visibility=View.GONE }
         activeOrderAddress=text("",13f,navy,true).apply { maxLines=2 }
         activeOrderPanel.addView(activeOrderAddress,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(6)})
+        val activeOrderActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val cancelActiveOrderButton = Button(this).apply {
+            text = "ОТМЕНИТЬ"
+            isAllCaps = false
+            textSize = 11f
+            minHeight = dp(46)
+            setTextColor(Color.rgb(170, 55, 55))
+            background = panel(Color.rgb(255, 242, 242), 14)
+            setOnClickListener { confirmCancelOrder() }
+        }
+        activeOrderActions.addView(cancelActiveOrderButton, LinearLayout.LayoutParams(dp(108), dp(46)).apply {
+            rightMargin = dp(7)
+        })
         activeOrderAction=Button(this).apply { text="НА МЕСТЕ";isAllCaps=false;textSize=15f;minHeight=dp(46);setTextColor(Color.WHITE);background=panel(Color.rgb(25,105,190),14);setOnClickListener{performActiveOrderAction()} }
-        activeOrderPanel.addView(activeOrderAction,LinearLayout.LayoutParams(-1,dp(46)))
+        activeOrderActions.addView(activeOrderAction, LinearLayout.LayoutParams(0, dp(46), 1f))
+        activeOrderPanel.addView(activeOrderActions, LinearLayout.LayoutParams(-1, dp(46)))
         root.addView(activeOrderPanel,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply{setMargins(dp(8),0,dp(8),dp(72))})
 
         setContentView(root)
@@ -1138,7 +1155,7 @@ class MainActivity : Activity(), LocationListener {
                 prefs.edit().putBoolean("online", online).apply()
                 updateTripChrome()
                 if (online) { refreshOrders(false); startOrderPolling(); refreshDriverBalance() }
-                else { polling = false; dismissIncomingOrder(false); ordersContainer.removeAllViews() }
+                else { polling = currentOrderId.isNotBlank(); dismissIncomingOrder(false); ordersContainer.removeAllViews() }
             } catch (error: Exception) {
                 Toast.makeText(this@MainActivity, error.message ?: "Ошибка Supabase", Toast.LENGTH_LONG).show()
             } finally {
@@ -1155,6 +1172,7 @@ class MainActivity : Activity(), LocationListener {
                 val active = repository.activeDriverOrder()
                 if (active != null) {
                     currentOrderId = active.optString("id")
+                    startOrderPolling()
                     dismissIncomingOrder(false)
                     renderActiveOrder(active)
                     navigateToActiveOrder(active)
@@ -1439,28 +1457,76 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun confirmCancelOrder() {
-        if (currentOrderId.isBlank()) return
+        val orderId = currentOrderId
+        if (orderId.isBlank()) return
         AlertDialog.Builder(this).setTitle("Отменить заказ?")
             .setMessage("Подтвердите отмену заказа со стороны водителя.")
             .setNegativeButton("НЕТ", null)
-            .setPositiveButton("ОТМЕНИТЬ") { _, _ ->
+            .setPositiveButton("ДА, ОТМЕНИТЬ") { _, _ ->
                 screenScope.launch {
                     try {
-                        repository.updateOrderStatus(currentOrderId, "cancelled")
-                        currentOrderId = ""
-                        pendingOrderTarget = null
-                        tripInProgress = false
-                        activeSectionDialog?.dismiss()
-                        activeOrderPanel.visibility = View.GONE
-                        clearNavigationRoute()
-                        ordersContainer.removeAllViews()
-                        ordersContainer.addView(text("Заказ отменён. Карта осталась открытой.", 13f, muted, false))
-                        if (online) refreshOrders()
+                        repository.updateOrderStatus(orderId, "cancelled")
+                        if (currentOrderId == orderId) {
+                            clearActiveOrderUi()
+                            Toast.makeText(this@MainActivity, "Заказ отменён", Toast.LENGTH_LONG).show()
+                            if (online) refreshOrders(false)
+                        }
                     } catch (error: Exception) {
                         Toast.makeText(this@MainActivity, error.message ?: "Не удалось отменить заказ", Toast.LENGTH_LONG).show()
                     }
                 }
             }.show()
+    }
+
+    /**
+     * Polls the exact assigned order, not just the driver's active-order list.
+     * A missing row means the client deleted the order; transport errors are retried.
+     */
+    private suspend fun pollActiveOrderStatus(orderId: String) {
+        try {
+            val order = repository.orderById(orderId)
+            if (currentOrderId != orderId) return
+            if (order == null) {
+                handlePassengerOrderCancellation(orderId)
+                return
+            }
+            val status = order.optString("status").lowercase()
+            if (status == "cancelled" || status == "canceled") {
+                handlePassengerOrderCancellation(orderId)
+            }
+        } catch (_: Exception) {
+            // Keep the active order on temporary network/auth errors; retry in 3 seconds.
+        }
+    }
+
+    private fun handlePassengerOrderCancellation(orderId: String) {
+        if (currentOrderId != orderId) return
+        clearActiveOrderUi()
+        orderAlertTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 900)
+        navigationVoice?.stop()
+        navigationVoice?.speak("Пассажир отменил заказ")
+        Toast.makeText(this, "Пассажир отменил заказ", Toast.LENGTH_LONG).show()
+        if (!isFinishing && !isDestroyed) {
+            AlertDialog.Builder(this)
+                .setTitle("Заказ отменён")
+                .setMessage("Пассажир отменил заказ.")
+                .setPositiveButton("ПОНЯТНО", null)
+                .show()
+        }
+        if (online) refreshOrders(false)
+    }
+
+    private fun clearActiveOrderUi() {
+        currentOrderId = ""
+        pendingOrderTarget = null
+        tripInProgress = false
+        activeSectionDialog?.dismiss()
+        activeOrderPanel.visibility = View.GONE
+        ordersContainer.removeAllViews()
+        clearNavigationRoute()
+        isGuidanceActive = false
+        isRoutePreview = false
+        updateTripChrome()
     }
 
     private fun acceptOrder(orderId: String, button: Button) {
@@ -1472,6 +1538,7 @@ class MainActivity : Activity(), LocationListener {
                 val order = repository.acceptOrder(orderId)
                 dismissIncomingOrder(false)
                 currentOrderId = orderId
+                startOrderPolling()
                 activeSectionDialog?.dismiss()
                 renderActiveOrder(order)
                 navigateToActiveOrder(order)
@@ -1579,6 +1646,7 @@ class MainActivity : Activity(), LocationListener {
                     currentOrderId = activeOrder.optString("id")
                     renderActiveOrder(activeOrder)
                     navigateToActiveOrder(activeOrder)
+                    startOrderPolling()
                 }
                 if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
                     online=true;updateTripChrome();startLocationUpdates()
@@ -1603,9 +1671,17 @@ class MainActivity : Activity(), LocationListener {
         if (polling) return
         polling = true
         screenScope.launch {
-            while (polling && online) {
-                delay(2500)
-                if (polling && online && currentOrderId.isBlank()) refreshOrders(false)
+            while (polling && (online || currentOrderId.isNotBlank())) {
+                delay(3000)
+                if (!polling) break
+                val activeId = currentOrderId
+                if (activeId.isNotBlank()) {
+                    pollActiveOrderStatus(activeId)
+                } else if (online) {
+                    refreshOrders(false)
+                } else {
+                    polling = false
+                }
             }
         }
     }
