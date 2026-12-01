@@ -1205,7 +1205,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           point: _toPoint!,
           width: 40,
           height: 40,
-          child: const Icon(Icons.person_pin_circle_rounded, color: Color(0xFFD83232), size: 40),
+          child: const Icon(Icons.location_on_rounded, color: Color(0xFFD83232), size: 40),
         ),
       if (_passengerLocation != null)
         Marker(
@@ -1865,7 +1865,7 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
             child: Transform.translate(
               offset: const Offset(0, -23),
               child: const Icon(
-                Icons.person_pin_circle_rounded,
+                Icons.location_on_rounded,
                 color: Color(0xFFD83232),
                 size: 48,
               ),
@@ -1881,7 +1881,7 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(children: [
-              const Icon(Icons.person_pin_circle_rounded, color: Color(0xFFD83232)),
+              const Icon(Icons.location_on_rounded, color: Color(0xFFD83232)),
               const SizedBox(width: 9),
               Expanded(
                 child: Text(
