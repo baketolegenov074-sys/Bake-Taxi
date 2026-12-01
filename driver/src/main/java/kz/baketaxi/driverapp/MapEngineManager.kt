@@ -3,6 +3,7 @@ import android.content.Context
 import android.animation.ValueAnimator
 import android.view.animation.LinearInterpolator
 import android.graphics.Color
+import android.graphics.RectF
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.core.content.ContextCompat
@@ -45,6 +46,13 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  private var displayedGps: LatLng? = null
  private var displayedBearing: Float = 0f
  private var styleReady: Boolean = false
+ private var activeRouteCoordinates: List<Point> = emptyList()
+
+ private data class SnapResult(
+  val point: LatLng,
+  val bearing: Float,
+  val distanceMeters: Double
+ )
  fun initialize(view:MapView,onLongPress:(LatLng)->Unit,onReady:()->Unit){
   view.getMapAsync{m->
    map=m;m.cameraPosition=CameraPosition.Builder().target(LatLng(42.3417,69.5901)).zoom(14.5).build()
@@ -72,23 +80,95 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   }
  }
  fun updateRealLocation(location:android.location.Location,displayPosition:LatLng?=null){
-  val target=displayPosition?:LatLng(location.latitude,location.longitude)
-  val from=displayedGps ?: target
-  val targetBearing=if(location.hasBearing() && location.speed>=0.8f) location.bearing else displayedBearing
-  val fromBearing=displayedBearing
-  val bearingDelta=((targetBearing-fromBearing+540f)%360f)-180f
-  markerAnimator?.cancel()
-  if(displayedGps==null){ displayedGps=target; displayedBearing=targetBearing; setGpsPoint(target,targetBearing); return }
-  markerAnimator=ValueAnimator.ofFloat(0f,1f).apply {
-   duration=850L; interpolator=LinearInterpolator()
-   addUpdateListener { animation ->
-    val t=animation.animatedValue as Float
-    val point=LatLng(from.latitude+(target.latitude-from.latitude)*t,from.longitude+(target.longitude-from.longitude)*t)
-    val bearing=(fromBearing+bearingDelta*t+360f)%360f
-    displayedGps=point; displayedBearing=bearing; setGpsPoint(point,bearing)
-   }
-   start()
+  // Keep every rendered fix on a road segment; do not interpolate through buildings
+  // between two fixes because that would move the marker off the road.
+  val raw=displayPosition?:LatLng(location.latitude,location.longitude)
+  val snapped=snapToRoad(location,raw)
+  val target=snapped?.point?:raw
+  val targetBearing=when {
+   location.speed*3.6f>3f && snapped!=null -> snapped.bearing
+   location.hasBearing() && location.speed>=0.8f -> location.bearing
+   else -> displayedBearing
   }
+  markerAnimator?.cancel()
+  displayedGps=target
+  displayedBearing=((targetBearing%360f)+360f)%360f
+  setGpsPoint(target,displayedBearing)
+ }
+
+ private fun snapToRoad(location:android.location.Location,raw:LatLng):SnapResult? {
+  // Prefer the selected route. A route match is accepted only within 35 m.
+  val routeMatch=nearestOnLines(raw,activeRouteCoordinates,location.latitude)
+  if(routeMatch!=null && routeMatch.distanceMeters<=35.0) return routeMatch
+
+  val m=map?:return null
+  if(!styleReady) return null
+  return try {
+   val center=m.projection.toScreenLocation(raw)
+   val north=m.projection.toScreenLocation(LatLng(raw.latitude+40.0/111320.0,raw.longitude))
+   val east=m.projection.toScreenLocation(LatLng(raw.latitude,raw.longitude+40.0/(111320.0*kotlin.math.cos(Math.toRadians(raw.latitude)).coerceAtLeast(0.01))))
+   val radiusX=kotlin.math.abs(east.x-center.x).coerceAtLeast(8f)
+   val radiusY=kotlin.math.abs(north.y-center.y).coerceAtLeast(8f)
+   val searchRect=RectF(center.x-radiusX,center.y-radiusY,center.x+radiusX,center.y+radiusY)
+   val features=m.queryRenderedFeatures(searchRect)
+   var best:SnapResult?=null
+   for(feature in features) {
+    if(feature.hasProperty("routeIndex")) continue
+    val isRoad= listOf("class","highway","type","kind").any { key ->
+     if(!feature.hasProperty(key)) false else {
+      val value=runCatching { feature.getStringProperty(key).lowercase() }.getOrDefault("")
+      value in setOf("motorway","trunk","primary","secondary","tertiary","residential","service","unclassified","living_street","road","street","street_limited","track","pedestrian","cycleway","path")
+     }
+    }
+    if(!isRoad) continue
+    val geometry=feature.geometry()
+    val candidateLines=when(geometry) {
+     is LineString -> listOf(geometry.coordinates())
+     is MultiLineString -> geometry.coordinates()
+     else -> emptyList()
+    }
+    for(line in candidateLines) {
+     val match=nearestOnLine(raw,line,location.latitude) ?: continue
+     if(match.distanceMeters<=40.0 && (best==null || match.distanceMeters<best!!.distanceMeters)) best=match
+    }
+   }
+   best
+  } catch(_:Exception) { null }
+ }
+
+ private fun nearestOnLines(origin:LatLng,points:List<Point>,referenceLatitude:Double):SnapResult? {
+  if(points.size<2) return null
+  return nearestOnLine(origin,points,referenceLatitude)
+ }
+
+ private fun nearestOnLine(origin:LatLng,points:List<Point>,referenceLatitude:Double):SnapResult? {
+  if(points.size<2) return null
+  val metersPerLat=111320.0
+  val metersPerLon=111320.0*kotlin.math.cos(Math.toRadians(referenceLatitude)).coerceAtLeast(0.01)
+  var best:SnapResult?=null
+  for(index in 0 until points.size-1) {
+   val a=points[index]
+   val b=points[index+1]
+   val ax=(a.latitude()-origin.latitude)*metersPerLat
+   val ay=(a.longitude()-origin.longitude)*metersPerLon
+   val bx=(b.latitude()-origin.latitude)*metersPerLat
+   val by=(b.longitude()-origin.longitude)*metersPerLon
+   val dx=bx-ax
+   val dy=by-ay
+   val denominator=dx*dx+dy*dy
+   if(denominator<0.0001) continue
+   val t=(-(ax*dx+ay*dy)/denominator).coerceIn(0.0,1.0)
+   val px=ax+t*dx
+   val py=ay+t*dy
+   val distance=kotlin.math.hypot(px,py)
+   if(best==null || distance<best.distanceMeters) {
+    val lat=origin.latitude+px/metersPerLat
+    val lon=origin.longitude+py/metersPerLon
+    val bearing=Math.toDegrees(kotlin.math.atan2(dx,dy)).toFloat().let { (it+360f)%360f }
+    best=SnapResult(LatLng(lat,lon),bearing,distance)
+   }
+  }
+  return best
  }
  private fun setGpsPoint(position:LatLng,bearing:Float){
   if(!styleReady) return
@@ -104,7 +184,10 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  fun clearSimulationMarker(){
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))}
  }
- fun setRoute(points:List<Point>){map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}}
+ fun setRoute(points:List<Point>){
+  activeRouteCoordinates=points
+  map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
+ }
  fun setRouteAlternatives(
   routes:List<List<Point>>,
   selectedIndex:Int,
@@ -112,6 +195,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  ){
   map?.getStyle { style ->
    val main=routes.getOrNull(selectedIndex).orEmpty()
+   activeRouteCoordinates=main
    val mainSource=style.getSourceAs<GeoJsonSource>("route-source")
    if(main.size<2) {
     mainSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
