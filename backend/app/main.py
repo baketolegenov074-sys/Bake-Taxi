@@ -89,6 +89,14 @@ class OrderOut(BaseModel):
     stops: list[Point] = Field(default_factory=list)
     priceKzt: int = 250
     boostCount: int = 0
+    driver_lat: float | None = None
+    driver_lon: float | None = None
+    driver_bearing: float | None = None
+
+class DriverLocationUpdate(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    bearing: float = Field(ge=0, lt=360)
 
 class BoostUpdate(BaseModel):
     amountKzt: Literal[250] = 250
@@ -131,7 +139,8 @@ def init_db():
           driver_id TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL,
           stops_json TEXT NOT NULL DEFAULT '[]',
           price_kzt INTEGER NOT NULL DEFAULT 250,
-          boost_count INTEGER NOT NULL DEFAULT 0
+          boost_count INTEGER NOT NULL DEFAULT 0,
+          driver_lat REAL, driver_lon REAL, driver_bearing REAL
         )
         """)
         columns = {row["name"] for row in db.execute("PRAGMA table_info(orders)")}
@@ -141,6 +150,12 @@ def init_db():
             db.execute("ALTER TABLE orders ADD COLUMN price_kzt INTEGER NOT NULL DEFAULT 250")
         if "boost_count" not in columns:
             db.execute("ALTER TABLE orders ADD COLUMN boost_count INTEGER NOT NULL DEFAULT 0")
+        if "driver_lat" not in columns:
+            db.execute("ALTER TABLE orders ADD COLUMN driver_lat REAL")
+        if "driver_lon" not in columns:
+            db.execute("ALTER TABLE orders ADD COLUMN driver_lon REAL")
+        if "driver_bearing" not in columns:
+            db.execute("ALTER TABLE orders ADD COLUMN driver_bearing REAL")
         db.execute("CREATE INDEX IF NOT EXISTS idx_orders_status_service ON orders(status, service)")
         db.execute("""
         CREATE TABLE IF NOT EXISTS driver_presence (
@@ -170,6 +185,8 @@ def row_to_order(row: sqlite3.Row) -> dict:
         "status": row["status"], "createdAt": row["created_at"],
         "stops": json.loads(row["stops_json"] or "[]"),
         "priceKzt": row["price_kzt"], "boostCount": row["boost_count"],
+        "driver_lat": row["driver_lat"], "driver_lon": row["driver_lon"],
+        "driver_bearing": row["driver_bearing"],
     }
 
 @app.get("/health")
@@ -357,6 +374,34 @@ def active_driver_order(x_dev_user_id: str | None = Header(default=None)):
             (driver_id,),
         ).fetchone()
     return row_to_order(row) if row is not None else None
+
+
+@app.patch("/v1/driver/orders/{order_id}/location", response_model=OrderOut)
+def update_driver_location(
+    order_id: str,
+    body: DriverLocationUpdate,
+    x_dev_user_id: str | None = Header(default=None),
+):
+    driver_id = dev_identity(x_dev_user_id)
+    with _LOCK, connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+        if row is None:
+            db.rollback()
+            raise HTTPException(404, "Заявка не найдена")
+        if row["driver_id"] != driver_id:
+            db.rollback()
+            raise HTTPException(403, "Только назначенный водитель может отправлять координаты")
+        if row["status"] not in {"accepted", "driverArriving", "inProgress"}:
+            db.rollback()
+            raise HTTPException(409, "Заказ не активен")
+        db.execute(
+            "UPDATE orders SET driver_lat=?, driver_lon=?, driver_bearing=? WHERE id=?",
+            (body.latitude, body.longitude, body.bearing % 360, order_id),
+        )
+        updated = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+        db.commit()
+    return row_to_order(updated)
 
 
 @app.get("/v1/orders/{order_id}", response_model=OrderOut)
