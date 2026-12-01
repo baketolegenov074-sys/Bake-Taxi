@@ -131,11 +131,13 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    val canvas=Canvas(arrowBitmap);arrowDrawable.setBounds(0,0,arrowSize,arrowSize);arrowDrawable.draw(canvas)
    s.addImage("bake-navigation-arrow",arrowBitmap)
    s.addSource(GeoJsonSource("gps-position-source"))
-   s.addLayer(SymbolLayer("gps-position-layer","gps-position-source").withProperties(
+   val gpsArrowLayer = SymbolLayer("gps-position-layer","gps-position-source").withProperties(
     iconImage("bake-navigation-arrow"),iconSize(1.0f),iconRotate(Expression.get("bearing")),
     iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),iconAnchor(Property.ICON_ANCHOR_CENTER),
     iconAllowOverlap(true),iconIgnorePlacement(true)
-   ))
+   )
+   if (s.getLayer("building-3d") != null) s.addLayerBelow(gpsArrowLayer, "building-3d")
+   else s.addLayer(gpsArrowLayer)
   }
   s.addSource(GeoJsonSource("sim-marker-source"));s.addLayer(CircleLayer("sim-marker-layer","sim-marker-source").withProperties(circleColor(Color.parseColor("#FF9800")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   s.addSource(GeoJsonSource("osm-parking-source"));s.addSource(GeoJsonSource("osm-signals-source"))
