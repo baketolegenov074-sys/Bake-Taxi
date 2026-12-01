@@ -932,7 +932,6 @@ class MainActivity : Activity(), LocationListener {
                 currentOrderId = orderId
                 activeSectionDialog?.dismiss()
                 renderActiveOrder(order)
-                setDriverPanelExpanded(false)
                 navigateToActiveOrder(order)
             } catch (error: Exception) {
                 button.isEnabled = true
