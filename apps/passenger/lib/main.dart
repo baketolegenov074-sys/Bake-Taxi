@@ -1155,35 +1155,86 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
         + point.latitude.toStringAsFixed(6) + ', '
         + point.longitude.toStringAsFixed(6);
     try {
-      final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
-        'lat': point.latitude.toString(),
-        'lon': point.longitude.toString(),
-        'format': 'jsonv2',
-        'zoom': '18',
-        'addressdetails': '1',
-        'accept-language': 'ru',
-      });
-      final response = await http.get(uri, headers: {
-        'User-Agent': 'BakeTaxiPassenger/1.0',
-        'Accept': 'application/json',
-      });
-      if (response.statusCode != 200) throw Exception('Address service error');
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final a = data['address'] as Map<String, dynamic>? ?? {};
-      final road = a['road'] ?? a['pedestrian'] ?? a['residential'] ?? a['footway'];
-      final house = a['house_number'];
-      final district = a['suburb'] ?? a['city_district'] ?? a['borough'];
-      final city = a['city'] ?? a['town'] ?? a['village'] ?? 'Шымкент';
-      final full = [
-        if (road != null) road.toString(),
-        if (house != null) 'дом ' + house.toString(),
-        if (district != null) district.toString(),
-        city.toString(),
-        'Казахстан',
-      ].join(', ');
-      resolvedAddress = road == null
-          ? (data['display_name']?.toString() ?? full)
-          : full;
+      var photonResolved = false;
+      final inShymkent = point.longitude >= 68.5 &&
+          point.longitude <= 70.8 &&
+          point.latitude >= 41.5 &&
+          point.latitude <= 43.2;
+      if (inShymkent) {
+        try {
+          final photonUri = Uri.https('photon.komoot.io', '/reverse/', {
+            'lat': point.latitude.toString(),
+            'lon': point.longitude.toString(),
+            'lang': 'ru',
+          });
+          final photonResponse = await http.get(photonUri, headers: {
+            'User-Agent': 'BakeTaxiPassenger/1.0',
+            'Accept': 'application/json',
+          }).timeout(const Duration(seconds: 7));
+          if (photonResponse.statusCode == 200) {
+            final collection = jsonDecode(photonResponse.body) as Map<String, dynamic>;
+            final features = collection['features'] as List<dynamic>? ?? [];
+            if (features.isNotEmpty) {
+              final feature = features.first as Map<String, dynamic>;
+              final properties = feature['properties'] as Map<String, dynamic>? ?? {};
+              final name = properties['name']?.toString();
+              final street = properties['street']?.toString();
+              final house = properties['housenumber']?.toString();
+              final district = properties['district']?.toString() ??
+                  properties['locality']?.toString();
+              final streetLine = [
+                if (street != null && street.isNotEmpty) street,
+                if (house != null && house.isNotEmpty) house,
+              ].join(' ');
+              final parts = <String>[
+                if (name != null && name.isNotEmpty) name,
+                if (streetLine.isNotEmpty && streetLine != name) streetLine,
+                if (district != null && district.isNotEmpty) district,
+                'Шымкент',
+                'Казахстан',
+              ];
+              resolvedAddress = parts.toSet().toList().join(', ');
+              photonResolved = true;
+            }
+          }
+        } catch (_) {
+          // Photon fallback: use Nominatim below.
+        }
+      }
+
+      // Photon is preferred for Shymkent; Nominatim remains the fallback
+      // and handles reverse geocoding outside the city.
+      if (!photonResolved) {
+        final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
+          'lat': point.latitude.toString(),
+          'lon': point.longitude.toString(),
+          'format': 'jsonv2',
+          'zoom': '18',
+          'addressdetails': '1',
+          'accept-language': 'ru',
+        });
+        final response = await http.get(uri, headers: {
+          'User-Agent': 'BakeTaxiPassenger/1.0',
+          'Accept': 'application/json',
+        }).timeout(const Duration(seconds: 12));
+        if (response.statusCode != 200) throw Exception('Address service error');
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final a = data['address'] as Map<String, dynamic>? ?? {};
+        final road = a['road'] ?? a['pedestrian'] ?? a['residential'] ?? a['footway'];
+        final house = a['house_number'];
+        final district = a['suburb'] ?? a['city_district'] ?? a['borough'];
+        final city = a['city'] ?? a['town'] ?? a['village'] ?? 'Шымкент';
+        final full = [
+          if (road != null) road.toString(),
+          if (house != null) 'дом ' + house.toString(),
+          if (district != null) district.toString(),
+          city.toString(),
+          'Казахстан',
+        ].join(', ');
+        resolvedAddress = road == null
+            ? (data['display_name']?.toString() ?? full)
+            : full;
+      }
     } catch (_) {
       // Keep the selected coordinates as a usable destination if reverse lookup fails.
     } finally {
