@@ -90,13 +90,20 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   Timer? _orderRefreshTimer;
   bool _cancellingOrder = false;
   bool _refreshingActiveOrder = false;
+  StreamSubscription<Position>? _locationSubscription;
+  LatLng? _passengerLocation;
+  bool _locationPermissionReady = false;
+  bool _hasCenteredOnLocation = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _service = widget.initialService;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadActiveOrder());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadActiveOrder();
+      _startLocationTracking();
+    });
     _vehicleClass = widget.initialClass ?? 'Комфорт';
     if (widget.initialDestination?.trim().isNotEmpty ?? false) {
       _to.text = widget.initialDestination!.trim();
@@ -122,6 +129,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _stop.dispose();
     _note.dispose();
     _orderRefreshTimer?.cancel();
+    _locationSubscription?.cancel();
     super.dispose();
   }
 
@@ -208,10 +216,80 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     );
   }
 
+  Future<bool> _ensureLocationPermission() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      _message('Включите геолокацию на телефоне');
+      return false;
+    }
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      _message('Разрешите Bake Taxi доступ к геолокации');
+      return false;
+    }
+    _locationPermissionReady = true;
+    return true;
+  }
+
+  Future<LatLng?> _getCurrentPassengerPoint() async {
+    if (!_locationPermissionReady && !await _ensureLocationPermission()) return null;
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 20),
+        ),
+      );
+      final point = LatLng(position.latitude, position.longitude);
+      if (mounted) setState(() => _passengerLocation = point);
+      return point;
+    } catch (_) {
+      return _passengerLocation;
+    }
+  }
+
+  Future<void> _startLocationTracking() async {
+    if (!await _ensureLocationPermission() || !mounted) return;
+    await _locationSubscription?.cancel();
+    try {
+      final firstPoint = await _getCurrentPassengerPoint();
+      if (firstPoint != null && mounted && !_hasCenteredOnLocation &&
+          _fromPoint == null && _toPoint == null) {
+        _hasCenteredOnLocation = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _map.move(firstPoint, 16);
+        });
+      }
+      _locationSubscription = Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 5,
+        ),
+      ).listen((position) {
+        if (!mounted) return;
+        final point = LatLng(position.latitude, position.longitude);
+        setState(() => _passengerLocation = point);
+      }, onError: (_) {
+        if (mounted) _message('GPS временно недоступен');
+      });
+    } catch (_) {
+      if (mounted) _message('Не удалось запустить GPS');
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _activeOrder != null) { _startOrderRefresh(); _refreshActiveOrder(); }
-    else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive || state == AppLifecycleState.detached) { _orderRefreshTimer?.cancel(); }
+    if (state == AppLifecycleState.resumed) {
+      if (_activeOrder != null) { _startOrderRefresh(); _refreshActiveOrder(); }
+      _startLocationTracking();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive || state == AppLifecycleState.detached) {
+      _orderRefreshTimer?.cancel();
+      _locationSubscription?.cancel();
+      _locationSubscription = null;
+    }
   }
 
   Future<void> _searchFrom() async {
@@ -286,34 +364,15 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   }
 
   Future<void> _findMe() async {
-    setState(() => _locating = true);
+    if (mounted) setState(() => _locating = true);
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        _message('Включите геолокацию на телефоне');
-        return;
-      }
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        _message('Разрешите доступ к геолокации');
-        return;
-      }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 20),
-        ),
-      );
-      final point = LatLng(position.latitude, position.longitude);
+      final point = await _getCurrentPassengerPoint();
+      if (point == null) return;
       setState(() {
         _fromPoint = point;
-        _from.text =
-            'Шымкент • ${position.latitude.toStringAsFixed(5)}, ${position.longitude.toStringAsFixed(5)}';
+        _from.text = 'Моё местоположение';
       });
-      _map.move(point, 15);
+      _map.move(point, 16);
       await _buildRoute();
     } catch (error) {
       _message('Не удалось определить местоположение: $error');
@@ -323,7 +382,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   }
 
   Future<void> _openMapPicker({required bool destination}) async {
-    final initial = destination ? (_toPoint ?? _fromPoint ?? _shymkent) : (_fromPoint ?? _shymkent);
+    final gpsPoint = await _getCurrentPassengerPoint();
+    if (!mounted) return;
+    final initial = gpsPoint ?? (destination ? (_toPoint ?? _fromPoint ?? _shymkent) : (_fromPoint ?? _shymkent));
     final result = await Navigator.of(context).push<PlaceResult>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => MapPointPickerPage(initialPoint: initial, title: destination ? 'Выберите точку B — Куда' : 'Выберите точку A — Откуда')));
     if (result == null || !mounted) return;
     setState(() { if (destination) { _toPoint = result.point; _to.text = result.title; } else { _fromPoint = result.point; _from.text = result.title; } });
@@ -601,6 +662,21 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           width: 40,
           height: 40,
           child: const Icon(Icons.location_on_rounded, color: Color(0xFFD83232), size: 38),
+        ),
+      if (_passengerLocation != null)
+        Marker(
+          point: _passengerLocation!,
+          width: 42,
+          height: 42,
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: const Color(0xFF1677E8), width: 2),
+              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 5)],
+            ),
+            child: const Icon(Icons.person_pin_circle_rounded, color: Color(0xFF1677E8), size: 34),
+          ),
         ),
     ];
     return ClipRect(
