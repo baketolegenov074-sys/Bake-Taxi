@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.content.Intent
 import android.speech.RecognizerIntent
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.EditorInfo
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -264,7 +265,7 @@ class MainActivity : Activity(), LocationListener {
             hint = "Куда едем?"
             isSingleLine = true
             textSize = 14f
-            threshold = 3
+            threshold = 2
             setPadding(dp(8), 0, dp(6), 0)
             setBackgroundColor(Color.TRANSPARENT)
         }
@@ -310,10 +311,19 @@ class MainActivity : Activity(), LocationListener {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 clearSearchButton?.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
                 if (suppressSearchWatcher) return
-                requestAddressSuggestions(s?.toString().orEmpty(), 300L)
+                requestAddressSuggestions(s?.toString().orEmpty(), 300L, showMessage = false)
             }
             override fun afterTextChanged(s: Editable?) = Unit
         })
+        searchInput.setOnEditorActionListener { _, actionId, event ->
+            val enter = event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
+                event.action == android.view.KeyEvent.ACTION_UP
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE || enter) {
+                searchAddress(searchInput.text.toString())
+                hideSearchKeyboard()
+                true
+            } else false
+        }
         root.addView(mapSearchRow, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP).apply {
             setMargins(dp(10), dp(78), dp(10), 0)
         })
@@ -327,6 +337,9 @@ class MainActivity : Activity(), LocationListener {
         root.addView(searchSuggestionsPanel, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
             setMargins(dp(10), dp(130), dp(10), 0)
         })
+        searchSuggestionsPanel?.elevation = dp(24).toFloat()
+        searchSuggestionsPanel?.translationZ = dp(24).toFloat()
+
 
         navigationCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -477,12 +490,21 @@ class MainActivity : Activity(), LocationListener {
         root.addView(activeOrderPanel,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply{setMargins(dp(8),0,dp(8),dp(72))})
 
         setContentView(root)
+        mapSearchRow?.elevation = dp(23).toFloat()
+        mapSearchRow?.translationZ = dp(23).toFloat()
+        searchSuggestionsPanel?.elevation = dp(24).toFloat()
+        searchSuggestionsPanel?.translationZ = dp(24).toFloat()
+        searchSuggestionsPanel?.let { root.bringChildToFront(it) }
+        mapSearchRow?.let { root.bringChildToFront(it) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
             val statusBars = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars())
             val navigationBars = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
             (topHud.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(8) }
                 .also { topHud.layoutParams = it }
             (mapSearchRow.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(78) }.also { mapSearchRow.layoutParams = it }
+            (searchSuggestionsPanel?.layoutParams as? FrameLayout.LayoutParams)?.apply {
+                topMargin = statusBars.top + dp(130)
+            }?.also { searchSuggestionsPanel?.layoutParams = it }
             (navigationCard.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(54) }.also { navigationCard.layoutParams = it }
             (searchSettingsButton.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(136) }.also { searchSettingsButton.layoutParams = it }
             (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(5) }.also { bottomPanel.layoutParams = it }
@@ -654,31 +676,40 @@ class MainActivity : Activity(), LocationListener {
             .setPositiveButton("ПОНЯТНО", null).show()
     }
 
-    private fun requestAddressSuggestions(queryText: String, debounceMs: Long) {
+    private fun requestAddressSuggestions(queryText: String, debounceMs: Long, showMessage: Boolean = false) {
         val query = queryText.trim()
         searchSuggestionsJob?.cancel()
-        if (query.length < 3 || isGuidanceActive || currentOrderId.isNotBlank()) {
+        if (query.length < 2 || isGuidanceActive || currentOrderId.isNotBlank()) {
             hideSearchSuggestions()
             return
         }
         searchSuggestionsJob = screenScope.launch {
             if (debounceMs > 0L) delay(debounceMs)
-            val places = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                navigationManager.search(query).take(5)
-            }
-            if (searchInput.text.toString().trim() != query ||
-                isGuidanceActive || currentOrderId.isNotBlank()) return@launch
-            if (places.isEmpty()) {
+            try {
+                val places = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    navigationManager.search(query).take(6)
+                }
+                if (searchInput.text.toString().trim() != query ||
+                    isGuidanceActive || currentOrderId.isNotBlank()) return@launch
+                if (places.isEmpty()) {
+                    hideSearchSuggestions()
+                    if (showMessage) Toast.makeText(this@MainActivity, "Адрес не найден", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                showSearchSuggestions(places)
+            } catch (error: Exception) {
                 hideSearchSuggestions()
-                return@launch
+                if (showMessage) {
+                    val message = error.message?.takeIf { it.isNotBlank() } ?: "Ошибка сети геокодера"
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                }
             }
-            showSearchSuggestions(places)
         }
     }
 
     private fun showSearchSuggestions(places: List<NativeNavigationManager.Place>) {
         val panelView = searchSuggestionsPanel ?: return
-        searchSuggestions = places.take(5)
+        searchSuggestions = places.take(6)
         panelView.removeAllViews()
         searchSuggestions.forEachIndexed { index, place ->
             val row = TextView(this).apply {
@@ -706,6 +737,9 @@ class MainActivity : Activity(), LocationListener {
             }
         }
         panelView.visibility = View.VISIBLE
+        panelView.bringToFront()
+        panelView.elevation = dp(24).toFloat()
+        panelView.translationZ = dp(24).toFloat()
     }
 
     private fun hideSearchSuggestions() {
@@ -764,12 +798,12 @@ class MainActivity : Activity(), LocationListener {
 
     private fun searchAddress(query: String) {
         val clean = query.trim()
-        if (clean.length < 3) {
-            Toast.makeText(this, "Введите минимум 3 символа", Toast.LENGTH_SHORT).show()
+        if (clean.length < 2) {
+            Toast.makeText(this, "Введите минимум 2 символа", Toast.LENGTH_SHORT).show()
             hideSearchSuggestions()
             return
         }
-        requestAddressSuggestions(clean, 0L)
+        requestAddressSuggestions(clean, 0L, showMessage = true)
     }
 
     private fun selectDestination(place: NativeNavigationManager.Place) {
