@@ -335,9 +335,60 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             }
           }
         }
+        // Supplement short Photon lists with Nominatim address matches.
+        if (suggestions.length < 6) {
+          try {
+            final nominatimParams = <String, String>{
+              'q': query.trim(),
+              'format': 'jsonv2',
+              'limit': '10',
+              'addressdetails': '1',
+              'accept-language': 'ru,kk',
+              if (localOnly) 'countrycodes': 'kz',
+              if (localOnly) 'viewbox': '68.5,43.2,70.8,41.5',
+              if (localOnly) 'bounded': '1',
+            };
+            final nominatimUri = Uri.https('nominatim.openstreetmap.org', '/search', nominatimParams);
+            final nominatimResponse = await http.get(nominatimUri, headers: headers)
+                .timeout(const Duration(seconds: 9));
+            if (nominatimResponse.statusCode == 200) {
+              final results = jsonDecode(nominatimResponse.body) as List<dynamic>;
+              for (final raw in results) {
+                if (raw is! Map<String, dynamic>) continue;
+                final lat = double.tryParse(raw['lat']?.toString() ?? '');
+                final lon = double.tryParse(raw['lon']?.toString() ?? '');
+                if (lat == null || lon == null || !lat.isFinite || !lon.isFinite) continue;
+                if (localOnly && !(lat >= 41.5 && lat <= 43.2 && lon >= 68.5 && lon <= 70.8)) continue;
+                final address = raw['address'] as Map<String, dynamic>? ?? {};
+                final road = address['road'] ?? address['pedestrian'] ?? address['residential'] ??
+                    address['living_street'] ?? address['service'] ?? address['unclassified'] ??
+                    address['tertiary'] ?? address['secondary'] ?? address['primary'];
+                final house = address['house_number'];
+                final locality = address['suburb'] ?? address['city_district'] ??
+                    address['quarter'] ?? address['neighbourhood'];
+                final city = address['city'] ?? address['town'] ?? address['village'] ?? address['municipality'];
+                final display = raw['display_name']?.toString();
+                final title = <String>[
+                  if (raw['name'] != null && raw['name'].toString().trim().isNotEmpty) raw['name'].toString(),
+                  if (road != null) road.toString() + (house == null ? '' : ' ' + house.toString()),
+                  if (locality != null) locality.toString(),
+                  if (city != null) city.toString(),
+                  if (address['country'] != null) address['country'].toString(),
+                ].toSet().join(', ');
+                final resolvedTitle = title.isNotEmpty ? title : (display ?? query.trim());
+                final duplicate = suggestions.any((item) =>
+                    item.point.latitude.toStringAsFixed(4) == lat.toStringAsFixed(4) &&
+                    item.point.longitude.toStringAsFixed(4) == lon.toStringAsFixed(4));
+                if (!duplicate) suggestions.add(PlaceResult(resolvedTitle, LatLng(lat, lon)));
+              }
+            }
+          } catch (_) {
+            // Keep Photon results if Nominatim is unavailable.
+          }
+        }
         if (!mounted || requestId != _suggestionRequestId) return;
         setState(() {
-          _addressSuggestions = suggestions.take(10).toList(growable: false);
+          _addressSuggestions = suggestions.take(12).toList(growable: false);
           _loadingSuggestions = false;
         });
       } catch (_) {
@@ -369,7 +420,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       );
     }
     return Container(
-      constraints: const BoxConstraints(maxHeight: 230),
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.40),
       margin: const EdgeInsets.only(bottom: 7, left: 34, right: 4),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -1613,7 +1664,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         backgroundColor: const Color(0xFFF4F6F8),
         body: SafeArea(
           child: LayoutBuilder(builder: (context, constraints) {
-            final mapHeight = constraints.maxHeight * 0.55;
+            // Expand the order panel while address matches are displayed.
+            final suggestionsOpen = _activeSuggestionDestination != null;
+            final mapHeight = constraints.maxHeight * (suggestionsOpen ? 0.32 : 0.55);
             return Column(children: [
               SizedBox(height: mapHeight, width: double.infinity, child: Stack(fit: StackFit.expand, children: [
                 _mapView(),
