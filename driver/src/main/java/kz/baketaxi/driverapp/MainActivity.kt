@@ -2000,8 +2000,10 @@ class MainActivity : Activity(), LocationListener {
                     val snapped = kotlinx.coroutines.withContext(Dispatchers.IO) {
                         navigationManager.locateRoad(fix.latitude, fix.longitude)
                     }
-                    val latest = lastGpsLocation
-                    if (latest != null && latest.elapsedRealtimeNanos == fix.elapsedRealtimeNanos) {
+                    // Compare with the last marker-eligible fix, not every raw GPS tick;
+                    // ignored stationary jitter must not invalidate an in-flight locate result.
+                    val latestMarkerFix = markerFilterAnchor
+                    if (latestMarkerFix != null && latestMarkerFix.elapsedRealtimeNanos == fix.elapsedRealtimeNanos) {
                         if (snapped != null) {
                             mapEngine.updateRealLocation(fix, snapped)
                             if (!hasCenteredOnGps && followGps) {
