@@ -237,10 +237,10 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         _notice('Статус «На линии» сброшен: GPS не получил координаты. Нажмите выход на линию после появления GPS.');
         return;
       }
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() => _online = false);
-      _notice('Не удалось восстановить связь с сервером. Вы остались офлайн.');
+      _notice('Не удалось восстановить Supabase-сессию: $error');
       return;
     } finally {
       repository.close();
@@ -606,8 +606,8 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
       if (value) await _refreshOrders(manageLoading: false);
     } on JibekApiException catch (error) {
       _notice('Не удалось изменить статус: ${error.message}');
-    } catch (_) {
-      _notice('Нет связи с сервером. Статус не изменён.');
+    } catch (error) {
+      _notice('Ошибка Supabase при изменении статуса: $error');
     } finally {
       repository.close();
       if (mounted) setState(() => _loadingOrders = false);
