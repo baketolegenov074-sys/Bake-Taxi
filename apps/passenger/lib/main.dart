@@ -1879,9 +1879,16 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.title), actions: [
       TextButton(
-        onPressed: _resolving
-            ? null
-            : () => Navigator.pop(context, PlaceResult(_address, _selected)),
+        // Reverse geocoding must never block selecting a map point.
+        onPressed: () => Navigator.pop(
+          context,
+          PlaceResult(
+            _resolving
+                ? 'Точка на карте • ${_selected.latitude.toStringAsFixed(6)}, ${_selected.longitude.toStringAsFixed(6)}'
+                : _address,
+            _selected,
+          ),
+        ),
         child: const Text('Подтвердить'),
       ),
     ]),
