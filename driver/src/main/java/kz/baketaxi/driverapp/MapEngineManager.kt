@@ -149,8 +149,18 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  private fun addLayers(s:Style){
   s.addSource(GeoJsonSource("route-alt-source-0"))
   s.addLayer(LineLayer("route-alt-layer-0","route-alt-source-0").withProperties(lineColor(Color.parseColor("#9DB4C8")),lineWidth(6f),lineOpacity(0.95f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addLayer(SymbolLayer("route-alt-label-0","route-alt-source-0").withProperties(
+   textField(Expression.get("label")),textSize(11f),textColor(Color.parseColor("#526779")),
+   textHaloColor(Color.WHITE),textHaloWidth(2f),symbolPlacement(Property.SYMBOL_PLACEMENT_LINE),
+   textAllowOverlap(true),textIgnorePlacement(true)
+  ))
   s.addSource(GeoJsonSource("route-alt-source-1"))
-  s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#B4C4D1")),lineWidth(6f),lineOpacity(0.92f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#B4C4D1")),lineWidth(6f),lineOpacity(0.95f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addLayer(SymbolLayer("route-alt-label-1","route-alt-source-1").withProperties(
+   textField(Expression.get("label")),textSize(11f),textColor(Color.parseColor("#526779")),
+   textHaloColor(Color.WHITE),textHaloWidth(2f),symbolPlacement(Property.SYMBOL_PLACEMENT_LINE),
+   textAllowOverlap(true),textIgnorePlacement(true)
+  ))
   s.addSource(GeoJsonSource("route-source"))
   s.addLayer(LineLayer("route-outline-layer","route-source").withProperties(lineColor(Color.parseColor("#17324D")),lineWidth(14f),lineOpacity(0.88f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(9.5f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
