@@ -1205,7 +1205,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           point: _toPoint!,
           width: 40,
           height: 40,
-          child: const Icon(Icons.location_on_rounded, color: Color(0xFFD83232), size: 38),
+          child: const Icon(Icons.person_pin_circle_rounded, color: Color(0xFFD83232), size: 40),
         ),
       if (_passengerLocation != null)
         Marker(
@@ -1690,12 +1690,33 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
   late LatLng _selected = widget.initialPoint;
   String _address = 'Определяем адрес…';
   bool _resolving = false;
+  Timer? _reverseGeocodeDebounce;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _resolveAddress(widget.initialPoint));
   }
-  Future<void> _resolveAddress(LatLng point, {bool returnToOrder = false}) async {
+  @override
+  void dispose() {
+    _reverseGeocodeDebounce?.cancel();
+    super.dispose();
+  }
+
+  void _onMapMoved(MapCamera camera, bool hasGesture) {
+    if (!hasGesture) return;
+    final point = camera.center;
+    _reverseGeocodeDebounce?.cancel();
+    setState(() {
+      _selected = point;
+      _resolving = true;
+      _address = 'Точка перемещена. Определяем адрес…';
+    });
+    _reverseGeocodeDebounce = Timer(const Duration(milliseconds: 500), () {
+      _resolveAddress(point);
+    });
+  }
+
+  Future<void> _resolveAddress(LatLng point) async {
     if (!mounted) return;
     setState(() {
       _selected = point;
@@ -1807,28 +1828,97 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
           _address = resolvedAddress;
           _resolving = false;
         });
-        // A tap on the map completes the selection and fills the matching A/B field.
-        if (returnToOrder) {
-          Navigator.of(context).pop(PlaceResult(resolvedAddress, point));
-        }
       }
     }
   }
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.title), actions: [
-      TextButton(onPressed: _resolving ? null : () => Navigator.pop(context, PlaceResult(_address, _selected)), child: const Text('Подтвердить')),
+      TextButton(
+        onPressed: _resolving
+            ? null
+            : () => Navigator.pop(context, PlaceResult(_address, _selected)),
+        child: const Text('Подтвердить'),
+      ),
     ]),
     body: Stack(children: [
-      FlutterMap(options: MapOptions(initialCenter: widget.initialPoint, initialZoom: 16, onTap: (_, point) => _resolveAddress(point, returnToOrder: true)), children: [
-        TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'kz.baketaxi.client'),
-        MarkerLayer(markers: [Marker(point: _selected, width: 44, height: 52, child: const Icon(Icons.location_pin, color: Color(0xFFD83232), size: 44))]),
-      ]),
-      Positioned(left: 12, right: 12, bottom: 18, child: Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [
-        const Icon(Icons.location_on_rounded, color: Color(0xFFD83232)), const SizedBox(width: 9),
-        Expanded(child: Text(_address, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
-        if (_resolving) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-      ])))),
+      FlutterMap(
+        options: MapOptions(
+          initialCenter: widget.initialPoint,
+          initialZoom: 17,
+          onPositionChanged: _onMapMoved,
+        ),
+        children: [
+          TileLayer(
+            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            userAgentPackageName: 'kz.baketaxi.client',
+          ),
+        ],
+      ),
+      // The pin stays fixed; the map moves underneath it for precise placement.
+      Positioned.fill(
+        child: IgnorePointer(
+          child: Center(
+            child: Transform.translate(
+              offset: const Offset(0, -23),
+              child: const Icon(
+                Icons.person_pin_circle_rounded,
+                color: Color(0xFFD83232),
+                size: 48,
+              ),
+            ),
+          ),
+        ),
+      ),
+      Positioned(
+        left: 12,
+        right: 12,
+        bottom: 18,
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(children: [
+              const Icon(Icons.person_pin_circle_rounded, color: Color(0xFFD83232)),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  _address,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (_resolving)
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+            ]),
+          ),
+        ),
+      ),
+      Positioned(
+        left: 16,
+        right: 16,
+        bottom: 104,
+        child: Center(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8)],
+            ),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Text(
+                'Передвиньте карту, чтобы поставить точку точно',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+        ),
+      ),
     ]),
   );
 }
