@@ -2329,8 +2329,8 @@ class MainActivity : Activity(), LocationListener {
                                 hasCenteredOnGps = true
                             }
                         } else {
-                            // Server/network failure: raw GPS is the explicit fallback.
-                            lastRoadSnappedLocation = Location(fix)
+                            // Do not publish raw GPS as road-snapped data.
+                            lastRoadSnappedLocation = null
                             mapEngine.updateRealLocation(fix)
                             if (!hasCenteredOnGps && followGps) {
                                 mapEngine.centerOnGps(LatLng(fix.latitude, fix.longitude))
