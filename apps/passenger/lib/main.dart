@@ -488,12 +488,14 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     if (cleanedQuery.isEmpty) return null;
 
     final variants = _geocodeQueryVariants(cleanedQuery);
-    final searchCenter = preferShymkent ? _shymkent : (_passengerLocation ?? _shymkent);
-    final centerIsShymkent = searchCenter.latitude >= 41.5 &&
-        searchCenter.latitude <= 43.2 &&
-        searchCenter.longitude >= 68.5 &&
-        searchCenter.longitude <= 70.8;
-    final localOnly = centerIsShymkent && !_hasExplicitOtherCity(cleanedQuery);
+    // Short/ambiguous place names belong to Shymkent by default.
+    // Search outside the city only when the user explicitly names another city.
+    final explicitOtherCity = _hasExplicitOtherCity(cleanedQuery);
+    final searchCenter = explicitOtherCity
+        ? (_passengerLocation ?? _shymkent)
+        : _shymkent;
+    final centerIsShymkent = !explicitOtherCity;
+    final localOnly = !explicitOtherCity;
     final candidates = <({PlaceResult place, int score, String identity})>[];
 
     void addCandidate({
@@ -533,6 +535,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             'lat': searchCenter.latitude.toString(),
             'lon': searchCenter.longitude.toString(),
             'zoom': centerIsShymkent ? '12' : '8',
+            if (localOnly) 'countrycode': 'KZ',
+            if (localOnly) 'bbox': '68.5,41.5,70.8,43.2',
           });
           final response = await http.get(uri, headers: headers)
               .timeout(const Duration(seconds: 8));
@@ -597,8 +601,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     );
     if (bestPhotonScore < 45) {
       try {
-        final nominatimQuery = preferShymkent &&
-                !_normalizeGeocodeText(cleanedQuery).contains('шымкент')
+        final nominatimQuery = localOnly
             ? '$cleanedQuery, Шымкент, Казахстан'
             : '$cleanedQuery, Казахстан';
         final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
@@ -609,6 +612,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           'accept-language': 'ru,kk',
           'addressdetails': '1',
           'namedetails': '1',
+          if (localOnly) 'viewbox': '68.5,43.2,70.8,41.5',
+          if (localOnly) 'bounded': '1',
         });
         final response = await http.get(uri, headers: headers)
             .timeout(const Duration(seconds: 12));
