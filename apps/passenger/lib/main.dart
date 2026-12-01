@@ -242,7 +242,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
     setState(() => _searching = true);
     try {
-      final result = await _geocode('$query, Шымкент, Казахстан', preferShymkent: true);
+      final result = await _geocode('$query, Казахстан', preferShymkent: true);
       if (result == null) {
         _message('Адрес назначения не найден');
         return;
