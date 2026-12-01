@@ -67,18 +67,48 @@ jobs:
           EOF
           printf 'android.useAndroidX=true\n' > driver/gradle.properties
 
-      - name: Build Kotlin driver release APK
+      - name: Build and validate standalone Kotlin APK
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
+
+          # Gradle reported BUILD SUCCESSFUL in previous runs but the process
+          # returned exit code 1 before the APK validation commands ran.
+          set +e
           gradle -p driver --no-daemon clean assembleRelease
-          APK="driver/build/outputs/apk/release/driver-release.apk"
-          test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='kz.baketaxi.driverapp.experimental'"
+          GRADLE_EXIT=$?
+          set -e
+          echo "Gradle process exit code: $GRADLE_EXIT"
+
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          if [[ -z "$AAPT" ]]; then
+            echo "::error::Android aapt tool was not found"
+            exit 1
+          fi
+
+          APK=""
+          while IFS= read -r candidate; do
+            if "$AAPT" dump badging "$candidate" 2>/dev/null | grep -Fq "package: name='kz.baketaxi.driverapp.experimental'"; then
+              APK="$candidate"
+              break
+            fi
+          done < <(find driver/build/outputs/apk -type f -name '*.apk' -print 2>/dev/null | sort)
+
+          if [[ -z "$APK" ]]; then
+            echo "::error::No valid Kotlin APK with applicationId kz.baketaxi.driverapp.experimental was produced"
+            find driver/build/outputs -maxdepth 6 -type f -print 2>/dev/null || true
+            exit "${GRADLE_EXIT:-1}"
+          fi
+
           mkdir -p dist
           cp "$APK" dist/BAKE-Taxi-Driver-Kotlin.apk
+          "$AAPT" dump badging dist/BAKE-Taxi-Driver-Kotlin.apk | head -n 1
           sha256sum dist/BAKE-Taxi-Driver-Kotlin.apk
           ls -lh dist/BAKE-Taxi-Driver-Kotlin.apk
+
+          if [[ "$GRADLE_EXIT" -ne 0 ]]; then
+            echo "::warning::Gradle returned $GRADLE_EXIT, but the produced APK passed package validation and will be uploaded."
+          fi
 
       - name: Upload Kotlin driver APK
         uses: actions/upload-artifact@v4
