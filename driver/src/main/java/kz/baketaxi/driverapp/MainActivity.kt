@@ -21,6 +21,10 @@ import android.widget.TextView
 import android.widget.Toast
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.AutoCompleteTextView
+import android.widget.ArrayAdapter
+import android.text.Editable
+import android.text.TextWatcher
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.SharedPreferences
@@ -132,10 +136,21 @@ class MainActivity : Activity(), LocationListener {
     private val skippedOrderIds = linkedSetOf<String>()
     private var hasLoadedAvailableOrders = false
     private val orderAlertTone = ToneGenerator(AudioManager.STREAM_ALARM, 100)
-    private lateinit var searchInput: EditText
+    private lateinit var searchInput: AutoCompleteTextView
     private var mapSearchRow: LinearLayout? = null
     private var clearRouteButton: TextView? = null
     private var tripInProgress = false
+    private lateinit var routePreviewPanel: LinearLayout
+    private lateinit var routePreviewTitle: TextView
+    private lateinit var routePreviewMeta: TextView
+    private lateinit var routePreviewAction: Button
+    private lateinit var routePreviewClose: TextView
+    private var routeDestinationLabel = ""
+    private var isRoutePreview = false
+    private var isGuidanceActive = false
+    private var searchSuggestionsJob: Job? = null
+    private var searchSuggestions: List<NativeNavigationManager.Place> = emptyList()
+    private lateinit var searchSuggestionsAdapter: ArrayAdapter<String>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -217,8 +232,11 @@ class MainActivity : Activity(), LocationListener {
         topHud.addView(speedAndLimit)
         root.addView(topHud, FrameLayout.LayoutParams(-1, dp(40), Gravity.TOP).apply { setMargins(dp(9), dp(8), dp(9), 0) })
         updateOnlineButton()
-        searchInput = EditText(this).apply {
+        searchSuggestionsAdapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, mutableListOf<String>())
+        searchInput = AutoCompleteTextView(this).apply {
             hint = "Куда едем? Введите адрес"; isSingleLine = true; textSize = 14f
+            threshold = 3
+            setAdapter(searchSuggestionsAdapter)
             setPadding(dp(10), 0, dp(10), 0); setBackgroundColor(Color.TRANSPARENT)
         }
         val mapSearchRow = LinearLayout(this).apply {
@@ -228,9 +246,36 @@ class MainActivity : Activity(), LocationListener {
         this.mapSearchRow = mapSearchRow
         mapSearchRow.addView(searchInput, LinearLayout.LayoutParams(0, dp(44), 1f))
         mapSearchRow.addView(Button(this).apply {
-            text = "НАЙТИ"; isAllCaps = false; setTextColor(Color.WHITE); background = panel(Color.rgb(25,91,165),12)
+            text = "НАЙТИ"; isAllCaps = false; textSize = 12f; minWidth = dp(86)
+            setPadding(dp(7), 0, dp(7), 0)
+            setTextColor(Color.WHITE); background = panel(Color.rgb(25,91,165),12)
             setOnClickListener { searchAddress(searchInput.text.toString()) }
-        }, LinearLayout.LayoutParams(dp(78), dp(38)))
+        }, LinearLayout.LayoutParams(dp(86), dp(38)))
+        searchInput.setOnItemClickListener { _, _, position, _ ->
+            searchSuggestions.getOrNull(position)?.let { selectDestination(it) }
+        }
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val query = s?.toString()?.trim().orEmpty()
+                searchSuggestionsJob?.cancel()
+                if (query.length < 3 || isGuidanceActive || currentOrderId.isNotBlank()) {
+                    searchSuggestionsAdapter.clear()
+                    searchSuggestions = emptyList()
+                    return
+                }
+                searchSuggestionsJob = screenScope.launch {
+                    delay(350)
+                    val places = kotlinx.coroutines.withContext(Dispatchers.IO) { navigationManager.search(query) }
+                    if (searchInput.text.toString().trim() != query || isGuidanceActive) return@launch
+                    searchSuggestions = places
+                    searchSuggestionsAdapter.clear()
+                    searchSuggestionsAdapter.addAll(places.map { it.label })
+                    if (places.isNotEmpty() && searchInput.hasFocus()) searchInput.showDropDown()
+                }
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
         root.addView(mapSearchRow, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP).apply { setMargins(dp(10), dp(78), dp(10), 0) })
 
         navigationCard = LinearLayout(this).apply {
@@ -323,6 +368,41 @@ class MainActivity : Activity(), LocationListener {
         tabs.addView(tab("●", "Профиль", "profile"), LinearLayout.LayoutParams(0, dp(52), 1f))
         bottomPanel.addView(tabs)
         root.addView(bottomPanel, FrameLayout.LayoutParams(-1,dp(62),Gravity.BOTTOM).apply { setMargins(dp(8),0,dp(8),dp(5)) })
+
+        routePreviewPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(8), dp(8))
+            background = panel(Color.WHITE, 18)
+            elevation = dp(16).toFloat()
+            visibility = View.GONE
+        }
+        val previewTextColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        routePreviewTitle = text("", 13f, navy, true).apply { maxLines = 1 }
+        routePreviewMeta = text("", 12f, muted, false).apply { maxLines = 1 }
+        previewTextColumn.addView(routePreviewTitle)
+        previewTextColumn.addView(routePreviewMeta)
+        routePreviewPanel.addView(previewTextColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(7) })
+        routePreviewAction = Button(this).apply {
+            text = "ПОЕХАТЬ"; isAllCaps = false; textSize = 13f
+            minHeight = dp(48); setTextColor(Color.WHITE)
+            background = panel(Color.rgb(25, 105, 190), 13)
+            setOnClickListener {
+                if (isGuidanceActive) clearNavigationRoute() else startRouteGuidance()
+            }
+        }
+        routePreviewPanel.addView(routePreviewAction, LinearLayout.LayoutParams(dp(150), dp(48)))
+        routePreviewClose = action("×") { clearNavigationRoute() }.apply {
+            textSize = 23f; setTextColor(muted); minWidth = dp(34); minHeight = dp(44)
+        }
+        routePreviewPanel.addView(routePreviewClose, LinearLayout.LayoutParams(dp(34), dp(44)))
+        root.addView(routePreviewPanel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            setMargins(dp(8), 0, dp(8), dp(74))
+        })
+
         activeOrderPanel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(13),dp(9),dp(13),dp(9));background=panel(Color.WHITE,18);elevation=dp(16).toFloat();visibility=View.GONE }
         activeOrderAddress=text("",13f,navy,true).apply { maxLines=2 }
         activeOrderPanel.addView(activeOrderAddress,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(6)})
@@ -339,6 +419,7 @@ class MainActivity : Activity(), LocationListener {
             (mapSearchRow.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(78) }.also { mapSearchRow.layoutParams = it }
             (navigationCard.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(132) }.also { navigationCard.layoutParams = it }
             (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(5) }.also { bottomPanel.layoutParams = it }
+            (routePreviewPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(74) }.also { routePreviewPanel.layoutParams = it }
             (activeOrderPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(70) }.also { activeOrderPanel.layoutParams = it }
             windowInsets
         }
@@ -525,6 +606,9 @@ class MainActivity : Activity(), LocationListener {
     private fun selectDestination(place: NativeNavigationManager.Place) {
         val target = LatLng(place.lat, place.lon)
         if (navigator != "bake") { launchExternalNavigator(place); return }
+        routeDestinationLabel = place.label
+        isRoutePreview = true
+        isGuidanceActive = false
         activeNavigationTarget = target
         offRouteFixCount = 0
         val current = lastGpsLocation
@@ -576,7 +660,9 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun updateTripChrome() {
-        mapSearchRow?.visibility = if (currentOrderId.isNotBlank()) View.GONE else View.VISIBLE
+        mapSearchRow?.visibility = if (currentOrderId.isNotBlank() || isGuidanceActive) View.GONE else View.VISIBLE
+        routePreviewPanel.visibility = if (isRoutePreview || isGuidanceActive) View.VISIBLE else View.GONE
+        routePreviewAction.text = if (isGuidanceActive) "ЗАВЕРШИТЬ МАРШРУТ" else "ПОЕХАТЬ"
         updateOnlineButton()
         clearRouteButton?.visibility = if (selectedRoute != null) View.VISIBLE else View.GONE
     }
@@ -616,7 +702,12 @@ class MainActivity : Activity(), LocationListener {
         announcedStepStage = -1
         previousStepDistance = null
         navigationLabel.text = route.steps.getOrNull(activeStepIndex)?.instruction ?: "Следуйте по маршруту"
-        navigationCard.visibility = View.VISIBLE
+        if (routeDestinationLabel.isBlank()) routeDestinationLabel = "Пункт назначения"
+        routePreviewTitle.text = routeDestinationLabel
+        routePreviewMeta.text = "${"%.1f".format(route.distanceMeters / 1000.0)} км • ${kotlin.math.round(route.durationSeconds / 60.0).toInt()} мин"
+        navigationCard.visibility = if (isGuidanceActive || currentOrderId.isNotBlank()) View.VISIBLE else View.GONE
+        isRoutePreview = currentOrderId.isBlank() && !isGuidanceActive
+        updateTripChrome()
         val currentGps = lastGpsLocation
         if (currentGps != null) {
             mapEngine.follow(
@@ -627,8 +718,27 @@ class MainActivity : Activity(), LocationListener {
             mapEngine.cameraTo(points.first(), 18.0)
         }
     }
+    private fun startRouteGuidance() {
+        if (selectedRoute == null) return
+        isRoutePreview = false
+        isGuidanceActive = true
+        followGps = true
+        navigationCard.visibility = View.VISIBLE
+        updateTripChrome()
+        lastGpsLocation?.let { location ->
+            mapEngine.follow(
+                LatLng(location.latitude, location.longitude),
+                if (location.hasBearing()) location.bearing.toDouble() else (map?.cameraPosition?.bearing ?: 0.0)
+            )
+            updateNavigationGuidance(location)
+        }
+    }
+
     private fun clearNavigationRoute() {
         navigationVoice?.stop()
+        isRoutePreview = false
+        isGuidanceActive = false
+        routeDestinationLabel = ""
         mapEngine.setRoute(emptyList())
         mapEngine.setDestination(null)
         selectedRoute = null
@@ -643,6 +753,9 @@ class MainActivity : Activity(), LocationListener {
         previousStepDistance = null
         navigationLabel.text = ""
         navigationCard.visibility = View.GONE
+        routePreviewTitle.text = ""
+        routePreviewMeta.text = ""
+        routePreviewPanel.visibility = View.GONE
         updateTripChrome()
         Toast.makeText(this, "Маршрут сброшен", Toast.LENGTH_SHORT).show()
     }
@@ -660,6 +773,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun updateNavigationGuidance(location: Location) {
+        if (!isGuidanceActive && currentOrderId.isBlank()) return
         val route = selectedRoute ?: return
         if (route.steps.isEmpty()) return
 
@@ -1018,6 +1132,8 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun navigateToActiveOrder(order: JSONObject) {
+        isRoutePreview = false
+        isGuidanceActive = true
         val targetObject = if (order.optString("status") == "inProgress") order.optJSONObject("destination") else order.optJSONObject("pickup")
         val point = targetObject ?: return
         val lat = point.optDouble("latitude", Double.NaN)
@@ -1025,6 +1141,7 @@ class MainActivity : Activity(), LocationListener {
         if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) return
         val target = LatLng(lat, lon)
         activeNavigationTarget = target
+        routeDestinationLabel = if (order.optString("status") == "inProgress") "Назначение заказа" else "Адрес подачи"
         mapEngine.setDestination(target)
         val start = lastGpsLocation
         if (start == null) { pendingOrderTarget = target; return }
@@ -1048,6 +1165,10 @@ class MainActivity : Activity(), LocationListener {
         val price = order.optInt("price_kzt", 0)
 
         tripInProgress = status == "inProgress"
+        if (status == "completed" || status == "cancelled") {
+            isGuidanceActive = false
+            isRoutePreview = false
+        }
         updateTripChrome()
         activeOrderPanel.visibility = if (status == "completed" || status == "cancelled") View.GONE else View.VISIBLE
 
@@ -1500,6 +1621,19 @@ class MainActivity : Activity(), LocationListener {
         }
         updateSpeedLimit(location)
         updateNavigationGuidance(location)
+        if (isGuidanceActive && currentOrderId.isBlank()) {
+            val destination = activeNavigationTarget
+            if (destination != null) {
+                val finish = Location("route-finish").apply {
+                    latitude = destination.latitude
+                    longitude = destination.longitude
+                }
+                if (location.distanceTo(finish) <= 30f) {
+                    clearNavigationRoute()
+                    Toast.makeText(this, "Вы прибыли в пункт назначения", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         mapEngine.updateRealLocation(location)
         if (selectedRoute != null && followGps) {
             mapEngine.follow(LatLng(location.latitude,location.longitude),if(location.hasBearing()&&location.speed>=1.5f)location.bearing.toDouble() else (map?.cameraPosition?.bearing?:0.0))
