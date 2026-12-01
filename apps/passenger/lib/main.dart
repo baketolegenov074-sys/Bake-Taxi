@@ -1723,11 +1723,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                   onChanged: (value) => _onAddressChanged(value, destination: true),
                   hintText: 'Куда едем?',
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    if (_toPoint != null || _to.text.isNotEmpty)
+                    if (_toPoint != null)
                       IconButton(
                         tooltip: 'Очистить маршрут',
                         visualDensity: VisualDensity.compact,
-                        onPressed: _searching ? null : _resetTripToFreshState,
+                        onPressed: _resetTripToFreshState,
                         icon: const Icon(Icons.close_rounded, size: 20),
                       ),
                     IconButton(
