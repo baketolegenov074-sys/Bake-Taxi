@@ -89,6 +89,8 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var panelToggle: Button
     private var panelExpanded = false
     private lateinit var onlineButton: Button
+    private val driverTabButtons = linkedMapOf<String, Button>()
+    private var selectedDriverTab = "orders"
     private val activeServices = linkedSetOf<String>()
     private val navigationManager = NativeNavigationManager(this)
     private var lastGpsLocation: Location? = null
@@ -212,7 +214,7 @@ class MainActivity : Activity(), LocationListener {
         controls.addView(action("－") { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut()) })
         controls.addView(action("◎") { moveToLastLocation() })
         root.addView(controls, FrameLayout.LayoutParams(dp(48), -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            setMargins(0, 0, dp(10), dp(305))
+            setMargins(0, 0, dp(10), dp(340))
         })
 
         bottomPanel = LinearLayout(this).apply {
@@ -260,16 +262,16 @@ class MainActivity : Activity(), LocationListener {
         }
         fun tab(label: String, id: String) = Button(this).apply {
             text = label
-            textSize = 11f
+            textSize = 12f
             setTextColor(navy)
             background = panel(Color.rgb(241, 245, 249), 14)
             setOnClickListener { selectDriverTab(id) }
-        }
+        }.also { driverTabButtons[id] = it }
         tabs.addView(tab("Заказы", "orders"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
         tabs.addView(tab("Деньги", "money"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
         tabs.addView(tab("Профиль", "profile"), LinearLayout.LayoutParams(0, dp(44), 1f))
         bottomPanel.addView(tabs)
-        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(286), Gravity.BOTTOM).apply {
+        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(320), Gravity.BOTTOM).apply {
             setMargins(dp(8), 0, dp(8), dp(10))
         })
 
@@ -288,6 +290,14 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun selectDriverTab(tab: String) {
+        selectedDriverTab = tab
+        driverTabButtons.forEach { (id, button) ->
+            val selected = id == selectedDriverTab
+            button.background = panel(
+                if (selected) Color.rgb(25, 91, 165) else Color.rgb(241, 245, 249), 14
+            )
+            button.setTextColor(if (selected) Color.WHITE else navy)
+        }
         tabContent.removeAllViews()
         tabContent.visibility = View.VISIBLE
         when (tab) {
@@ -616,6 +626,7 @@ class MainActivity : Activity(), LocationListener {
                 prefs.edit().putBoolean("online", online).apply()
                 onlineLabel.text = if (online) "На линии · ждём заказ" else "Вы не на линии"
                 onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "ВЫЙТИ НА ЛИНИЮ"
+                selectDriverTab("orders")
                 if (online) { refreshOrders(); startOrderPolling() }
                 else { polling = false; ordersContainer.removeAllViews() }
             } catch (error: Exception) {
@@ -665,7 +676,8 @@ class MainActivity : Activity(), LocationListener {
                     card.addView(text("НОВЫЙ ЗАКАЗ · ${serviceLabel(order.optString("service"))}", 12f, muted, true))
                     card.addView(text(pickup.optString("address", "Точка подачи"), 14f, navy, true))
                     card.addView(text("↓  ${destination.optString("address", "Назначение")}", 12f, ink, false))
-                    card.addView(text("${order.optInt("price_kzt", 250)} ₸", 19f, navy, true))
+                    val price = order.optInt("price_kzt", 0)
+                    card.addView(text(if (price > 0) "$price ₸" else "Цена уточняется", 19f, navy, true))
                     val accept = Button(this@MainActivity).apply {
                         text = "ПРИНЯТЬ"
                         textSize = 14f
@@ -718,6 +730,8 @@ class MainActivity : Activity(), LocationListener {
         card.addView(text("АКТИВНЫЙ ЗАКАЗ", 11f, muted, true))
         card.addView(text(pickup.optString("address", "Точка подачи"), 13f, navy, true))
         card.addView(text("↓  ${destination.optString("address", "Назначение")}", 12f, ink, false))
+        val price = order.optInt("price_kzt", 0)
+        if (price > 0) card.addView(text("$price ₸", 17f, navy, true))
         ordersContainer.addView(card)
         val next = when (status) {
             "accepted" -> "driverArriving"
@@ -775,6 +789,7 @@ class MainActivity : Activity(), LocationListener {
             try {
                 val order = repository.acceptOrder(orderId)
                 currentOrderId = orderId
+                selectDriverTab("orders")
                 renderActiveOrder(order)
                 navigateToActiveOrder(order)
             } catch (error: Exception) {
@@ -803,6 +818,7 @@ class MainActivity : Activity(), LocationListener {
                             clearNavigationRoute()
                             refreshOrders()
                         } else {
+                            selectDriverTab("orders")
                             renderActiveOrder(result)
                             navigateToActiveOrder(result)
                         }
