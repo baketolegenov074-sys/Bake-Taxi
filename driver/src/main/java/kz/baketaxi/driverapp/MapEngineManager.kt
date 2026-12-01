@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit
 
 class MapEngineManager(private val context: Context, private val scope: CoroutineScope) {
  companion object {
-  const val STYLE_URL="https://tiles.openfreemap.org/styles/liberty"
+  const val STYLE_URL="https://styles.maptoolkit.org/street.json"
   fun initializeSdk(context:Context){MapLibre.getInstance(context)}
  }
  var map:MapLibreMap?=null;private set
