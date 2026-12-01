@@ -387,14 +387,14 @@ class MainActivity : Activity(), LocationListener {
         previewTextColumn.addView(routePreviewMeta)
         routePreviewPanel.addView(previewTextColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(7) })
         routePreviewAction = Button(this).apply {
-            text = "ПОЕХАТЬ"; isAllCaps = false; textSize = 13f
+            text = "ПОЕХАТЬ"; isAllCaps = false; textSize = 12f
             minHeight = dp(48); setTextColor(Color.WHITE)
             background = panel(Color.rgb(25, 105, 190), 13)
             setOnClickListener {
                 if (isGuidanceActive) clearNavigationRoute() else startRouteGuidance()
             }
         }
-        routePreviewPanel.addView(routePreviewAction, LinearLayout.LayoutParams(dp(150), dp(48)))
+        routePreviewPanel.addView(routePreviewAction, LinearLayout.LayoutParams(dp(178), dp(48)))
         routePreviewClose = action("×") { clearNavigationRoute() }.apply {
             textSize = 23f; setTextColor(muted); minWidth = dp(34); minHeight = dp(44)
         }
@@ -661,7 +661,7 @@ class MainActivity : Activity(), LocationListener {
 
     private fun updateTripChrome() {
         mapSearchRow?.visibility = if (currentOrderId.isNotBlank() || isGuidanceActive) View.GONE else View.VISIBLE
-        routePreviewPanel.visibility = if (isRoutePreview || isGuidanceActive) View.VISIBLE else View.GONE
+        routePreviewPanel.visibility = if (currentOrderId.isBlank() && (isRoutePreview || isGuidanceActive)) View.VISIBLE else View.GONE
         routePreviewAction.text = if (isGuidanceActive) "ЗАВЕРШИТЬ МАРШРУТ" else "ПОЕХАТЬ"
         updateOnlineButton()
         clearRouteButton?.visibility = if (selectedRoute != null) View.VISIBLE else View.GONE
