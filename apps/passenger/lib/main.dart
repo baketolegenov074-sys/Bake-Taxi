@@ -1050,7 +1050,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   int _roundFareTo50(num value) => (value / 50).ceil() * 50;
 
   double get _economyFareRaw =>
-      math.max(450, 250 + (_routeDistanceMeters / 1000 * 100));
+      math.max(450.0, 250.0 + (_routeDistanceMeters / 1000 * 100)).toDouble();
 
   int get _economyFare => _roundFareTo50(_economyFareRaw);
 
