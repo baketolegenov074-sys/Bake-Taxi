@@ -84,9 +84,8 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   val target=roadSnap?.let { LatLng(it.latitude,it.longitude) }
       ?: LatLng(location.latitude,location.longitude)
   val targetBearing=when {
-   location.speed*3.6f>3f && roadSnap!=null && roadSnap.heading.isFinite() -> roadSnap.heading
-   location.hasBearing() && location.speed>=0.8f -> location.bearing
    roadSnap!=null && roadSnap.heading.isFinite() -> roadSnap.heading
+   location.hasBearing() && location.speed>=0.8f -> location.bearing
    else -> displayedBearing
   }
   markerAnimator?.cancel()
