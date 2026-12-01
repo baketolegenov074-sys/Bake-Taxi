@@ -41,26 +41,95 @@ class NativeNavigationManager(context: Context) {
         .callTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    fun search(query: String): List<Place> = try {
+    /**
+     * Photon is the primary provider; Nominatim is queried when Photon
+     * returns no places or is unavailable.
+     */
+    fun search(query: String): List<Place> {
+        val clean = query.trim()
+        require(clean.length >= 2) { "Введите минимум 2 символа" }
+        var photonError: Exception? = null
+        val photonPlaces = try { searchPhoton(clean) } catch (error: Exception) {
+            photonError = error
+            emptyList()
+        }
+        if (photonPlaces.isNotEmpty()) return photonPlaces
+
+        var nominatimError: Exception? = null
+        val nominatimPlaces = try { searchNominatim(clean) } catch (error: Exception) {
+            nominatimError = error
+            emptyList()
+        }
+        if (nominatimPlaces.isNotEmpty()) return nominatimPlaces
+        if (photonError != null && nominatimError != null) {
+            throw java.io.IOException(
+                "Ошибка сети: Photon (" + (photonError.message ?: "недоступен") +
+                    "), Nominatim (" + (nominatimError.message ?: "недоступен") + ")"
+            )
+        }
+        if (nominatimError != null) {
+            throw java.io.IOException("Ошибка сети Nominatim: " + (nominatimError.message ?: "сервис недоступен"))
+        }
+        return emptyList()
+    }
+
+    private fun searchPhoton(query: String): List<Place> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = "https://photon.komoot.io/api/?q=$encoded&lat=42.3417&lon=69.5901&lang=ru&limit=5"
-        http.newCall(Request.Builder().url(url).header("User-Agent", "BAKE-Navigator/1.0").build()).execute().use { response ->
-            if (!response.isSuccessful) return emptyList()
-            val features = JSONObject(response.body?.string() ?: return emptyList()).optJSONArray("features") ?: return emptyList()
+        val url = "https://photon.komoot.io/api/?q=$encoded&lat=42.3417&lon=69.5901&limit=6"
+        return http.newCall(
+            Request.Builder().url(url)
+                .header("User-Agent", "BAKETaxiDriver/1.0")
+                .header("Accept", "application/json")
+                .build()
+        ).execute().use { response ->
+            if (!response.isSuccessful) throw java.io.IOException("Photon HTTP " + response.code)
+            val body = response.body?.string() ?: throw java.io.IOException("Пустой ответ Photon")
+            val features = JSONObject(body).optJSONArray("features") ?: return@use emptyList()
             buildList {
-                for (i in 0 until minOf(features.length(), 5)) {
+                for (i in 0 until minOf(features.length(), 6)) {
                     val feature = features.optJSONObject(i) ?: continue
                     val coords = feature.optJSONObject("geometry")?.optJSONArray("coordinates") ?: continue
                     if (coords.length() < 2) continue
+                    val lon = coords.optDouble(0, Double.NaN)
+                    val lat = coords.optDouble(1, Double.NaN)
+                    if (!lat.isFinite() || !lon.isFinite()) continue
                     val props = feature.optJSONObject("properties") ?: JSONObject()
-                    val parts = listOf(props.optString("name"), props.optString("street"), props.optString("housenumber"), props.optString("district"), props.optString("city"))
-                        .filter { it.isNotBlank() && it != "null" }.distinct()
-                    add(Place(parts.joinToString(", ").ifBlank { query }, coords.getDouble(1), coords.getDouble(0)))
-                    if (size >= 5) break
+                    val labelParts = listOf(
+                        props.optString("name"), props.optString("street"),
+                        props.optString("housenumber"), props.optString("district"),
+                        props.optString("city"), props.optString("state")
+                    ).filter { it.isNotBlank() && it != "null" }.distinct()
+                    add(Place(labelParts.joinToString(", ").ifBlank { query }, lat, lon))
                 }
             }
         }
-    } catch (_: Exception) { emptyList() }
+    }
+
+    private fun searchNominatim(query: String): List<Place> {
+        val encoded = URLEncoder.encode(query + " Шымкент", "UTF-8")
+        val url = "https://nominatim.openstreetmap.org/search?q=$encoded" +
+            "&format=json&limit=5&viewbox=69.40%2C42.45%2C69.80%2C42.20&bounded=0"
+        return http.newCall(
+            Request.Builder().url(url)
+                .header("User-Agent", "BAKETaxiDriver/1.0")
+                .header("Accept", "application/json")
+                .build()
+        ).execute().use { response ->
+            if (!response.isSuccessful) throw java.io.IOException("Nominatim HTTP " + response.code)
+            val body = response.body?.string() ?: throw java.io.IOException("Пустой ответ Nominatim")
+            val results = org.json.JSONArray(body)
+            buildList {
+                for (i in 0 until minOf(results.length(), 5)) {
+                    val item = results.optJSONObject(i) ?: continue
+                    val lat = item.optString("lat").toDoubleOrNull() ?: continue
+                    val lon = item.optString("lon").toDoubleOrNull() ?: continue
+                    if (!lat.isFinite() || !lon.isFinite()) continue
+                    val label = item.optString("display_name").takeIf { it.isNotBlank() } ?: query
+                    add(Place(label, lat, lon))
+                }
+            }
+        }
+    }
 
     fun buildRoutes(start: LatLng, end: LatLng): List<RouteResult> {
         // Use the public online Valhalla service first; OSRM remains a network fallback.
