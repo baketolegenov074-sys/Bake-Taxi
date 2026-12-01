@@ -41,13 +41,52 @@ class NativeNavigationManager(context: Context) {
         .callTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    private val shymkentWest = 69.35
+    private val shymkentSouth = 42.15
+    private val shymkentEast = 69.85
+    private val shymkentNorth = 42.50
+
+    private fun insideShymkentBox(lat: Double, lon: Double): Boolean =
+        lat in shymkentSouth..shymkentNorth && lon in shymkentWest..shymkentEast
+
+    private fun isShymkentText(value: String): Boolean {
+        val normalized = value.lowercase()
+        return normalized.contains("шымкент") || normalized.contains("shymkent")
+    }
+
+    private fun isTurkestanRegionText(value: String): Boolean {
+        val normalized = value.lowercase()
+        return normalized.contains("туркестан") ||
+            normalized.contains("түркістан") ||
+            normalized.contains("turkestan")
+    }
+
+    private fun photonIsShymkent(props: JSONObject): Boolean {
+        val locality = listOf(
+            "city", "locality", "municipality", "county", "state",
+            "district", "city_district"
+        ).joinToString(" ") { props.optString(it).takeUnless { v -> v == "null" }.orEmpty() }
+        return isShymkentText(locality)
+    }
+
+    private fun nominatimAddressText(item: JSONObject): String {
+        val address = item.optJSONObject("address") ?: JSONObject()
+        return listOf(
+            address.optString("city"), address.optString("town"),
+            address.optString("village"), address.optString("municipality"),
+            address.optString("county"), address.optString("state"),
+            address.optString("state_district"), item.optString("display_name")
+        ).filter { it.isNotBlank() && it != "null" }.joinToString(" ")
+    }
+
     /**
-     * Photon is the primary provider; Nominatim is queried when Photon
-     * returns no places or is unavailable.
+     * Search priority: Shymkent-only Photon, bounded Shymkent Nominatim,
+     * then Turkestan Region only when no Shymkent address exists.
      */
     fun search(query: String): List<Place> {
         val clean = query.trim()
         require(clean.length >= 2) { "Введите минимум 2 символа" }
+
         var photonError: Exception? = null
         val photonPlaces = try { searchPhoton(clean) } catch (error: Exception) {
             photonError = error
@@ -56,26 +95,32 @@ class NativeNavigationManager(context: Context) {
         if (photonPlaces.isNotEmpty()) return photonPlaces
 
         var nominatimError: Exception? = null
-        val nominatimPlaces = try { searchNominatim(clean) } catch (error: Exception) {
+        val cityPlaces = try { searchNominatim(clean) } catch (error: Exception) {
             nominatimError = error
             emptyList()
         }
-        if (nominatimPlaces.isNotEmpty()) return nominatimPlaces
-        if (photonError != null && nominatimError != null) {
-            throw java.io.IOException(
-                "Ошибка сети: Photon (" + (photonError.message ?: "недоступен") +
-                    "), Nominatim (" + (nominatimError.message ?: "недоступен") + ")"
-            )
+        if (cityPlaces.isNotEmpty()) return cityPlaces
+
+        var regionError: Exception? = null
+        val regionPlaces = try { searchTurkestanRegion(clean) } catch (error: Exception) {
+            regionError = error
+            emptyList()
         }
-        if (nominatimError != null) {
-            throw java.io.IOException("Ошибка сети Nominatim: " + (nominatimError.message ?: "сервис недоступен"))
+        if (regionPlaces.isNotEmpty()) return regionPlaces
+
+        if (photonError != null && nominatimError != null && regionError != null) {
+            throw java.io.IOException(
+                "Ошибка геокодера: Photon (" + (photonError.message ?: "недоступен") +
+                    "), Nominatim (" + (nominatimError.message ?: "недоступен") +
+                    "), Туркестанская область (" + (regionError.message ?: "недоступна") + ")"
+            )
         }
         return emptyList()
     }
 
     private fun searchPhoton(query: String): List<Place> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = "https://photon.komoot.io/api/?q=$encoded&lat=42.3417&lon=69.5901&limit=6"
+        val url = "https://photon.komoot.io/api/?q=$encoded&lat=42.3417&lon=69.5901&bbox=69.35,42.15,69.85,42.50&limit=6"
         return http.newCall(
             Request.Builder().url(url)
                 .header("User-Agent", "BAKETaxiDriver/1.0")
@@ -92,8 +137,9 @@ class NativeNavigationManager(context: Context) {
                     if (coords.length() < 2) continue
                     val lon = coords.optDouble(0, Double.NaN)
                     val lat = coords.optDouble(1, Double.NaN)
-                    if (!lat.isFinite() || !lon.isFinite()) continue
+                    if (!lat.isFinite() || !lon.isFinite() || !insideShymkentBox(lat, lon)) continue
                     val props = feature.optJSONObject("properties") ?: JSONObject()
+                    if (!photonIsShymkent(props)) continue
                     val labelParts = listOf(
                         props.optString("name"), props.optString("street"),
                         props.optString("housenumber"), props.optString("district"),
@@ -108,7 +154,8 @@ class NativeNavigationManager(context: Context) {
     private fun searchNominatim(query: String): List<Place> {
         val encoded = URLEncoder.encode(query + " Шымкент", "UTF-8")
         val url = "https://nominatim.openstreetmap.org/search?q=$encoded" +
-            "&format=json&limit=5&viewbox=69.40%2C42.45%2C69.80%2C42.20&bounded=0"
+            "&format=json&limit=6&addressdetails=1&countrycodes=kz" +
+            "&viewbox=69.35,42.50,69.85,42.15&bounded=1"
         return http.newCall(
             Request.Builder().url(url)
                 .header("User-Agent", "BAKETaxiDriver/1.0")
@@ -119,11 +166,44 @@ class NativeNavigationManager(context: Context) {
             val body = response.body?.string() ?: throw java.io.IOException("Пустой ответ Nominatim")
             val results = org.json.JSONArray(body)
             buildList {
-                for (i in 0 until minOf(results.length(), 5)) {
+                for (i in 0 until minOf(results.length(), 6)) {
+                    val item = results.optJSONObject(i) ?: continue
+                    val lat = item.optString("lat").toDoubleOrNull() ?: continue
+                    val lon = item.optString("lon").toDoubleOrNull() ?: continue
+                    if (!lat.isFinite() || !lon.isFinite() || !insideShymkentBox(lat, lon)) continue
+                    if (!isShymkentText(nominatimAddressText(item))) continue
+                    val label = item.optString("display_name").takeIf { it.isNotBlank() } ?: query
+                    add(Place(label, lat, lon))
+                }
+            }
+        }
+    }
+
+    private fun searchTurkestanRegion(query: String): List<Place> {
+        val encoded = URLEncoder.encode(query + " Туркестанская область Казахстан", "UTF-8")
+        val url = "https://nominatim.openstreetmap.org/search?q=$encoded" +
+            "&format=json&limit=6&addressdetails=1&countrycodes=kz"
+        return http.newCall(
+            Request.Builder().url(url)
+                .header("User-Agent", "BAKETaxiDriver/1.0")
+                .header("Accept", "application/json")
+                .build()
+        ).execute().use { response ->
+            if (!response.isSuccessful) throw java.io.IOException("Nominatim HTTP " + response.code)
+            val body = response.body?.string() ?: throw java.io.IOException("Пустой ответ Nominatim")
+            val results = org.json.JSONArray(body)
+            buildList {
+                for (i in 0 until minOf(results.length(), 6)) {
                     val item = results.optJSONObject(i) ?: continue
                     val lat = item.optString("lat").toDoubleOrNull() ?: continue
                     val lon = item.optString("lon").toDoubleOrNull() ?: continue
                     if (!lat.isFinite() || !lon.isFinite()) continue
+                    val address = item.optJSONObject("address") ?: JSONObject()
+                    val region = listOf(
+                        address.optString("state"), address.optString("county"),
+                        address.optString("state_district"), item.optString("display_name")
+                    ).joinToString(" ")
+                    if (!isTurkestanRegionText(region) || isShymkentText(region)) continue
                     val label = item.optString("display_name").takeIf { it.isNotBlank() } ?: query
                     add(Place(label, lat, lon))
                 }
