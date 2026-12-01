@@ -56,6 +56,8 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var navigationCard: LinearLayout
     private lateinit var navigationDistanceLabel: TextView
     private lateinit var navigationNextLabel: TextView
+    private lateinit var navigationStreetLabel: TextView
+    private lateinit var navigationIconLabel: TextView
     private var navigationVoice: NativeNavigationVoice? = null
     private var activeStepIndex = 0
     private var announcedStepStage = -1
@@ -170,24 +172,32 @@ class MainActivity : Activity(), LocationListener {
             elevation = dp(10).toFloat()
             visibility = View.GONE
         }
-        val maneuverIcon = TextView(this).apply {
-            text = "↱"
-            textSize = 27f
+        navigationIconLabel = TextView(this).apply {
+            text = "↑"
+            textSize = 29f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             background = panel(Color.rgb(25, 105, 190), 13)
         }
-        navigationCard.addView(maneuverIcon, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+        navigationCard.addView(navigationIconLabel, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
             rightMargin = dp(12)
         })
         val maneuverText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        navigationLabel = text("Следуйте по маршруту", 16f, ink, true)
+        navigationLabel = text("Следуйте по маршруту", 15f, ink, true)
         maneuverText.addView(navigationLabel)
+        navigationStreetLabel = text("Улица не указана", 12f, Color.rgb(25, 91, 165), true)
+        maneuverText.addView(navigationStreetLabel)
         navigationNextLabel = text("Следующий манёвр", 11f, muted, false)
         maneuverText.addView(navigationNextLabel)
         navigationCard.addView(maneuverText, LinearLayout.LayoutParams(0, -2, 1f))
-        navigationDistanceLabel = text("—", 15f, Color.rgb(25, 91, 165), true)
-        navigationCard.addView(navigationDistanceLabel)
+        val distanceColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        navigationDistanceLabel = text("—", 17f, Color.rgb(25, 91, 165), true)
+        distanceColumn.addView(navigationDistanceLabel)
+        distanceColumn.addView(text("до поворота", 9f, muted, false))
+        navigationCard.addView(distanceColumn)
         root.addView(navigationCard, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
             setMargins(dp(10), dp(68), dp(10), 0)
         })
@@ -491,10 +501,21 @@ class MainActivity : Activity(), LocationListener {
 
         val instruction = if (navigationLanguage == "kk") step.instructionKazakh else step.instruction
         navigationLabel.text = instruction
+        navigationStreetLabel.text = step.roadName.ifBlank { "Название улицы не указано" }
+        navigationIconLabel.text = when {
+            step.maneuverType == "roundabout" || step.maneuverType == "rotary" -> "⟳"
+            step.maneuverType == "arrive" -> "⚑"
+            step.maneuverModifier.contains("uturn") -> "↶"
+            step.maneuverModifier.contains("left") -> "↰"
+            step.maneuverModifier.contains("right") -> "↱"
+            else -> "↑"
+        }
         navigationDistanceLabel.text = if (distance >= 1000f) "${"%.1f".format(distance / 1000f)} км" else "${distance.toInt()} м"
         val nextStep = route.steps.getOrNull(activeStepIndex + 1)
         navigationNextLabel.text = nextStep?.let {
-            "Далее: " + if (navigationLanguage == "kk") it.instructionKazakh else it.instruction
+            val nextInstruction = if (navigationLanguage == "kk") it.instructionKazakh else it.instruction
+            val nextRoad = it.roadName.takeIf { name -> name.isNotBlank() }?.let { name -> " · $name" }.orEmpty()
+            "Далее: $nextInstruction$nextRoad"
         } ?: "Вы приближаетесь к месту назначения"
         navigationCard.visibility = View.VISIBLE
 
