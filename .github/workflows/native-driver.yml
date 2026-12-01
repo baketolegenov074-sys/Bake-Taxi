@@ -65,6 +65,7 @@ jobs:
 
           rootProject.name = "BAKE-Taxi-Native-Driver"
           EOF
+          printf 'android.useAndroidX=true\n' > driver/gradle.properties
 
       - name: Build Kotlin driver release APK
         shell: bash
