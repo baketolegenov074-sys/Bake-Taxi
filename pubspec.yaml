@@ -1,4 +1,4 @@
-name: jibek_zholy_taxi
+name: bake_taxi_app
 description: JIBEK ZHOLY TAXI - Client, Driver and Owner applications
 publish_to: 'none'
 
@@ -10,13 +10,13 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  jibek_shared:
-    path: packages/jibek_shared
-  jibek_passenger:
+  bake_shared:
+    path: packages/bake_shared
+  bake_passenger:
     path: apps/passenger
-  jibek_driver:
+  bake_driver:
     path: apps/driver
-  jibek_owner_admin:
+  bake_owner_admin:
     path: apps/owner_admin
   flutter_map: ^8.1.1
   latlong2: ^0.9.1
