@@ -434,6 +434,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         searchCenter.latitude <= 43.2 &&
         searchCenter.longitude >= 68.5 &&
         searchCenter.longitude <= 70.8;
+    final localOnly = centerIsShymkent && !_hasExplicitOtherCity(cleanedQuery);
     final candidates = <({PlaceResult place, int score, String identity})>[];
 
     void addCandidate({
@@ -445,6 +446,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       if (!latitude.isFinite || !longitude.isFinite ||
           latitude < -90 || latitude > 90 ||
           longitude < -180 || longitude > 180 || score <= 0) {
+        return;
+      }
+      if (localOnly &&
+          !(latitude >= 41.5 && latitude <= 43.2 &&
+              longitude >= 68.5 && longitude <= 70.8)) {
         return;
       }
       final identity = '${latitude.toStringAsFixed(5)}:${longitude.toStringAsFixed(5)}';
@@ -1478,6 +1484,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                     icon: Icons.more_horiz,
                     color: Colors.orange,
                     onSearch: _searchStop,
+                    onChanged: (_) {},
                   ),
                 ],
                 const SizedBox(height: 5),
