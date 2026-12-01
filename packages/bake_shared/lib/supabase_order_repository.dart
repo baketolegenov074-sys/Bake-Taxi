@@ -27,6 +27,9 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
       'status': row['status'],
       'priceKzt': row['price_kzt'],
       'boostCount': row['boost_count'],
+      'driverLat': row['driver_lat'],
+      'driverLon': row['driver_lon'],
+      'driverBearing': row['driver_bearing'],
     });
   }
 
@@ -172,6 +175,29 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
       final row = await _client.rpc(
         'taxi_update_order_status',
         params: {'p_order_id': orderId, 'p_status': status.name},
+      );
+      return _fromRow(Map<String, dynamic>.from(row as Map));
+    } on PostgrestException catch (error) {
+      throw BakeApiException(error.message);
+    }
+  }
+
+  @override
+  Future<BakeOrderRequest> updateDriverLocation({
+    required String orderId,
+    required double latitude,
+    required double longitude,
+    required double bearing,
+  }) async {
+    try {
+      final row = await _client.rpc(
+        'taxi_update_driver_location',
+        params: {
+          'p_order_id': orderId,
+          'p_driver_lat': latitude,
+          'p_driver_lon': longitude,
+          'p_driver_bearing': bearing,
+        },
       );
       return _fromRow(Map<String, dynamic>.from(row as Map));
     } on PostgrestException catch (error) {
