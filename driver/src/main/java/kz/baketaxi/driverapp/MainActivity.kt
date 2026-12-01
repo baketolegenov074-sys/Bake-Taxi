@@ -40,7 +40,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 
 /**
- * Native driver shell. No Flutter engine or Flutter view is used in this application.
+ * Native Android driver application.
  * MapLibre owns map rendering; Android owns the screen and location lifecycle.
  */
 class MainActivity : Activity(), LocationListener {
@@ -697,8 +697,17 @@ class MainActivity : Activity(), LocationListener {
                     try {
                         val result = repository.updateOrderStatus(currentOrderId, status)
                         text = "Статус: ${result.optString("status")}"
-                        if (status == "completed") { currentOrderId = ""; pendingOrderTarget = null; clearNavigationRoute(); refreshOrders() }
-                        else { renderActiveOrder(result); navigateToActiveOrder(result) }
+                        if (status == "completed") {
+                            val amount = result.optInt("price_kzt", 0)
+                            Toast.makeText(this@MainActivity, "Заказ завершён. К оплате: " + amount + " ₸", Toast.LENGTH_LONG).show()
+                            currentOrderId = ""
+                            pendingOrderTarget = null
+                            clearNavigationRoute()
+                            refreshOrders()
+                        } else {
+                            renderActiveOrder(result)
+                            navigateToActiveOrder(result)
+                        }
                     } catch (error: Exception) {
                         isEnabled = true
                         Toast.makeText(this@MainActivity, error.message ?: "Ошибка статуса", Toast.LENGTH_LONG).show()
