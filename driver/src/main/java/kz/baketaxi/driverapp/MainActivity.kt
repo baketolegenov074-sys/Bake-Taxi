@@ -284,7 +284,7 @@ class MainActivity : Activity(), LocationListener {
         panelExpanded = expanded
         tabContent.visibility = View.VISIBLE
         bottomPanel.layoutParams = (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply {
-            height = dp(286)
+            height = dp(320)
             gravity = Gravity.BOTTOM
         }
     }
