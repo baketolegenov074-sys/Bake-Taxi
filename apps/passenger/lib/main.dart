@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -62,7 +63,7 @@ class PassengerMapPage extends StatefulWidget {
   State<PassengerMapPage> createState() => _PassengerMapPageState();
 }
 
-class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBindingObserver {
+class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBindingObserver, TickerProviderStateMixin {
   static const _shymkent = LatLng(42.3154, 69.5869);
 
   final MapController _map = MapController();
@@ -88,6 +89,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   double _routeDistanceMeters = 2700;
   BakeOrderRequest? _activeOrder;
   Timer? _orderRefreshTimer;
+  late final AnimationController _driverMarkerController;
+  LatLng? _driverMarkerFrom;
+  LatLng? _driverMarkerTo;
+  double _driverBearingFrom = 0;
+  double _driverBearingTo = 0;
   bool _cancellingOrder = false;
   bool _refreshingActiveOrder = false;
   StreamSubscription<Position>? _locationSubscription;
@@ -104,6 +110,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _driverMarkerController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 3),
+    )..addListener(() {
+        if (mounted) setState(() {});
+      });
     _service = widget.initialService;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadActiveOrder();
@@ -134,6 +146,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _stop.dispose();
     _note.dispose();
     _orderRefreshTimer?.cancel();
+    _driverMarkerController.dispose();
     _suggestionDebounce?.cancel();
     _locationSubscription?.cancel();
     super.dispose();
@@ -1034,7 +1047,28 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
   }
 
-  int get _fare => (_routeDistanceMeters / 1000 * 100).round();
+  int _roundFareTo50(num value) => (value / 50).ceil() * 50;
+
+  int get _economyFare {
+    final base = 250 + (_routeDistanceMeters / 1000 * 100);
+    return _roundFareTo50(math.max(450, base));
+  }
+
+  int _fareForClass(String vehicleClass) {
+    final economy = _economyFare;
+    switch (vehicleClass) {
+      case 'Комфорт':
+        return _roundFareTo50(math.max(550, economy * 1.25));
+      case 'Бизнес':
+        return _roundFareTo50(math.max(700, economy * 1.5));
+      default:
+        return economy;
+    }
+  }
+
+  String _tariffPriceLabel(String vehicleClass) => '${_fareForClass(vehicleClass)} ₸';
+
+  int get _fare => _fareForClass(_vehicleClass);
 
   String get _serviceTitle => switch (_service) {
         BakeServiceType.cityTaxi => 'Такси',
@@ -1219,6 +1253,43 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     );
   }
 
+  LatLng? get _animatedDriverPosition {
+    final from = _driverMarkerFrom;
+    final to = _driverMarkerTo;
+    if (to == null) return null;
+    if (from == null) return to;
+    final t = _driverMarkerController.value;
+    return LatLng(
+      from.latitude + (to.latitude - from.latitude) * t,
+      from.longitude + (to.longitude - from.longitude) * t,
+    );
+  }
+
+  double get _animatedDriverBearing {
+    final delta = ((_driverBearingTo - _driverBearingFrom + 540) % 360) - 180;
+    return (_driverBearingFrom + delta * _driverMarkerController.value) % 360;
+  }
+
+  void _updateDriverMarker(BakeOrderRequest order) {
+    final latitude = order.driverLat;
+    final longitude = order.driverLon;
+    if (latitude == null || longitude == null ||
+        !latitude.isFinite || !longitude.isFinite ||
+        latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return;
+    final current = _animatedDriverPosition ?? LatLng(latitude, longitude);
+    _driverMarkerFrom = current;
+    _driverMarkerTo = LatLng(latitude, longitude);
+    _driverBearingFrom = _animatedDriverBearing;
+    _driverBearingTo = (order.driverBearing ?? _driverBearingTo) % 360;
+    _driverMarkerController.forward(from: 0);
+  }
+
+  void _clearDriverMarker() {
+    _driverMarkerController.stop();
+    _driverMarkerFrom = null;
+    _driverMarkerTo = null;
+  }
+
   Widget _mapView() {
     final markers = <Marker>[
       if (_fromPoint != null)
@@ -1255,6 +1326,27 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
               boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 5)],
             ),
             child: const Icon(Icons.person_pin_circle_rounded, color: Color(0xFF1677E8), size: 34),
+          ),
+        ),
+      if (_activeOrder != null &&
+          _activeOrder!.status != BakeOrderStatus.completed &&
+          _activeOrder!.status != BakeOrderStatus.cancelled &&
+          _animatedDriverPosition != null)
+        Marker(
+          point: _animatedDriverPosition!,
+          width: 52,
+          height: 52,
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: const Color(0xFFE3BD70), width: 2.5),
+              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6)],
+            ),
+            child: Transform.rotate(
+              angle: _animatedDriverBearing * math.pi / 180,
+              child: const Icon(Icons.local_taxi_rounded, color: Color(0xFF10243A), size: 34),
+            ),
           ),
         ),
     ];
@@ -1344,7 +1436,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           order.status == BakeOrderStatus.accepted ||
           order.status == BakeOrderStatus.driverArriving ||
           order.status == BakeOrderStatus.inProgress) {
+        _updateDriverMarker(order);
         _startOrderRefresh();
+      } else {
+        _clearDriverMarker();
       }
     } catch (error) {
       _message('Не удалось загрузить активный заказ: $error');
@@ -1356,7 +1451,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   void _startOrderRefresh() {
     _orderRefreshTimer?.cancel();
     if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
-    _orderRefreshTimer = Timer.periodic(const Duration(seconds: 15), (_) => _refreshActiveOrder());
+    _orderRefreshTimer = Timer.periodic(const Duration(seconds: 3), (_) => _refreshActiveOrder());
   }
 
   Future<void> _refreshActiveOrder() async {
@@ -1368,10 +1463,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       final order = await repository.getOrder(orderId: current.id);
       if (!mounted) return;
       final wasCancelled = order.status == BakeOrderStatus.cancelled;
-      if (wasCancelled) {
-        setState(() => _activeOrder = null);
+      if (wasCancelled || order.status == BakeOrderStatus.completed) {
+        setState(() => _activeOrder = wasCancelled ? null : order);
+        _clearDriverMarker();
       } else {
         setState(() => _activeOrder = order);
+        _updateDriverMarker(order);
       }
       if (order.status == BakeOrderStatus.completed || wasCancelled) {
         _orderRefreshTimer?.cancel();
@@ -1437,6 +1534,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       await prefs.remove('jibek_passenger_active_order_id');
       await _saveOrderToHistory(cancelled);
       _orderRefreshTimer?.cancel();
+      _clearDriverMarker();
       if (mounted) {
         setState(() => _activeOrder = null);
         _message('Заказ отменён. Можно изменить адреса и оформить новый заказ');
@@ -1646,10 +1744,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
-                      _tariffCard('Вместе', 'Попутчики', 'intercity.png', '100 ₸/км'),
-                      _tariffCard('Эконом', 'от 4 мин', 'econom.png', '100 ₸/км'),
-                      _tariffCard('Комфорт', 'от 2 мин', 'comfort.png', '100 ₸/км'),
-                      _tariffCard('Бизнес', 'от 5 мин', 'business.png', '100 ₸/км'),
+                      _tariffCard('Вместе', 'Попутчики', 'intercity.png', _tariffPriceLabel('Вместе')),
+                      _tariffCard('Эконом', 'от 4 мин', 'econom.png', _tariffPriceLabel('Эконом')),
+                      _tariffCard('Комфорт', 'от 2 мин', 'comfort.png', _tariffPriceLabel('Комфорт')),
+                      _tariffCard('Бизнес', 'от 5 мин', 'business.png', _tariffPriceLabel('Бизнес')),
                       _tariffCard('Минивэн', 'от 6 мин', 'minivan.png', '100 ₸/км'),
                     ],
                   ),
