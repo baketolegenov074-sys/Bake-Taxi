@@ -357,11 +357,7 @@ jobs:
 
           build_one apps/passenger client_taxi kz.baketaxi.client "Bake Taxi" ClientTaxi.apk apps/passenger_icon.png
 
-          echo "===== Building native Kotlin Bake Taxi driver with MapLibre navigator ====="
-          gradle --no-daemon :driver:assembleRelease
-          cp driver/build/outputs/apk/release/driver-release.apk dist/DriverTaxi.apk
-          test -s dist/DriverTaxi.apk
-          echo "Created dist/DriverTaxi.apk from native Bake Taxi driver module"
+          build_one apps/driver driver_taxi kz.baketaxi.driverapp "Bake Taxi Водитель" DriverTaxi.apk apps/driver_icon.png
 
           build_one apps/owner_admin owner_admin kz.baketaxi.owneradmin "Bake Taxi Админ" OwnerAdmin.apk apps/admin_icon.png
 
