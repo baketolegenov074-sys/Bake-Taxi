@@ -43,19 +43,20 @@ class NativeNavigationManager(context: Context) {
 
     fun search(query: String): List<Place> = try {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = "https://photon.komoot.io/api/?q=$encoded&lat=42.3417&lon=69.5901&bbox=68.5,41.5,70.8,43.2&limit=8"
+        val url = "https://photon.komoot.io/api/?q=$encoded&lat=42.3417&lon=69.5901&lang=ru&limit=5"
         http.newCall(Request.Builder().url(url).header("User-Agent", "BAKE-Navigator/1.0").build()).execute().use { response ->
             if (!response.isSuccessful) return emptyList()
             val features = JSONObject(response.body?.string() ?: return emptyList()).optJSONArray("features") ?: return emptyList()
             buildList {
-                for (i in 0 until features.length()) {
+                for (i in 0 until minOf(features.length(), 5)) {
                     val feature = features.optJSONObject(i) ?: continue
                     val coords = feature.optJSONObject("geometry")?.optJSONArray("coordinates") ?: continue
                     if (coords.length() < 2) continue
                     val props = feature.optJSONObject("properties") ?: JSONObject()
-                    val parts = listOf(props.optString("name"), props.optString("street"), props.optString("housenumber"), props.optString("city"), props.optString("district"))
+                    val parts = listOf(props.optString("name"), props.optString("street"), props.optString("housenumber"), props.optString("district"), props.optString("city"))
                         .filter { it.isNotBlank() && it != "null" }.distinct()
                     add(Place(parts.joinToString(", ").ifBlank { query }, coords.getDouble(1), coords.getDouble(0)))
+                    if (size >= 5) break
                 }
             }
         }
