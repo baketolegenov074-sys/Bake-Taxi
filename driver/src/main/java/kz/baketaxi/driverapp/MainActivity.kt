@@ -1683,6 +1683,7 @@ class MainActivity : Activity(), LocationListener {
                     polling = false
                 }
             }
+            polling = false
         }
     }
 
