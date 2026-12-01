@@ -265,6 +265,7 @@ class MainActivity : Activity(), LocationListener {
         controls.addView(roundControl("◎","Моё местоположение GPS"){moveToLastLocation()},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
         compassControl=roundControl("🧭","Компас: север") { val c=map?.cameraPosition?:return@roundControl;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(c.target).zoom(c.zoom).tilt(c.tilt).bearing(0.0).build()),350) }
         controls.addView(compassControl,LinearLayout.LayoutParams(dp(48),dp(48)))
+        controls.addView(roundControl("×","Сбросить маршрут"){ clearNavigationRoute() },LinearLayout.LayoutParams(dp(48),dp(48)).apply{topMargin=dp(9)})
         root.addView(controls, FrameLayout.LayoutParams(dp(56), -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
             rightMargin = dp(10)
         })
@@ -340,8 +341,8 @@ class MainActivity : Activity(), LocationListener {
             val systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
             (topHud.layoutParams as FrameLayout.LayoutParams).apply { topMargin = systemBars.top + dp(8) }
                 .also { topHud.layoutParams = it }
-            (navigationCard.layoutParams as FrameLayout.LayoutParams).apply { topMargin = systemBars.top + dp(86) }
-                .also { navigationCard.layoutParams = it }
+            (mapSearchRow.layoutParams as FrameLayout.LayoutParams).apply { topMargin = systemBars.top + dp(78) }.also { mapSearchRow.layoutParams = it }
+            (navigationCard.layoutParams as FrameLayout.LayoutParams).apply { topMargin = systemBars.top + dp(132) }.also { navigationCard.layoutParams = it }
             (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = systemBars.bottom + dp(5) }.also { bottomPanel.layoutParams = it }
             (activeOrderPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = systemBars.bottom + dp(70) }.also { activeOrderPanel.layoutParams = it }
             windowInsets
