@@ -29,6 +29,13 @@ abstract interface class BakeOrderRepository {
     required String orderId,
     required BakeOrderStatus status,
   });
+
+  Future<BakeOrderRequest> updateDriverLocation({
+    required String orderId,
+    required double latitude,
+    required double longitude,
+    required double bearing,
+  });
 }
 
 /// Development-only adapter for the current API identity shim.
