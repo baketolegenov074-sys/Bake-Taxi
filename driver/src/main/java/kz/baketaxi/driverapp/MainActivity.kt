@@ -168,6 +168,7 @@ class MainActivity : Activity(), LocationListener {
     private var isRoutePreview = false
     private var isGuidanceActive = false
     private var searchSuggestionsJob: Job? = null
+    private var addressSearchJob: Job? = null
     private var lastSearchFeedbackAt = 0L
     private var searchSuggestions: List<NativeNavigationManager.Place> = emptyList()
 
@@ -316,6 +317,7 @@ class MainActivity : Activity(), LocationListener {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 clearSearchButton?.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
                 if (suppressSearchWatcher) return
+                addressSearchJob?.cancel()
                 requestAddressSuggestions(s?.toString().orEmpty(), 300L, showMessage = false)
             }
             override fun afterTextChanged(s: Editable?) = Unit
@@ -792,6 +794,7 @@ class MainActivity : Activity(), LocationListener {
 
     private fun clearSearchInput() {
         searchSuggestionsJob?.cancel()
+        addressSearchJob?.cancel()
         hideSearchSuggestions()
         if (::searchInput.isInitialized) setSearchTextSilently("")
         hideSearchKeyboard()
@@ -826,12 +829,32 @@ class MainActivity : Activity(), LocationListener {
 
     private fun searchAddress(query: String) {
         val clean = query.trim()
+        hideSearchKeyboard()
+        searchSuggestionsJob?.cancel()
+        addressSearchJob?.cancel()
+        hideSearchSuggestions()
         if (clean.length < 2) {
             Toast.makeText(this, "Введите минимум 2 символа", Toast.LENGTH_SHORT).show()
-            hideSearchSuggestions()
             return
         }
-        requestAddressSuggestions(clean, 0L, showMessage = true)
+
+        addressSearchJob = screenScope.launch {
+            try {
+                val firstMatch = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    navigationManager.search(clean).firstOrNull()
+                }
+                if (searchInput.text.toString().trim() != clean) return@launch
+                if (firstMatch == null) {
+                    Toast.makeText(this@MainActivity, "Адрес в Шымкенте не найден", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                setSearchTextSilently(firstMatch.label)
+                selectDestination(firstMatch)
+            } catch (error: Exception) {
+                val message = error.message?.takeIf { it.isNotBlank() } ?: "Ошибка поиска адреса"
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun selectDestination(place: NativeNavigationManager.Place) {
