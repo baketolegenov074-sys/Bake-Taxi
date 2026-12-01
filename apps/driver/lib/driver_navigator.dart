@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:jibek_shared/jibek_shared.dart';
+import 'package:bake_shared/bake_shared.dart';
 
 const _navigatorPreferenceKey = 'driver_default_navigator';
 
@@ -107,7 +107,7 @@ class _DriverNavigatorPreferenceTileState
 
 Future<void> openDriverNavigation(
   BuildContext context,
-  JibekGeoPoint point,
+  BakeGeoPoint point,
 ) async {
   if (!point.isValid) {
     ScaffoldMessenger.of(context).showSnackBar(
