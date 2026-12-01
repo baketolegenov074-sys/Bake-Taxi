@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
-import 'package:jibek_shared/jibek_shared.dart';
+import 'package:bake_shared/bake_shared.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,18 +16,18 @@ import 'widgets/bake_taxi_splash.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initializeJibekSupabase();
-  runApp(const JibekPassengerApp());
+  await initializeBakeSupabase();
+  runApp(const BakePassengerApp());
 }
 
-class JibekPassengerApp extends StatelessWidget {
-  const JibekPassengerApp({super.key});
+class BakePassengerApp extends StatelessWidget {
+  const BakePassengerApp({super.key});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'Bake Taxi',
         debugShowCheckedModeBanner: false,
-        theme: JibekTheme.light(),
+        theme: BakeTheme.light(),
         home: const BakeTaxiSplash(
           gifAsset: 'assets/bake_intro.gif',
           subtitle: 'Ваш надёжный путь по Шымкенту',
@@ -45,14 +45,14 @@ class PlaceResult {
 class PassengerMapPage extends StatefulWidget {
   const PassengerMapPage({
     super.key,
-    this.initialService = JibekServiceType.cityTaxi,
+    this.initialService = BakeServiceType.cityTaxi,
     this.initialDestination,
     this.initialNote,
     this.openCategoryWindow = false,
     this.initialClass,
   });
 
-  final JibekServiceType initialService;
+  final BakeServiceType initialService;
   final String? initialDestination;
   final String? initialNote;
   final bool openCategoryWindow;
@@ -80,7 +80,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     LatLng(42.3238, 69.5965),
   ];
 
-  late JibekServiceType _service;
+  late BakeServiceType _service;
   String _vehicleClass = 'Комфорт';
   String _payment = 'Наличные';
   bool _addStop = false;
@@ -90,7 +90,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   String _distance = '2.7 км';
   String _duration = '8 мин';
   double _routeDistanceMeters = 2700;
-  JibekOrderRequest? _activeOrder;
+  BakeOrderRequest? _activeOrder;
   Timer? _orderRefreshTimer;
   bool _cancellingOrder = false;
   bool _refreshingActiveOrder = false;
@@ -111,7 +111,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     if (widget.initialNote?.trim().isNotEmpty ?? false) {
       _note.text = widget.initialNote!.trim();
     }
-    if (widget.openCategoryWindow && _service != JibekServiceType.cityTaxi) {
+    if (widget.openCategoryWindow && _service != BakeServiceType.cityTaxi) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openServicePicker(_service);
       });
@@ -353,12 +353,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   int get _fare => (_routeDistanceMeters / 1000 * 100).round();
 
   String get _serviceTitle => switch (_service) {
-        JibekServiceType.cityTaxi => 'Такси',
-        JibekServiceType.parcel => 'Доставка',
-        JibekServiceType.freight => 'Грузовой',
-        JibekServiceType.intercity => 'Межгород',
-        JibekServiceType.towTruck => 'Эвакуатор',
-        JibekServiceType.mobileTire => 'Шиномонтаж',
+        BakeServiceType.cityTaxi => 'Такси',
+        BakeServiceType.parcel => 'Доставка',
+        BakeServiceType.freight => 'Грузовой',
+        BakeServiceType.intercity => 'Межгород',
+        BakeServiceType.towTruck => 'Эвакуатор',
+        BakeServiceType.mobileTire => 'Шиномонтаж',
       };
 
   Future<void> _openTariff(String title, String asset, String price) async {
@@ -375,19 +375,19 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     if (selected != null && mounted) {
       setState(() {
         _vehicleClass = selected;
-        _service = JibekServiceType.cityTaxi;
+        _service = BakeServiceType.cityTaxi;
       });
     }
   }
 
-  Future<void> _openServicePicker(JibekServiceType service) async {
-    if (service == JibekServiceType.intercity) {
+  Future<void> _openServicePicker(BakeServiceType service) async {
+    if (service == BakeServiceType.intercity) {
       await Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const IntercityPage()),
       );
       return;
     }
-    final selected = await Navigator.of(context).push<JibekServiceType>(
+    final selected = await Navigator.of(context).push<BakeServiceType>(
       MaterialPageRoute(
         builder: (_) => ServiceSelectionPage(initialService: service),
       ),
@@ -403,24 +403,24 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       return;
     }
     setState(() => _sending = true);
-    final repository = SupabaseJibekOrderRepository();
+    final repository = SupabaseBakeOrderRepository();
     try {
-      final order = await repository.createOrder(JibekOrderRequest(
+      final order = await repository.createOrder(BakeOrderRequest(
         id: 'bake-${DateTime.now().microsecondsSinceEpoch}',
         service: _service,
-        pickup: JibekGeoPoint(
+        pickup: BakeGeoPoint(
           latitude: _fromPoint!.latitude,
           longitude: _fromPoint!.longitude,
           address: _from.text,
         ),
-        destination: JibekGeoPoint(
+        destination: BakeGeoPoint(
           latitude: _toPoint!.latitude,
           longitude: _toPoint!.longitude,
           address: _to.text,
         ),
         stops: _addStop && _stopPoint != null
             ? [
-                JibekGeoPoint(
+                BakeGeoPoint(
                   latitude: _stopPoint!.latitude,
                   longitude: _stopPoint!.longitude,
                   address: _stop.text,
@@ -428,7 +428,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
               ]
             : const [],
         createdAt: DateTime.now(),
-        vehicleClass: _service == JibekServiceType.cityTaxi ? _vehicleClass : null,
+        vehicleClass: _service == BakeServiceType.cityTaxi ? _vehicleClass : null,
         note: _note.text.trim().isEmpty ? null : _note.text.trim(),
         priceKzt: _fare,
         boostCount: 0,
@@ -476,7 +476,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   );
 
   Widget _tariffCard(String title, String subtitle, String asset, String price) {
-    final selected = _vehicleClass == title && _service == JibekServiceType.cityTaxi;
+    final selected = _vehicleClass == title && _service == BakeServiceType.cityTaxi;
     return GestureDetector(
       onTap: () => _openTariff(title, asset, price),
       child: Container(
@@ -516,7 +516,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     );
   }
 
-  Widget _categoryChip(String title, IconData icon, JibekServiceType service) {
+  Widget _categoryChip(String title, IconData icon, BakeServiceType service) {
     final active = _service == service;
     return Padding(
       padding: const EdgeInsets.only(right: 7),
@@ -630,19 +630,19 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     final prefs = await SharedPreferences.getInstance();
     final id = prefs.getString('jibek_passenger_active_order_id');
     if (id == null || id.isEmpty || !mounted) return;
-    final repository = SupabaseJibekOrderRepository();
+    final repository = SupabaseBakeOrderRepository();
     try {
       final order = await repository.getOrder(orderId: id);
       if (!mounted) return;
-      if (order.status == JibekOrderStatus.completed ||
-          order.status == JibekOrderStatus.cancelled) {
+      if (order.status == BakeOrderStatus.completed ||
+          order.status == BakeOrderStatus.cancelled) {
         await prefs.remove('jibek_passenger_active_order_id');
       }
       setState(() => _activeOrder = order);
-      if (order.status == JibekOrderStatus.searching ||
-          order.status == JibekOrderStatus.accepted ||
-          order.status == JibekOrderStatus.driverArriving ||
-          order.status == JibekOrderStatus.inProgress) {
+      if (order.status == BakeOrderStatus.searching ||
+          order.status == BakeOrderStatus.accepted ||
+          order.status == BakeOrderStatus.driverArriving ||
+          order.status == BakeOrderStatus.inProgress) {
         _startOrderRefresh();
       }
     } catch (error) {
@@ -662,13 +662,13 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     final current = _activeOrder;
     if (current == null || !mounted || _refreshingActiveOrder) return;
     _refreshingActiveOrder = true;
-    final repository = SupabaseJibekOrderRepository();
+    final repository = SupabaseBakeOrderRepository();
     try {
       final order = await repository.getOrder(orderId: current.id);
       if (!mounted) return;
       setState(() => _activeOrder = order);
-      if (order.status == JibekOrderStatus.completed ||
-          order.status == JibekOrderStatus.cancelled) {
+      if (order.status == BakeOrderStatus.completed ||
+          order.status == BakeOrderStatus.cancelled) {
         _orderRefreshTimer?.cancel();
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove('jibek_passenger_active_order_id');
@@ -682,7 +682,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
   }
 
-  Future<void> _saveOrderToHistory(JibekOrderRequest order) async {
+  Future<void> _saveOrderToHistory(BakeOrderRequest order) async {
     final prefs = await SharedPreferences.getInstance();
     final history = prefs.getStringList('bake_taxi_order_history') ?? <String>[];
     final updated = <String>[jsonEncode(order.toJson())];
@@ -722,11 +722,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     );
     if (confirmed != true || !mounted) return;
     setState(() => _cancellingOrder = true);
-    final repository = SupabaseJibekOrderRepository();
+    final repository = SupabaseBakeOrderRepository();
     try {
       final cancelled = await repository.updateOrderStatus(
         orderId: order.id,
-        status: JibekOrderStatus.cancelled,
+        status: BakeOrderStatus.cancelled,
       );
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('jibek_passenger_active_order_id');
@@ -745,23 +745,23 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
   }
 
-  String _activeOrderStatusTitle(JibekOrderStatus status) => switch (status) {
-        JibekOrderStatus.draft => 'Черновик',
-        JibekOrderStatus.searching => 'Ищем водителя',
-        JibekOrderStatus.accepted => 'Водитель найден',
-        JibekOrderStatus.driverArriving => 'Водитель едет к вам',
-        JibekOrderStatus.inProgress => 'Поездка началась',
-        JibekOrderStatus.completed => 'Поездка завершена',
-        JibekOrderStatus.cancelled => 'Заказ отменён',
+  String _activeOrderStatusTitle(BakeOrderStatus status) => switch (status) {
+        BakeOrderStatus.draft => 'Черновик',
+        BakeOrderStatus.searching => 'Ищем водителя',
+        BakeOrderStatus.accepted => 'Водитель найден',
+        BakeOrderStatus.driverArriving => 'Водитель едет к вам',
+        BakeOrderStatus.inProgress => 'Поездка началась',
+        BakeOrderStatus.completed => 'Поездка завершена',
+        BakeOrderStatus.cancelled => 'Заказ отменён',
       };
 
   Widget _activeOrderPanel() {
     final order = _activeOrder!;
-    final canCancel = order.status == JibekOrderStatus.searching ||
-        order.status == JibekOrderStatus.accepted ||
-        order.status == JibekOrderStatus.driverArriving;
-    final terminal = order.status == JibekOrderStatus.completed ||
-        order.status == JibekOrderStatus.cancelled;
+    final canCancel = order.status == BakeOrderStatus.searching ||
+        order.status == BakeOrderStatus.accepted ||
+        order.status == BakeOrderStatus.driverArriving;
+    final terminal = order.status == BakeOrderStatus.completed ||
+        order.status == BakeOrderStatus.cancelled;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
@@ -876,14 +876,14 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
-                      _categoryChip('Такси', Icons.local_taxi_rounded, JibekServiceType.cityTaxi),
-                      _categoryChip('Доставка / Груз', Icons.local_shipping_rounded, JibekServiceType.freight),
-                      _categoryChip('Спецтехника', Icons.car_repair_rounded, JibekServiceType.towTruck),
-                      _categoryChip('Межгород', Icons.route_rounded, JibekServiceType.intercity),
+                      _categoryChip('Такси', Icons.local_taxi_rounded, BakeServiceType.cityTaxi),
+                      _categoryChip('Доставка / Груз', Icons.local_shipping_rounded, BakeServiceType.freight),
+                      _categoryChip('Спецтехника', Icons.car_repair_rounded, BakeServiceType.towTruck),
+                      _categoryChip('Межгород', Icons.route_rounded, BakeServiceType.intercity),
                     ],
                   ),
                 ),
-                if (_service != JibekServiceType.cityTaxi) ...[
+                if (_service != BakeServiceType.cityTaxi) ...[
                   const SizedBox(height: 5),
                   TextField(
                     controller: _note,
@@ -894,12 +894,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                       filled: true,
                       fillColor: const Color(0xFFF5F6F8),
                       hintText: switch (_service) {
-                        JibekServiceType.parcel => 'Что нужно доставить?',
-                        JibekServiceType.freight => 'Опишите груз и адрес доставки',
-                        JibekServiceType.towTruck => 'Автомобиль и характер поломки',
-                        JibekServiceType.mobileTire => 'Размер колёс и какая нужна помощь',
-                        JibekServiceType.intercity => 'Комментарий к поездке',
-                        JibekServiceType.cityTaxi => 'Комментарий',
+                        BakeServiceType.parcel => 'Что нужно доставить?',
+                        BakeServiceType.freight => 'Опишите груз и адрес доставки',
+                        BakeServiceType.towTruck => 'Автомобиль и характер поломки',
+                        BakeServiceType.mobileTire => 'Размер колёс и какая нужна помощь',
+                        BakeServiceType.intercity => 'Комментарий к поездке',
+                        BakeServiceType.cityTaxi => 'Комментарий',
                       },
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -931,7 +931,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                     ],
                   ),
                 ),
-                if (_service != JibekServiceType.cityTaxi)
+                if (_service != BakeServiceType.cityTaxi)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text('Выбрана услуга: $_serviceTitle',
@@ -1106,15 +1106,15 @@ class TariffDetailPage extends StatelessWidget {
 
 class ServiceSelectionPage extends StatelessWidget {
   const ServiceSelectionPage({super.key, required this.initialService});
-  final JibekServiceType initialService;
+  final BakeServiceType initialService;
 
   @override
   Widget build(BuildContext context) {
-    final options = <(String, String, String, JibekServiceType)>[
-      ('Доставка / Посылка', 'delivery.png', 'от 1 000 ₸', JibekServiceType.parcel),
-      ('Грузовой', 'cargo.png', '100 ₸/км', JibekServiceType.freight),
-      ('Эвакуатор', 'tow.png', 'По тарифу', JibekServiceType.towTruck),
-      ('Шиномонтаж', 'tire.png', 'По тарифу', JibekServiceType.mobileTire),
+    final options = <(String, String, String, BakeServiceType)>[
+      ('Доставка / Посылка', 'delivery.png', 'от 1 000 ₸', BakeServiceType.parcel),
+      ('Грузовой', 'cargo.png', '100 ₸/км', BakeServiceType.freight),
+      ('Эвакуатор', 'tow.png', 'По тарифу', BakeServiceType.towTruck),
+      ('Шиномонтаж', 'tire.png', 'По тарифу', BakeServiceType.mobileTire),
     ];
     return Scaffold(
       backgroundColor: Colors.white,
