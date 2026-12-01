@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - safe-rename-bake-taxi
+      - passenger-yandex-screen
     tags:
       - 'v*'
   pull_request:
