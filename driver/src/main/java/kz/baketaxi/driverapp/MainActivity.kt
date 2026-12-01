@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import org.json.JSONObject
@@ -53,6 +54,7 @@ class MainActivity : Activity(), LocationListener {
     private val ink = Color.rgb(30, 42, 56)
     private val muted = Color.rgb(105, 116, 128)
     private lateinit var mapView: MapView
+    private lateinit var screenRoot: FrameLayout
     private var map: MapLibreMap? = null
     private lateinit var mapEngine: MapEngineManager
     private lateinit var gpsLabel: TextView
@@ -121,6 +123,12 @@ class MainActivity : Activity(), LocationListener {
     private var rerouteInProgress = false
     private var pendingOrderTarget: LatLng? = null
     private val knownOrderIds = linkedSetOf<String>()
+    private var orderFetchInProgress = false
+    private var incomingOrderId = ""
+    private var incomingOrderPayload: JSONObject? = null
+    private var incomingOrderCard: LinearLayout? = null
+    private var incomingOrderTimerLabel: TextView? = null
+    private var incomingOrderCountdownJob: Job? = null
     private val skippedOrderIds = linkedSetOf<String>()
     private var hasLoadedAvailableOrders = false
     private val orderAlertTone = ToneGenerator(AudioManager.STREAM_ALARM, 85)
@@ -154,6 +162,7 @@ class MainActivity : Activity(), LocationListener {
 
     private fun buildScreen(savedInstanceState: Bundle?) {
         val root = FrameLayout(this)
+        screenRoot = root
         ordersContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         mapView = MapView(this)
         mapView.onCreate(savedInstanceState)
@@ -188,7 +197,7 @@ class MainActivity : Activity(), LocationListener {
         }
         topLeft.addView(onlineButton, LinearLayout.LayoutParams(-2, dp(34)).apply { topMargin = dp(3) })
         topHud.addView(topLeft, LinearLayout.LayoutParams(0, -2, 1f))
-        balanceLabel = text("Баланс  — ₸", 12f, navy, true)
+        balanceLabel = text("Баланс  0 ₸", 12f, navy, true)
         topHud.addView(balanceLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
         val speedAndLimit = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         speedLabel = text("0\nкм/ч", 16f, Color.rgb(25, 91, 165), true).apply { gravity = Gravity.CENTER; minWidth = dp(48) }
@@ -316,9 +325,6 @@ class MainActivity : Activity(), LocationListener {
         activeOrderPanel.addView(activeOrderAddress,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(6)})
         activeOrderAction=Button(this).apply { text="НА МЕСТЕ";isAllCaps=false;textSize=15f;minHeight=dp(46);setTextColor(Color.WHITE);background=panel(Color.rgb(25,105,190),14);setOnClickListener{performActiveOrderAction()} }
         activeOrderPanel.addView(activeOrderAction,LinearLayout.LayoutParams(-1,dp(46)))
-        activeOrderPanel.addView(text("Отменить заказ",11f,Color.rgb(170,55,55),true).apply {
-            gravity=Gravity.CENTER;setPadding(0,dp(4),0,0);setOnClickListener{confirmCancelOrder()}
-        },LinearLayout.LayoutParams(-1,dp(22)))
         root.addView(activeOrderPanel,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply{setMargins(dp(8),0,dp(8),dp(72))})
 
         setContentView(root)
@@ -771,8 +777,8 @@ class MainActivity : Activity(), LocationListener {
                 prefs.edit().putBoolean("online", online).apply()
                 updateTripChrome()
                 onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "НА ЛИНИЮ"
-                if (online) { refreshOrders(); startOrderPolling() }
-                else { polling = false; ordersContainer.removeAllViews() }
+                if (online) { refreshOrders(false); startOrderPolling(); refreshDriverBalance() }
+                else { polling = false; dismissIncomingOrder(false); ordersContainer.removeAllViews() }
             } catch (error: Exception) {
                 Toast.makeText(this@MainActivity, error.message ?: "Ошибка Supabase", Toast.LENGTH_LONG).show()
             } finally {
@@ -781,36 +787,53 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
-    private fun refreshOrders() {
-        if (!online) {
-            Toast.makeText(this, "Сначала выйдите на линию", Toast.LENGTH_SHORT).show()
-            return
-        }
+    private fun refreshOrders(showErrors: Boolean = true) {
+        if (!online || currentOrderId.isNotBlank() || orderFetchInProgress) return
+        orderFetchInProgress = true
         screenScope.launch {
             try {
                 val active = repository.activeDriverOrder()
                 if (active != null) {
                     currentOrderId = active.optString("id")
+                    dismissIncomingOrder(false)
                     renderActiveOrder(active)
                     navigateToActiveOrder(active)
                     return@launch
                 }
+
                 val orders = repository.availableOrders(activeServices)
+                val availableIds = linkedSetOf<String>()
                 for (i in 0 until orders.length()) {
                     val id = orders.optJSONObject(i)?.optString("id").orEmpty()
-                    if (id.isNotBlank() && knownOrderIds.add(id) && hasLoadedAvailableOrders) {
-                        orderAlertTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 1000)
+                    if (id.isNotBlank()) {
+                        availableIds.add(id)
+                        knownOrderIds.add(id)
                     }
                 }
-                hasLoadedAvailableOrders = true
                 while (knownOrderIds.size > 250) knownOrderIds.remove(knownOrderIds.first())
+
+                if (incomingOrderId.isNotBlank() && !availableIds.contains(incomingOrderId)) {
+                    dismissIncomingOrder(false)
+                }
+                if (incomingOrderId.isBlank()) {
+                    val nextOrder = (0 until orders.length())
+                        .asSequence()
+                        .mapNotNull { orders.optJSONObject(it) }
+                        .firstOrNull {
+                            val id = it.optString("id")
+                            id.isNotBlank() && !skippedOrderIds.contains(id)
+                        }
+                    if (nextOrder != null) showIncomingOrder(nextOrder)
+                }
+
                 ordersContainer.removeAllViews()
                 if (orders.length() == 0) {
                     ordersContainer.addView(text("Новых заказов пока нет", 14f, muted, false))
                 }
                 for (i in 0 until orders.length()) {
                     val order = orders.getJSONObject(i)
-                    if (skippedOrderIds.contains(order.optString("id"))) continue
+                    val orderId = order.optString("id")
+                    if (skippedOrderIds.contains(orderId)) continue
                     val pickup = order.optJSONObject("pickup") ?: JSONObject()
                     val destination = order.optJSONObject("destination") ?: JSONObject()
                     val card = LinearLayout(this@MainActivity).apply {
@@ -823,14 +846,14 @@ class MainActivity : Activity(), LocationListener {
                     card.addView(text("↓  ${destination.optString("address", "Назначение")}", 12f, ink, false))
                     val price = order.optInt("price_kzt", 0)
                     card.addView(text(if (price > 0) "$price ₸" else "Цена уточняется", 19f, navy, true))
-                    val orderId = order.optString("id")
                     val actions = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
                     val skip = Button(this@MainActivity).apply {
                         text = "ПРОПУСТИТЬ"; textSize = 12f; isAllCaps = false
                         setTextColor(navy); background = panel(Color.rgb(232, 236, 242), 14)
                         setOnClickListener {
-                            skippedOrderIds.add(orderId); card.visibility = View.GONE
-                            Toast.makeText(this@MainActivity, "Заказ пропущен", Toast.LENGTH_SHORT).show()
+                            skippedOrderIds.add(orderId)
+                            if (incomingOrderId == orderId) dismissIncomingOrder(false)
+                            card.visibility = View.GONE
                         }
                     }
                     val accept = Button(this@MainActivity).apply {
@@ -841,14 +864,117 @@ class MainActivity : Activity(), LocationListener {
                     actions.addView(skip, LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
                     actions.addView(accept, LinearLayout.LayoutParams(0, dp(46), 1f))
                     card.addView(actions)
-                    val params = LinearLayout.LayoutParams(-1, -2)
-                    params.topMargin = dp(8)
+                    val params = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
                     ordersContainer.addView(card, params)
                 }
             } catch (error: Exception) {
-                Toast.makeText(this@MainActivity, error.message ?: "Ошибка загрузки заказов", Toast.LENGTH_LONG).show()
+                if (showErrors) {
+                    Toast.makeText(this@MainActivity, error.message ?: "Ошибка загрузки заказов", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                orderFetchInProgress = false
             }
         }
+    }
+
+    private fun showIncomingOrder(order: JSONObject) {
+        if (!online || currentOrderId.isNotBlank() || incomingOrderId.isNotBlank()) return
+        val orderId = order.optString("id")
+        if (orderId.isBlank() || skippedOrderIds.contains(orderId)) return
+
+        incomingOrderId = orderId
+        incomingOrderPayload = order
+        val pickup = order.optJSONObject("pickup") ?: JSONObject()
+        val destination = order.optJSONObject("destination") ?: JSONObject()
+        val price = order.optInt("price_kzt", 0)
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = panel(Color.WHITE, 22)
+            elevation = dp(28).toFloat()
+        }
+        card.addView(text("НОВЫЙ ЗАКАЗ · ${serviceLabel(order.optString("service"))}", 13f, muted, true))
+        card.addView(text(pickup.optString("address", "Адрес подачи не указан"), 17f, navy, true).apply {
+            setPadding(0, dp(10), 0, dp(7))
+        })
+        card.addView(text("↓  ${destination.optString("address", "Адрес назначения не указан")}", 14f, ink, false))
+        card.addView(text(if (price > 0) "$price ₸" else "Цена уточняется", 25f, navy, true).apply {
+            setPadding(0, dp(12), 0, dp(4))
+        })
+        incomingOrderTimerLabel = text("Принять за 15 сек.", 14f, Color.rgb(190, 55, 45), true)
+        card.addView(incomingOrderTimerLabel)
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, 0)
+        }
+        val skip = Button(this).apply {
+            text = "ПРОПУСТИТЬ"
+            textSize = 12f
+            isAllCaps = false
+            setTextColor(navy)
+            background = panel(Color.rgb(232, 236, 242), 14)
+            setOnClickListener {
+                skippedOrderIds.add(orderId)
+                dismissIncomingOrder(false)
+                refreshOrders(false)
+            }
+        }
+        val accept = Button(this).apply {
+            text = "ПРИНЯТЬ"
+            textSize = 15f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = panel(Color.rgb(25, 130, 80), 15)
+            setOnClickListener { acceptOrder(orderId, this) }
+        }
+        actions.addView(skip, LinearLayout.LayoutParams(0, dp(50), 1f).apply { rightMargin = dp(7) })
+        actions.addView(accept, LinearLayout.LayoutParams(0, dp(50), 1f))
+        card.addView(actions)
+        incomingOrderCard = card
+        screenRoot.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply {
+            setMargins(dp(18), dp(60), dp(18), dp(60))
+        })
+
+        orderAlertTone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1800)
+        val voiceText = buildString {
+            append("Новый заказ. Подача: ")
+            append(pickup.optString("address", "адрес не указан"))
+            append(". Назначение: ")
+            append(destination.optString("address", "адрес не указан"))
+            if (price > 0) append(". Сумма: $price тенге")
+            append(". Примите заказ за пятнадцать секунд.")
+        }
+        navigationVoice?.speak(voiceText)
+        startIncomingOrderCountdown(orderId)
+    }
+
+    private fun startIncomingOrderCountdown(orderId: String) {
+        incomingOrderCountdownJob?.cancel()
+        incomingOrderCountdownJob = screenScope.launch {
+            for (seconds in 15 downTo 1) {
+                if (incomingOrderId != orderId) return@launch
+                incomingOrderTimerLabel?.text = "Принять за $seconds сек."
+                delay(1000)
+            }
+            if (incomingOrderId == orderId) {
+                skippedOrderIds.add(orderId)
+                dismissIncomingOrder(false)
+                refreshOrders(false)
+            }
+        }
+    }
+
+    private fun dismissIncomingOrder(markSkipped: Boolean) {
+        val id = incomingOrderId
+        if (markSkipped && id.isNotBlank()) skippedOrderIds.add(id)
+        incomingOrderCountdownJob?.cancel()
+        incomingOrderCountdownJob = null
+        incomingOrderCard?.let { screenRoot.removeView(it) }
+        incomingOrderCard = null
+        incomingOrderTimerLabel = null
+        incomingOrderPayload = null
+        incomingOrderId = ""
     }
 
     private fun navigateToActiveOrder(order: JSONObject) {
@@ -877,21 +1003,33 @@ class MainActivity : Activity(), LocationListener {
         val pickup = order.optJSONObject("pickup") ?: JSONObject()
         val destination = order.optJSONObject("destination") ?: JSONObject()
         val status = order.optString("status")
+        val pickupAddress = pickup.optString("address", "Адрес подачи не указан")
+        val destinationAddress = destination.optString("address", "Адрес назначения не указан")
+        val price = order.optInt("price_kzt", 0)
+
         tripInProgress = status == "inProgress"
         updateTripChrome()
-        activeOrderPanel.visibility=if(status=="completed"||status=="cancelled")View.GONE else View.VISIBLE
-        activeOrderAddress.text="Назначение: "+destination.optString("address","Адрес назначения не указан")
+        activeOrderPanel.visibility = if (status == "completed" || status == "cancelled") View.GONE else View.VISIBLE
+
+        val panelAddress = when (status) {
+            "accepted" -> "Подача: $pickupAddress"
+            "driverArriving" -> "Ожидание клиента · $pickupAddress"
+            "inProgress" -> "Назначение: $destinationAddress"
+            else -> destinationAddress
+        }
+        activeOrderAddress.text = panelAddress
+
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = panel(Color.rgb(246, 248, 251), 18)
         }
         card.addView(text("АКТИВНЫЙ ЗАКАЗ", 11f, muted, true))
-        card.addView(text(pickup.optString("address", "Точка подачи"), 13f, navy, true))
-        card.addView(text("↓  ${destination.optString("address", "Назначение")}", 12f, ink, false))
-        val price = order.optInt("price_kzt", 0)
+        card.addView(text(pickupAddress, 13f, navy, true))
+        card.addView(text("↓  $destinationAddress", 12f, ink, false))
         if (price > 0) card.addView(text("$price ₸", 17f, navy, true))
         ordersContainer.addView(card)
+
         val next = when (status) {
             "accepted" -> "driverArriving"
             "driverArriving" -> "inProgress"
@@ -899,18 +1037,17 @@ class MainActivity : Activity(), LocationListener {
             else -> ""
         }
         if (next.isNotBlank()) {
-            val actionLabel = when (next) {
+            activeOrderAction.text = when (next) {
                 "driverArriving" -> "НА МЕСТЕ"
                 "inProgress" -> "ПОЕХАЛИ"
-                else -> "ЗАВЕРШИТЬ ЗАКАЗ"
+                else -> "ЗАВЕРШИТЬ ЗАКАЗ • $price ₸"
             }
-            activeOrderAction.text=actionLabel
-            activeOrderAction.tag=next
-            activeOrderAction.isEnabled=true
+            activeOrderAction.tag = next
+            activeOrderAction.isEnabled = true
         }
         if (status == "completed") {
             ordersContainer.addView(text("ЗАКАЗ ЗАВЕРШЁН", 15f, Color.rgb(35, 145, 85), true))
-            ordersContainer.addView(text("К оплате: " + order.optInt("price_kzt", 0) + " ₸", 18f, navy, true))
+            ordersContainer.addView(text("К оплате: $price ₸", 18f, navy, true))
         } else if (currentOrderId.isNotBlank()) {
             ordersContainer.addView(Button(this).apply {
                 text = "ОТМЕНИТЬ ЗАКАЗ"
@@ -948,34 +1085,53 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun acceptOrder(orderId: String, button: Button) {
+        if (currentOrderId.isNotBlank()) return
         button.isEnabled = false
+        incomingOrderCountdownJob?.cancel()
         screenScope.launch {
             try {
                 val order = repository.acceptOrder(orderId)
+                dismissIncomingOrder(false)
                 currentOrderId = orderId
                 activeSectionDialog?.dismiss()
                 renderActiveOrder(order)
                 navigateToActiveOrder(order)
             } catch (error: Exception) {
                 button.isEnabled = true
+                if (incomingOrderId == orderId) startIncomingOrderCountdown(orderId)
                 Toast.makeText(this@MainActivity, error.message ?: "Не удалось принять заказ", Toast.LENGTH_LONG).show()
             }
         }
     }
 
     private fun performActiveOrderAction() {
-        val next=activeOrderAction.tag as? String?:return
-        if(currentOrderId.isBlank())return
-        activeOrderAction.isEnabled=false
-        screenScope.launch { try {
-            val result=repository.updateOrderStatus(currentOrderId,next)
-            if(next=="completed") {
-                val amount=result.optInt("price_kzt",0)
-                Toast.makeText(this@MainActivity,"Заказ завершён. К оплате: $amount ₸",Toast.LENGTH_LONG).show()
-                currentOrderId="";pendingOrderTarget=null;tripInProgress=false;activeOrderPanel.visibility=View.GONE;clearNavigationRoute();ordersContainer.removeAllViews()
-                if(online)refreshOrders()
-            } else { renderActiveOrder(result);navigateToActiveOrder(result) }
-        } catch(error:Exception) { activeOrderAction.isEnabled=true;Toast.makeText(this@MainActivity,error.message?:"Ошибка статуса",Toast.LENGTH_LONG).show() } }
+        val next = activeOrderAction.tag as? String ?: return
+        if (currentOrderId.isBlank()) return
+        activeOrderAction.isEnabled = false
+        screenScope.launch {
+            try {
+                val result = repository.updateOrderStatus(currentOrderId, next)
+                if (next == "completed") {
+                    val amount = result.optInt("price_kzt", 0)
+                    currentOrderId = ""
+                    pendingOrderTarget = null
+                    tripInProgress = false
+                    activeOrderPanel.visibility = View.GONE
+                    ordersContainer.removeAllViews()
+                    clearNavigationRoute()
+                    refreshDriverBalance()
+                    Toast.makeText(this@MainActivity, "Заказ завершён. Начислено: $amount ₸", Toast.LENGTH_LONG).show()
+                    updateTripChrome()
+                    if (online) refreshOrders(false)
+                } else {
+                    renderActiveOrder(result)
+                    navigateToActiveOrder(result)
+                }
+            } catch (error: Exception) {
+                activeOrderAction.isEnabled = true
+                Toast.makeText(this@MainActivity, error.message ?: "Ошибка статуса", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun addStatusButton(label: String, status: String) {
@@ -1047,7 +1203,7 @@ class MainActivity : Activity(), LocationListener {
                 if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
                     online=true;updateTripChrome();onlineButton.text="УЙТИ С ЛИНИИ";startLocationUpdates()
                     val fix=awaitFreshGpsFix()
-                    if(fix!=null){repository.setPresence(true,activeServices);presenceSynced=true;startOrderPolling();refreshOrders()}
+                    if(fix!=null){repository.setPresence(true,activeServices);presenceSynced=true;startOrderPolling();refreshOrders(false);refreshDriverBalance()}
                     else Toast.makeText(this@MainActivity,"На линии · ожидается точный GPS",Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
@@ -1068,8 +1224,8 @@ class MainActivity : Activity(), LocationListener {
         polling = true
         screenScope.launch {
             while (polling && online) {
-                delay(8000)
-                if (polling && online && currentOrderId.isBlank()) refreshOrders()
+                delay(2500)
+                if (polling && online && currentOrderId.isBlank()) refreshOrders(false)
             }
         }
     }
@@ -1297,7 +1453,7 @@ class MainActivity : Activity(), LocationListener {
         if (online && !presenceSynced) {
             presenceSynced = true
             screenScope.launch {
-                try { repository.setPresence(true, activeServices); startOrderPolling() }
+                try { repository.setPresence(true, activeServices); startOrderPolling(); refreshOrders(false) }
                 catch (_: Exception) { presenceSynced = false }
             }
         }
@@ -1391,5 +1547,5 @@ class MainActivity : Activity(), LocationListener {
     override fun onStop() { mapView.onStop(); super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
-    override fun onDestroy() { polling = false; navigationVoice?.release(); navigationVoice = null; navigationManager.close(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; orderAlertTone.release(); mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { polling = false; dismissIncomingOrder(false); navigationVoice?.release(); navigationVoice = null; navigationManager.close(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; orderAlertTone.release(); mapView.onDestroy(); super.onDestroy() }
 }
