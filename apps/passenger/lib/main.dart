@@ -279,11 +279,13 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       try {
         final params = <String, String>{
           'q': query.trim(),
-          'limit': '12',
+          'limit': '20',
           'lang': 'ru',
           'lat': center.latitude.toString(),
           'lon': center.longitude.toString(),
-          'zoom': '12',
+          'zoom': '14',
+          'location_bias_scale': '0.1',
+          if (localOnly) 'countrycode': 'KZ',
           if (localOnly) 'bbox': '68.5,41.5,70.8,43.2',
         };
         final uri = Uri.https('photon.komoot.io', '/api/', params);
@@ -359,7 +361,13 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         )),
       );
     }
-    if (_addressSuggestions.isEmpty) return const SizedBox.shrink();
+    if (_addressSuggestions.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(42, 8, 8, 10),
+        child: Text('Адреса не найдены. Продолжайте ввод или проверьте написание.',
+            style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+      );
+    }
     return Container(
       constraints: const BoxConstraints(maxHeight: 230),
       margin: const EdgeInsets.only(bottom: 7, left: 34, right: 4),
@@ -1444,7 +1452,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                   ),
                 ),
                 const SizedBox(height: 5),
-                GestureDetector(onTap: () => _openMapPicker(destination: false), child: _addressField(
+                _addressField(
                   label: 'Откуда • точка A', controller: _from, icon: Icons.trip_origin_rounded,
                   color: const Color(0xFF159447), onSearch: _searchFrom,
                   onChanged: (value) => _onAddressChanged(value, destination: false),
@@ -1453,10 +1461,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                     onPressed: () => _openMapPicker(destination: false),
                     icon: const Icon(Icons.map_outlined, size: 21),
                   ),
-                )),
                 _suggestionsPanel(destination: false),
                 const Divider(height: 1),
-                GestureDetector(onTap: () => _openMapPicker(destination: true), child: _addressField(
+                _addressField(
                   label: 'Куда • точка B', controller: _to, icon: Icons.location_on_rounded,
                   color: const Color(0xFFD83232), onSearch: _searchDestination,
                   onChanged: (value) => _onAddressChanged(value, destination: true),
@@ -1474,7 +1481,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                       icon: Icon(_addStop ? Icons.remove_circle_outline : Icons.add_circle_outline, size: 20),
                     ),
                   ]),
-                )),
+                ),
                 _suggestionsPanel(destination: true),
                 if (_addStop) ...[
                   const Divider(height: 1),
