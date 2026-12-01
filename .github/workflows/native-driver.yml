@@ -65,7 +65,7 @@ jobs:
 
           rootProject.name = "BAKE-Taxi-Native-Driver"
           EOF
-          printf 'android.useAndroidX=true\n' > driver/gradle.properties
+          printf 'android.useAndroidX=true\norg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8\nkotlin.compiler.execution.strategy=in-process\n' > driver/gradle.properties
 
       - name: Build and validate standalone Kotlin APK
         shell: bash
