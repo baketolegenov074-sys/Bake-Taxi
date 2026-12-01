@@ -248,6 +248,18 @@ class DevBakeApiRepository implements BakeOrderRepository {
     return _orderFromApi(json);
   }
 
+  @override
+  Future<BakeOrderRequest> updateDriverLocation({
+    required String orderId,
+    required double latitude,
+    required double longitude,
+    required double bearing,
+  }) async {
+    throw const BakeApiException(
+      'Публикация GPS водителя доступна через Supabase.',
+    );
+  }
+
   void close() => _client.close();
 }
 
