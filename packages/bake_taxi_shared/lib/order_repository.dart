@@ -21,6 +21,13 @@ abstract interface class BakeTaxiOrderRepository {
     required Set<BakeTaxiServiceType> services,
   });
 
+  Future<void> updateDriverLocation({
+    required String orderId,
+    required double latitude,
+    required double longitude,
+    required double bearing,
+  });
+
   Future<BakeTaxiOrderRequest> acceptOrder({required String orderId});
 
   Future<BakeTaxiOrderRequest> boostOrder({required String orderId, int amountKzt = 250});
@@ -201,6 +208,26 @@ class DevBakeTaxiApiRepository implements BakeTaxiOrderRepository {
         body: jsonEncode({
           'isOnline': isOnline,
           'services': services.map((service) => service.name).toList(),
+        }),
+      ),
+    );
+  }
+
+  @override
+  Future<void> updateDriverLocation({
+    required String orderId,
+    required double latitude,
+    required double longitude,
+    required double bearing,
+  }) async {
+    await _send(
+      (headers) => _client.patch(
+        _uri('/v1/driver/orders/$orderId/location'),
+        headers: headers,
+        body: jsonEncode({
+          'latitude': latitude,
+          'longitude': longitude,
+          'bearing': bearing,
         }),
       ),
     );
