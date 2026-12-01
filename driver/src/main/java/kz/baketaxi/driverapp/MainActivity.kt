@@ -219,10 +219,33 @@ class MainActivity : Activity(), LocationListener {
 
         bottomPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(13), dp(10), dp(13), dp(8))
+            setPadding(dp(14), dp(7), dp(14), dp(8))
             background = panel(Color.WHITE, 24)
             elevation = dp(18).toFloat()
         }
+        val handle = View(this).apply {
+            background = panel(Color.rgb(205, 211, 220), 5)
+            setOnClickListener { setDriverPanelExpanded(!panelExpanded) }
+        }
+        bottomPanel.addView(handle, LinearLayout.LayoutParams(dp(38), dp(5)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(9)
+        })
+        bottomPanel.setOnTouchListener(object : View.OnTouchListener {
+            private var startY = 0f
+            override fun onTouch(v: View, event: android.view.MotionEvent): Boolean {
+                when (event.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> { startY = event.rawY; return true }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        val delta = event.rawY - startY
+                        if (kotlin.math.abs(delta) > dp(35)) setDriverPanelExpanded(delta < 0)
+                        else if (v == bottomPanel) setDriverPanelExpanded(!panelExpanded)
+                        return true
+                    }
+                }
+                return true
+            }
+        })
         val status = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -251,8 +274,8 @@ class MainActivity : Activity(), LocationListener {
             addView(tabContent)
         }
         bottomPanel.addView(tabScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            topMargin = dp(5)
-            bottomMargin = dp(4)
+            topMargin = dp(7)
+            bottomMargin = dp(6)
         })
 
         val tabs = LinearLayout(this).apply {
@@ -271,7 +294,7 @@ class MainActivity : Activity(), LocationListener {
         tabs.addView(tab("Деньги", "money"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
         tabs.addView(tab("Профиль", "profile"), LinearLayout.LayoutParams(0, dp(44), 1f))
         bottomPanel.addView(tabs)
-        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(320), Gravity.BOTTOM).apply {
+        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(204), Gravity.BOTTOM).apply {
             setMargins(dp(8), 0, dp(8), dp(10))
         })
 
@@ -282,11 +305,12 @@ class MainActivity : Activity(), LocationListener {
 
     private fun setDriverPanelExpanded(expanded: Boolean) {
         panelExpanded = expanded
-        tabContent.visibility = View.VISIBLE
+        tabContent.visibility = if (expanded) View.VISIBLE else View.GONE
         bottomPanel.layoutParams = (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply {
-            height = dp(320)
+            height = dp(if (expanded) 430 else 204)
             gravity = Gravity.BOTTOM
         }
+        bottomPanel.requestLayout()
     }
 
     private fun selectDriverTab(tab: String) {
@@ -342,7 +366,7 @@ class MainActivity : Activity(), LocationListener {
                 tabContent.addView(Button(this).apply { text = "УДАЛИТЬ АККАУНТ"; setOnClickListener { confirmAccountDeletion() } })
             }
         }
-        setDriverPanelExpanded(true)
+        setDriverPanelExpanded(false)
     }
 
     private fun confirmSignOut() {
@@ -791,6 +815,7 @@ class MainActivity : Activity(), LocationListener {
                 currentOrderId = orderId
                 selectDriverTab("orders")
                 renderActiveOrder(order)
+                setDriverPanelExpanded(true)
                 navigateToActiveOrder(order)
             } catch (error: Exception) {
                 button.isEnabled = true
@@ -803,6 +828,7 @@ class MainActivity : Activity(), LocationListener {
         val button = Button(this).apply {
             text = label
             textSize = 15f
+            minHeight = dp(52)
             setTextColor(Color.WHITE)
             background = panel(Color.rgb(25, 105, 190), 16)
             setOnClickListener {
