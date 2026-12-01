@@ -32,6 +32,9 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
@@ -65,7 +68,12 @@ class MainActivity : Activity(), LocationListener {
     private var navigationLanguage = "ru"
     private lateinit var onlineLabel: TextView
     private lateinit var speedLabel: TextView
+    private lateinit var speedLimitLabel: TextView
     private lateinit var balanceLabel: TextView
+    private var speedLimitKmh: Int = 60
+    private var lastSpeedLimitLookupAt: Long = 0L
+    private var lastSpeedLimitLookupLocation: Location? = null
+    private var speedLimitLookupInProgress: Boolean = false
     private var locationManager: LocationManager? = null
     private val permissionCode = 701
     private val prefs: SharedPreferences by lazy { getSharedPreferences("bake_driver_native", MODE_PRIVATE) }
@@ -113,6 +121,7 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = navy
         window.navigationBarColor = Color.WHITE
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
@@ -134,6 +143,7 @@ class MainActivity : Activity(), LocationListener {
 
     private fun buildScreen(savedInstanceState: Bundle?) {
         val root = FrameLayout(this)
+        ordersContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         mapView = MapView(this)
         mapView.onCreate(savedInstanceState)
         root.addView(mapView, FrameLayout.LayoutParams(-1, -1))
@@ -165,8 +175,20 @@ class MainActivity : Activity(), LocationListener {
         topHud.addView(topLeft, LinearLayout.LayoutParams(0, -2, 1f))
         balanceLabel = text("Баланс  — ₸", 12f, navy, true)
         topHud.addView(balanceLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
+        val speedAndLimit = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         speedLabel = text("0\nкм/ч", 16f, Color.rgb(25, 91, 165), true).apply { gravity = Gravity.CENTER; minWidth = dp(48) }
-        topHud.addView(speedLabel)
+        speedAndLimit.addView(speedLabel, LinearLayout.LayoutParams(dp(48), -2))
+        speedLimitLabel = text("60", 14f, Color.rgb(211, 45, 45), true).apply {
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.WHITE)
+                setStroke(dp(3), Color.rgb(220, 35, 35))
+            }
+        }
+        speedAndLimit.addView(speedLimitLabel, LinearLayout.LayoutParams(dp(43), dp(43)).apply { leftMargin = dp(4) })
+        topHud.addView(speedAndLimit)
         root.addView(topHud, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(9), dp(8), dp(9), 0) })
         searchInput = EditText(this).apply {
             hint = "Куда едем? Введите адрес"; isSingleLine = true; textSize = 14f
@@ -308,6 +330,17 @@ class MainActivity : Activity(), LocationListener {
         })
 
         setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
+            val systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            (topHud.layoutParams as FrameLayout.LayoutParams).apply { topMargin = systemBars.top + dp(8) }
+                .also { topHud.layoutParams = it }
+            (navigationCard.layoutParams as FrameLayout.LayoutParams).apply { topMargin = systemBars.top + dp(86) }
+                .also { navigationCard.layoutParams = it }
+            (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = systemBars.bottom + dp(5) }
+                .also { bottomPanel.layoutParams = it }
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(root)
         selectDriverTab("map")
         setDriverPanelExpanded(false)
     }
@@ -390,7 +423,6 @@ class MainActivity : Activity(), LocationListener {
             "orders" -> {
                 heading("РАБОЧИЙ ЭКРАН", if (currentOrderId.isBlank()) "Заказы рядом" else "Текущий заказ",
                     if (online) "Вы на линии · новые заявки поступают автоматически" else "Выйдите на линию, чтобы получать заказы")
-                ordersContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                 tabContent.addView(ordersContainer)
                 if (currentOrderId.isNotBlank()) {
                     screenScope.launch {
@@ -1251,7 +1283,7 @@ class MainActivity : Activity(), LocationListener {
         val previous = lastGpsLocation
         if (previous != null && location.elapsedRealtimeNanos <= previous.elapsedRealtimeNanos) return
         lastGpsLocation = Location(location)
-        speedLabel.text = "${(location.speed * 3.6f).toInt().coerceAtLeast(0)}\nкм/ч"
+        updateSpeedLimit(location)
         updateNavigationGuidance(location)
         mapEngine.updateRealLocation(location)
         if (selectedRoute != null) {
@@ -1282,14 +1314,53 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
+    private fun updateSpeedLimit(location: Location) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val previous = lastSpeedLimitLookupLocation
+        val movedMeters = previous?.distanceTo(location) ?: Float.MAX_VALUE
+        if (!speedLimitLookupInProgress &&
+            (lastSpeedLimitLookupAt == 0L || now - lastSpeedLimitLookupAt >= 20_000L || movedMeters >= 100f)
+        ) {
+            speedLimitLookupInProgress = true
+            lastSpeedLimitLookupAt = now
+            lastSpeedLimitLookupLocation = Location(location)
+            screenScope.launch {
+                val detectedLimit = try {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        navigationManager.fetchSpeedLimit(location.latitude, location.longitude)
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+                speedLimitKmh = detectedLimit?.takeIf { it in 10..150 } ?: 60
+                speedLimitLookupInProgress = false
+                lastGpsLocation?.let { updateSpeedViews(it) }
+            }
+        }
+        updateSpeedViews(location)
+    }
+
+    private fun updateSpeedViews(location: Location) {
+        val currentSpeedKmh = (location.speed * 3.6f).toInt().coerceAtLeast(0)
+        speedLabel.text = "$currentSpeedKmh\nкм/ч"
+        speedLabel.setTextColor(
+            if (currentSpeedKmh > speedLimitKmh) Color.rgb(210, 35, 35)
+            else Color.rgb(25, 91, 165)
+        )
+        speedLimitLabel.text = speedLimitKmh.toString()
+    }
+
     private fun moveToLastLocation() {
         try {
             val manager = locationManager ?: return
             if (!hasLocationPermission()) { requestLocationPermission(); return }
             val last = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-            if (last == null || !last.hasAccuracy() || last.accuracy > 35f) {
+            if (last == null || !last.hasAccuracy() || last.accuracy > 35f || System.currentTimeMillis() - last.time > 30_000L) {
                 Toast.makeText(this, "Ожидание координат GPS", Toast.LENGTH_SHORT).show()
             } else {
+                lastGpsLocation = Location(last)
+                updateSpeedLimit(last)
+                mapEngine.updateRealLocation(last)
                 map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(
                     LatLng(last.latitude, last.longitude), 16.0
                 ))
