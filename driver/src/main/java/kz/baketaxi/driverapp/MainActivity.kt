@@ -64,6 +64,8 @@ class MainActivity : Activity(), LocationListener {
     private var previousStepDistance: Float? = null
     private var navigationLanguage = "ru"
     private lateinit var onlineLabel: TextView
+    private lateinit var speedLabel: TextView
+    private lateinit var balanceLabel: TextView
     private var locationManager: LocationManager? = null
     private val permissionCode = 701
     private val prefs: SharedPreferences by lazy { getSharedPreferences("bake_driver_native", MODE_PRIVATE) }
@@ -104,6 +106,7 @@ class MainActivity : Activity(), LocationListener {
     private var rerouteInProgress = false
     private var pendingOrderTarget: LatLng? = null
     private val knownOrderIds = linkedSetOf<String>()
+    private val skippedOrderIds = linkedSetOf<String>()
     private var hasLoadedAvailableOrders = false
     private val orderAlertTone = ToneGenerator(AudioManager.STREAM_ALARM, 85)
     private lateinit var searchInput: EditText
@@ -143,47 +146,32 @@ class MainActivity : Activity(), LocationListener {
             map?.uiSettings?.isAttributionEnabled = true
         })
 
-        val search = LinearLayout(this).apply {
+        val topHud = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(3), dp(8), dp(3))
+            setPadding(dp(10), dp(7), dp(10), dp(7))
             background = panel(Color.WHITE, 18)
-            elevation = dp(8).toFloat()
+            elevation = dp(9).toFloat()
         }
+        val topLeft = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        onlineLabel = text("○  Вы не на линии", 11f, muted, true)
+        topLeft.addView(onlineLabel)
+        onlineButton = Button(this).apply {
+            text = "НА ЛИНИЮ"; textSize = 11f; isAllCaps = false; minHeight = dp(34)
+            setPadding(dp(10), 0, dp(10), 0); setTextColor(navy); background = panel(gold, 13)
+            setOnClickListener { toggleOnline() }
+        }
+        topLeft.addView(onlineButton, LinearLayout.LayoutParams(-2, dp(34)).apply { topMargin = dp(3) })
+        topHud.addView(topLeft, LinearLayout.LayoutParams(0, -2, 1f))
+        balanceLabel = text("Баланс  — ₸", 12f, navy, true)
+        topHud.addView(balanceLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
+        speedLabel = text("0\nкм/ч", 16f, Color.rgb(25, 91, 165), true).apply { gravity = Gravity.CENTER; minWidth = dp(48) }
+        topHud.addView(speedLabel)
+        root.addView(topHud, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(9), dp(8), dp(9), 0) })
         searchInput = EditText(this).apply {
-            hint = "Куда едем? Введите адрес"
-            isSingleLine = true
-            textSize = 14f
-            setBackgroundColor(Color.TRANSPARENT)
+            hint = "Куда едем? Введите адрес"; isSingleLine = true; textSize = 14f
+            setPadding(dp(10), 0, dp(10), 0); setBackgroundColor(Color.TRANSPARENT)
         }
-        search.addView(searchInput, LinearLayout.LayoutParams(0, dp(46), 1f))
-        search.addView(Button(this).apply {
-            text = "НАЙТИ"
-            setTextColor(Color.WHITE)
-            background = panel(Color.rgb(25, 91, 165), 14)
-            setOnClickListener { searchAddress(searchInput.text.toString()) }
-        }, LinearLayout.LayoutParams(dp(82), dp(42)))
-        root.addView(search, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
-            setMargins(dp(10), dp(10), dp(88), 0)
-        })
-        val incomeShortcut = TextView(this).apply {
-            text = "₸\nДоход"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setTextColor(navy)
-            setTypeface(typeface, Typeface.BOLD)
-            background = panel(Color.WHITE, 16)
-            elevation = dp(8).toFloat()
-            setPadding(dp(5), dp(4), dp(5), dp(4))
-            contentDescription = "Открыть раздел доходов"
-            setOnClickListener {
-                selectDriverTab("money")
-                setDriverPanelExpanded(true)
-            }
-        }
-        root.addView(incomeShortcut, FrameLayout.LayoutParams(dp(66), dp(52), Gravity.TOP or Gravity.END).apply {
-            setMargins(0, dp(10), dp(10), 0)
-        })
 
         navigationCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -283,40 +271,16 @@ class MainActivity : Activity(), LocationListener {
                 return true
             }
         })
-        val status = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        labels.addView(text("BAKE TAXI", 17f, navy, true))
-        onlineLabel = text("●  Вы не на линии", 11f, muted, true)
-        labels.addView(onlineLabel)
-        status.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
-        onlineButton = Button(this).apply {
-            text = "НА ЛИНИЮ"
-            textSize = 12f
-            isAllCaps = false
-            setPadding(dp(14), 0, dp(14), 0)
-            setTextColor(navy)
-            background = panel(gold, 16)
-            setOnClickListener { toggleOnline() }
-        }
-        status.addView(onlineButton, LinearLayout.LayoutParams(-2, dp(42)))
-        bottomPanel.addView(status)
-
-        gpsLabel = text("⌖  GPS: ожидание координат", 10f, muted, false).apply {
-            setPadding(dp(2), dp(5), 0, dp(2))
-        }
+        gpsLabel = text("GPS: ожидание координат", 9f, muted, false).apply { setPadding(dp(2), dp(2), 0, 0) }
         bottomPanel.addView(gpsLabel)
-
         tabContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         tabScrollPanel = android.widget.ScrollView(this).apply {
             isFillViewport = false
             addView(tabContent)
         }
-        bottomPanel.addView(tabScrollPanel, LinearLayout.LayoutParams(-1, dp(140)).apply {
-            topMargin = dp(7)
-            bottomMargin = dp(6)
+        bottomPanel.addView(tabScrollPanel, LinearLayout.LayoutParams(-1, dp(42)).apply {
+            topMargin = dp(3)
+            bottomMargin = dp(3)
         })
 
         val tabs = LinearLayout(this).apply {
@@ -335,17 +299,17 @@ class MainActivity : Activity(), LocationListener {
             background = panel(Color.rgb(246, 248, 251), 16)
             setOnClickListener { selectDriverTab(id) }
         }.also { driverTabButtons[id] = it }
-        tabs.addView(tab("▣", "Заказы", "orders"), LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
-        tabs.addView(tab("₸", "Доход", "money"), LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
-        tabs.addView(tab("●", "Профиль", "profile"), LinearLayout.LayoutParams(0, dp(46), 1f))
+        tabs.addView(tab("⌖", "Карта", "map"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(3) })
+        tabs.addView(tab("▣", "Заказы", "orders"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(3) })
+        tabs.addView(tab("₸", "Доход", "money"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(3) })
+        tabs.addView(tab("●", "Профиль", "profile"), LinearLayout.LayoutParams(0, dp(44), 1f))
         bottomPanel.addView(tabs)
-        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(238), Gravity.BOTTOM).apply {
-            setMargins(dp(8), 0, dp(8), dp(8))
+        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(154), Gravity.BOTTOM).apply {
+            setMargins(dp(8), 0, dp(8), dp(5))
         })
 
         setContentView(root)
-        selectDriverTab("orders")
-        // Start with the map-first compact driver sheet, not the expanded white panel.
+        selectDriverTab("map")
         setDriverPanelExpanded(false)
     }
 
@@ -353,11 +317,11 @@ class MainActivity : Activity(), LocationListener {
         panelExpanded = expanded
         tabContent.visibility = View.VISIBLE
         tabScrollPanel.layoutParams = (tabScrollPanel.layoutParams as LinearLayout.LayoutParams).apply {
-            height = if (expanded) 0 else dp(112)
+            height = if (expanded) 0 else dp(42)
             weight = if (expanded) 1f else 0f
         }
         bottomPanel.layoutParams = (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply {
-            height = dp(if (expanded) 460 else 238)
+            height = dp(if (expanded) 520 else 154)
             gravity = Gravity.BOTTOM
         }
         bottomPanel.requestLayout()
