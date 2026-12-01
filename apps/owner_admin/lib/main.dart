@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:jibek_shared/jibek_shared.dart';
+import 'package:bake_shared/bake_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'permissions/startup_permissions.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initializeJibekSupabase();
+  await initializeBakeSupabase();
   runApp(const BakeTaxiOwnerApp());
 }
 
