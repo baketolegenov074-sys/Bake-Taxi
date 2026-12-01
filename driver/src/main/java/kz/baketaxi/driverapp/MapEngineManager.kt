@@ -23,6 +23,7 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.*
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.sources.GeoJsonSource
@@ -117,7 +118,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    s.addImage("bake-navigation-arrow",arrowBitmap)
    s.addSource(GeoJsonSource("gps-position-source"))
    s.addLayer(SymbolLayer("gps-position-layer","gps-position-source").withProperties(
-    iconImage("bake-navigation-arrow"),iconSize(0.78f),iconRotate(get("bearing")),
+    iconImage("bake-navigation-arrow"),iconSize(0.78f),iconRotate(Expression.get("bearing")),
     iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),iconAnchor(Property.ICON_ANCHOR_CENTER),
     iconAllowOverlap(true),iconIgnorePlacement(true)
    ))
