@@ -90,6 +90,13 @@ class NativeSupabaseRepository(private val context: Context) {
         JSONArray(execute(authRequest(path).get().build()))
     }
 
+    suspend fun driverBalance(): Long = withContext(Dispatchers.IO) {
+        val id = ensureAnonymousSession()
+        val path = "/rest/v1/taxi_drivers?user_id=eq.$id&select=balance_kzt&limit=1"
+        val rows = JSONArray(execute(authRequest(path).get().build()))
+        if (rows.length() == 0) 0L else rows.getJSONObject(0).optLong("balance_kzt", 0L)
+    }
+
     suspend fun activeDriverOrder(): JSONObject? = withContext(Dispatchers.IO) {
         val id = ensureAnonymousSession()
         val path = "/rest/v1/taxi_orders?driver_id=eq.$id&status=in.(accepted,driverArriving,inProgress)&select=*&limit=1"
