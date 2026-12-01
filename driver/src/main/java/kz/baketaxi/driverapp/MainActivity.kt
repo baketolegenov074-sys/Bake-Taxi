@@ -18,6 +18,8 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Spinner
+import android.widget.AdapterView
 import android.widget.Toast
 import android.widget.CheckBox
 import android.widget.EditText
@@ -281,34 +283,32 @@ class MainActivity : Activity(), LocationListener {
         navigationCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(5), dp(10), dp(5))
+            setPadding(dp(6), dp(6), dp(9), dp(6))
             background = panel(Color.WHITE, 14)
             elevation = dp(8).toFloat()
             visibility = View.GONE
         }
         navigationIconLabel = TextView(this).apply {
             text = "↑"
-            textSize = 29f
+            textSize = 25f
             gravity = Gravity.CENTER
+            includeFontPadding = false
             setTextColor(Color.WHITE)
-            background = panel(Color.rgb(25, 105, 190), 13)
+            background = panel(Color.rgb(25, 105, 190), 11)
         }
-        navigationIconLabel = TextView(this).apply { text = "↑"; textSize = 27f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); background = panel(Color.rgb(25,105,190),11) }
-        navigationCard.addView(navigationIconLabel, LinearLayout.LayoutParams(dp(38),dp(38)).apply { rightMargin=dp(8) })
-        navigationLabel = text("",15f,ink,true).apply { visibility=View.VISIBLE; maxLines = 2 }
-        navigationStreetLabel = text("",12f,muted,false).apply { visibility=View.VISIBLE; maxLines = 1 }
-        navigationNextLabel = text("",11f,muted,false).apply { visibility=View.VISIBLE; maxLines = 1 }
-        navigationDistanceLabel = text("—",16f,Color.rgb(25,91,165),true)
-        val guidanceTextColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
+        navigationCard.addView(navigationIconLabel, LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(6) })
+        // Keep instruction strings for voice/accessibility; the map overlay shows only arrow + distance.
+        navigationLabel = text("", 1f, ink, true).apply { visibility = View.GONE }
+        navigationStreetLabel = text("", 1f, muted, false).apply { visibility = View.GONE }
+        navigationNextLabel = text("", 1f, muted, false).apply { visibility = View.GONE }
+        navigationDistanceLabel = text("—", 14f, Color.rgb(25, 91, 165), true).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
         }
-        guidanceTextColumn.addView(navigationLabel)
-        guidanceTextColumn.addView(navigationStreetLabel)
-        guidanceTextColumn.addView(navigationNextLabel)
-        navigationCard.addView(guidanceTextColumn, LinearLayout.LayoutParams(0, -2, 1f))
-        navigationCard.addView(navigationDistanceLabel)
-        root.addView(navigationCard,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.START).apply { setMargins(dp(10),dp(86),0,0) })
+        navigationCard.addView(navigationDistanceLabel, LinearLayout.LayoutParams(-2, dp(34)))
+        root.addView(navigationCard, FrameLayout.LayoutParams(dp(112), dp(48), Gravity.TOP or Gravity.START).apply {
+            setMargins(dp(10), dp(54), 0, 0)
+        })
 
         // Yandex-style floating map controls: zoom and GPS stay together at
         // the vertical center of the right edge, independent of the bottom sheet.
@@ -338,6 +338,16 @@ class MainActivity : Activity(), LocationListener {
         clearRouteButton = roundControl("×","Сбросить маршрут"){ clearNavigationRoute() }.apply { visibility = View.GONE }
         controls.addView(clearRouteButton,LinearLayout.LayoutParams(dp(48),dp(48)).apply{topMargin=dp(9)})
         root.addView(controls, FrameLayout.LayoutParams(dp(56), -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            rightMargin = dp(10)
+        })
+        val searchSettingsButton = roundControl("☰", "Настройки поиска") {
+            showSearchSettings()
+        }.apply {
+            textSize = 22f
+            contentDescription = "Открыть настройки поиска"
+        }
+        root.addView(searchSettingsButton, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.TOP).apply {
+            topMargin = dp(58)
             rightMargin = dp(10)
         })
 
@@ -425,7 +435,8 @@ class MainActivity : Activity(), LocationListener {
             (topHud.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(8) }
                 .also { topHud.layoutParams = it }
             (mapSearchRow.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(78) }.also { mapSearchRow.layoutParams = it }
-            (navigationCard.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(132) }.also { navigationCard.layoutParams = it }
+            (navigationCard.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(54) }.also { navigationCard.layoutParams = it }
+            (searchSettingsButton.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(58) }.also { searchSettingsButton.layoutParams = it }
             (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(5) }.also { bottomPanel.layoutParams = it }
             (routePreviewPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(74) }.also { routePreviewPanel.layoutParams = it }
             (activeOrderPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(70) }.also { activeOrderPanel.layoutParams = it }
@@ -812,7 +823,7 @@ class MainActivity : Activity(), LocationListener {
 
         val instruction = if (navigationLanguage == "kk") step.instructionKazakh else step.instruction
         navigationLabel.text = instruction
-        navigationStreetLabel.text = step.roadName.ifBlank { "Название улицы не указано" }
+        navigationStreetLabel.text = step.roadName
         navigationIconLabel.text = when {
             step.maneuverType == "roundabout" || step.maneuverType == "rotary" -> "⟳"
             step.maneuverType == "arrive" -> "⚑"
@@ -827,7 +838,7 @@ class MainActivity : Activity(), LocationListener {
             val nextInstruction = if (navigationLanguage == "kk") it.instructionKazakh else it.instruction
             val nextRoad = it.roadName.takeIf { name -> name.isNotBlank() }?.let { name -> " · $name" }.orEmpty()
             "Далее: $nextInstruction$nextRoad"
-        } ?: "Вы приближаетесь к месту назначения"
+        }.orEmpty()
         navigationCard.visibility = View.VISIBLE
 
         // Announce each threshold once for this step, in approach order.
@@ -1415,6 +1426,243 @@ class MainActivity : Activity(), LocationListener {
             }
             .setNegativeButton("ОТМЕНА", null)
             .show()
+    }
+
+
+    private fun showSearchSettings() {
+        val dialog = Dialog(this)
+        val dialogRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(246, 248, 251))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(text("Настройки поиска", 21f, navy, true), LinearLayout.LayoutParams(0, dp(54), 1f))
+        header.addView(Button(this).apply {
+            text = "✕"
+            textSize = 20f
+            isAllCaps = false
+            setTextColor(navy)
+            background = panel(Color.WHITE, 24)
+            setOnClickListener { dialog.dismiss() }
+        }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        dialogRoot.addView(header)
+
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(16))
+        }
+        scroll.addView(content)
+        dialogRoot.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        fun section(title: String) {
+            content.addView(text(title, 15f, navy, true).apply {
+                setPadding(dp(2), dp(12), dp(2), dp(9))
+            })
+        }
+
+        fun settingsCard(backgroundColor: Int = Color.WHITE): LinearLayout =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = panel(backgroundColor, 15)
+                elevation = dp(2).toFloat()
+            }
+
+        section("Режимы и «Мой район»")
+        val modeKeys = listOf("home", "work", "my_area", "intercity")
+        val modeLabels = listOf("Домой", "По делам", "Мой район", "Межгород")
+        var selectedMode = prefs.getString("search_mode", "my_area") ?: "my_area"
+        val modeButtons = mutableListOf<Button>()
+        fun refreshModeButtons() {
+            modeButtons.forEachIndexed { index, button ->
+                val active = modeKeys[index] == selectedMode
+                button.setTextColor(if (active) navy else ink)
+                button.background = panel(if (active) gold else Color.WHITE, 14)
+            }
+        }
+        for (rowIndex in 0..1) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (column in 0..1) {
+                val index = rowIndex * 2 + column
+                val button = Button(this).apply {
+                    text = modeLabels[index]
+                    isAllCaps = false
+                    textSize = 13f
+                    minHeight = dp(54)
+                    setOnClickListener {
+                        selectedMode = modeKeys[index]
+                        prefs.edit().putString("search_mode", selectedMode).apply()
+                        refreshModeButtons()
+                    }
+                }
+                modeButtons.add(button)
+                row.addView(button, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
+                    if (column == 0) rightMargin = dp(7)
+                })
+            }
+            content.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(7)
+            })
+        }
+        refreshModeButtons()
+
+        section("Тарифы и опции")
+        val tariffKeys = listOf("intercity", "economy", "comfort", "delivery", "freight", "tow", "tire", "pets")
+        val tariffLabels = listOf("Межгород", "Эконом", "Комфорт", "Доставка", "Грузовой", "Эвакуатор", "Шиномонтаж", "Перевозка домашних животных")
+        val selectedTariffs = (prefs.getStringSet("search_selected_tariffs", emptySet()) ?: emptySet()).toMutableSet()
+        val tariffButtons = mutableListOf<Button>()
+        fun refreshTariffButtons() {
+            tariffButtons.forEachIndexed { index, button ->
+                val active = tariffKeys[index] in selectedTariffs
+                button.setTextColor(if (active) navy else ink)
+                button.background = panel(if (active) gold else Color.WHITE, 15)
+            }
+        }
+        for (rowIndex in 0..3) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (column in 0..1) {
+                val index = rowIndex * 2 + column
+                val button = Button(this).apply {
+                    text = tariffLabels[index]
+                    isAllCaps = false
+                    textSize = 12f
+                    minHeight = dp(88)
+                    setPadding(dp(7), dp(7), dp(7), dp(7))
+                    gravity = Gravity.CENTER
+                    maxLines = 3
+                    setOnClickListener {
+                        val key = tariffKeys[index]
+                        if (!selectedTariffs.add(key)) selectedTariffs.remove(key)
+                        prefs.edit().putStringSet("search_selected_tariffs", selectedTariffs.toSet()).apply()
+                        refreshTariffButtons()
+                    }
+                }
+                tariffButtons.add(button)
+                row.addView(button, LinearLayout.LayoutParams(0, dp(92), 1f).apply {
+                    if (column == 0) rightMargin = dp(7)
+                })
+            }
+            content.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(7)
+            })
+        }
+        refreshTariffButtons()
+
+        section("Навигатор по умолчанию")
+        val navigatorSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("Встроенный BAKE Taxi", "Яндекс Навигатор", "2ГИС")
+            )
+            background = panel(Color.WHITE, 13)
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+        val navigatorKeys = listOf("bake", "yandex", "2gis")
+        navigatorSpinner.setSelection(navigatorKeys.indexOf(navigator).coerceAtLeast(0))
+        navigatorSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val selected = navigatorKeys[position]
+                if (navigator != selected) {
+                    navigator = selected
+                    prefs.edit().putString("driver_default_navigator", navigator).apply()
+                }
+            }
+        }
+        content.addView(navigatorSpinner, LinearLayout.LayoutParams(-1, dp(52)))
+
+        section("Улучшить геопозицию")
+        val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val gpsCard = settingsCard()
+        val gpsIcon = text("●", 19f, Color.rgb(30, 160, 85), true)
+        val gpsStatus = text("Проверка GPS…", 12f, muted, true).apply { maxLines = 2; gravity = Gravity.CENTER }
+        gpsCard.addView(gpsIcon)
+        gpsCard.addView(text("GPS / геопозиция", 12f, navy, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(3))
+        })
+        gpsCard.addView(gpsStatus)
+        val serverCard = settingsCard()
+        val serverIcon = text("●", 19f, muted, true)
+        val serverStatus = text("Проверка сервера…", 12f, muted, true).apply { maxLines = 2; gravity = Gravity.CENTER }
+        serverCard.addView(serverIcon)
+        serverCard.addView(text("Связь с сервером", 12f, navy, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(3))
+        })
+        serverCard.addView(serverStatus)
+        statusRow.addView(gpsCard, LinearLayout.LayoutParams(0, dp(112), 1f).apply { rightMargin = dp(7) })
+        statusRow.addView(serverCard, LinearLayout.LayoutParams(0, dp(112), 1f))
+        content.addView(statusRow)
+
+        val gpsEnabled = runCatching {
+            locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
+        }.getOrDefault(false)
+        val gpsFix = lastGpsLocation?.takeIf {
+            System.currentTimeMillis() - it.time <= 30_000L && it.hasAccuracy() && it.accuracy <= 35f
+        }
+        when {
+            gpsFix != null -> {
+                gpsIcon.setTextColor(Color.rgb(30, 160, 85))
+                gpsStatus.text = "Активен · точность ${gpsFix.accuracy.toInt()} м"
+                gpsStatus.setTextColor(Color.rgb(30, 145, 75))
+            }
+            gpsEnabled -> {
+                gpsIcon.setTextColor(Color.rgb(220, 160, 25))
+                gpsStatus.text = "Поиск спутников"
+                gpsStatus.setTextColor(Color.rgb(175, 125, 20))
+            }
+            else -> {
+                gpsIcon.setTextColor(Color.rgb(205, 65, 65))
+                gpsStatus.text = "GPS выключен"
+                gpsStatus.setTextColor(Color.rgb(185, 55, 55))
+            }
+        }
+
+        screenScope.launch {
+            try {
+                kotlinx.coroutines.withContext(Dispatchers.IO) { repository.driverBalance() }
+                serverIcon.setTextColor(Color.rgb(30, 160, 85))
+                serverStatus.text = "Сервер доступен"
+                serverStatus.setTextColor(Color.rgb(30, 145, 75))
+            } catch (_: Exception) {
+                serverIcon.setTextColor(Color.rgb(205, 65, 65))
+                serverStatus.text = "Нет связи"
+                serverStatus.setTextColor(Color.rgb(185, 55, 55))
+            }
+        }
+
+        dialog.setContentView(dialogRoot)
+        dialog.window?.let { window ->
+            window.setBackgroundDrawableResource(android.R.color.transparent)
+            window.setLayout(-1, -1)
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window.setDimAmount(0.45f)
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+            ViewCompat.setOnApplyWindowInsetsListener(dialogRoot) { view, insets ->
+                val bars = insets.getInsets(
+                    WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+                )
+                view.setPadding(dp(16), bars.top + dp(10), dp(16), bars.bottom + dp(10))
+                insets
+            }
+        }
+        dialog.show()
+        dialog.window?.setLayout(-1, -1)
+        ViewCompat.requestApplyInsets(dialogRoot)
     }
 
     private fun showDriverSettings() {
