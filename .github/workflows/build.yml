@@ -169,7 +169,7 @@ jobs:
           common_permissions = [
               "INTERNET",
           ]
-          if application_id == "kz.baketaxi.client":
+          if application_id == "com.baketaxi.client":
               permission_names = common_permissions + [
                   "ACCESS_NETWORK_STATE",
                   "ACCESS_FINE_LOCATION",
@@ -225,7 +225,7 @@ jobs:
               raise SystemExit("Android manifest has no application element")
           manifest = manifest.replace(marker, "\n".join(permissions) + "\n    " + marker, 1)
           # Passenger app explicitly removes permissions contributed by transitive plugins.
-          if application_id == "kz.baketaxi.client":
+          if application_id == "com.baketaxi.client":
               import xml.etree.ElementTree as ET
               android_ns = "http://schemas.android.com/apk/res/android"
               tools_ns = "http://schemas.android.com/tools"
@@ -252,7 +252,7 @@ jobs:
               flutter pub get
               flutter build apk --release
 
-              if [[ "$application_id" == "kz.baketaxi.client" ]]; then
+              if [[ "$application_id" == "com.baketaxi.client" ]]; then
                 python3 - <<'PY'
           import pathlib
           import xml.etree.ElementTree as ET
@@ -285,7 +285,7 @@ jobs:
           }
 
           # Use only the existing approved artwork; do not generate, replace, or commit image files.
-          build_one apps/passenger client_taxi kz.baketaxi.client "Bake Taxi" ClientTaxi.apk ../../apps/passenger_icon.png
+          build_one apps/passenger client_taxi com.baketaxi.client "Bake Taxi" ClientTaxi.apk ../../apps/passenger_icon.png
           build_one apps/driver driver_taxi kz.baketaxi.driverapp "Bake Taxi Водитель" DriverTaxi.apk
           build_one apps/owner_admin owner_admin kz.baketaxi.owneradmin "Bake Taxi Админ" OwnerAdmin.apk ../../apps/admin_icon.png
 
