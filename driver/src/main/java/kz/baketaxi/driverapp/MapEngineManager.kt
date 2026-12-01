@@ -43,13 +43,20 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  private var markerAnimator: ValueAnimator? = null
  private var displayedGps: LatLng? = null
  private var displayedBearing: Float = 0f
+ private var styleReady: Boolean = false
  fun initialize(view:MapView,onLongPress:(LatLng)->Unit,onReady:()->Unit){
   view.getMapAsync{m->
    map=m;m.cameraPosition=CameraPosition.Builder().target(LatLng(42.3417,69.5901)).zoom(14.5).build()
    m.uiSettings.isLogoEnabled=false;m.uiSettings.setAttributionMargins(0,0,12,8)
    m.addOnMapLongClickListener{p->onLongPress(p);true}
    m.addOnCameraIdleListener{loadOsmFeaturesIfNeeded()}
-   m.setStyle(Style.Builder().fromUri(STYLE_URL)){s->addLayers(s);onReady()}
+   m.setStyle(Style.Builder().fromUri(STYLE_URL)){s->
+    styleReady=false
+    addLayers(s)
+    styleReady=true
+    displayedGps?.let { setGpsPoint(it,displayedBearing) }
+    onReady()
+   }
   }
  }
  fun updateRealLocation(location:android.location.Location,displayPosition:LatLng?=null){
@@ -72,9 +79,12 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   }
  }
  private fun setGpsPoint(position:LatLng,bearing:Float){
+  if(!styleReady) return
   val point=Point.fromLngLat(position.longitude,position.latitude)
   val feature=Feature.fromGeometry(point).apply { addNumberProperty("bearing",bearing.toDouble()) }
-  map?.getStyle { style -> style.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(feature) }
+  map?.getStyle { style ->
+   style.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(feature)
+  }
  }
  fun setSimulationMarker(point:LatLng){
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(point.longitude,point.latitude)))}
