@@ -116,6 +116,20 @@ class NativeSupabaseRepository(private val context: Context) {
         if (rows.length() == 0) null else rows.getJSONObject(0)
     }
 
+    suspend fun updateDriverLocation(
+        orderId: String,
+        latitude: Double,
+        longitude: Double,
+        bearing: Float
+    ): JSONObject = rpc(
+        "taxi_update_driver_location",
+        JSONObject()
+            .put("p_order_id", orderId)
+            .put("p_driver_lat", latitude)
+            .put("p_driver_lon", longitude)
+            .put("p_driver_bearing", ((bearing % 360f) + 360f) % 360f)
+    )
+
     suspend fun acceptOrder(orderId: String): JSONObject = rpc(
         "taxi_accept_order", JSONObject().put("p_order_id", orderId)
     )
