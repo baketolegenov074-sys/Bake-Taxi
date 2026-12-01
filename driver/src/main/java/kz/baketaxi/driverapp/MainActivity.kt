@@ -205,17 +205,35 @@ class MainActivity : Activity(), LocationListener {
             setMargins(dp(10), dp(68), dp(10), 0)
         })
 
+        // Yandex-style floating map controls: zoom and GPS stay together at
+        // the vertical center of the right edge, independent of the bottom sheet.
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = panel(Color.WHITE, 18)
-            elevation = dp(7).toFloat()
+            setPadding(dp(4), dp(5), dp(4), dp(5))
+            background = panel(Color.WHITE, 22)
+            elevation = dp(8).toFloat()
         }
-        controls.addView(action("＋") { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn()) })
-        controls.addView(action("－") { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut()) })
-        controls.addView(action("◎") { moveToLastLocation() })
-        root.addView(controls, FrameLayout.LayoutParams(dp(48), -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            setMargins(0, 0, dp(10), dp(260))
+        fun mapControl(symbol: String, description: String, callback: () -> Unit): TextView =
+            action(symbol) { callback() }.apply {
+                contentDescription = description
+                textSize = 25f
+                minWidth = dp(46)
+                minHeight = dp(48)
+                background = panel(Color.WHITE, 16)
+                elevation = 0f
+            }
+        controls.addView(mapControl("＋", "Увеличить карту") {
+            map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn())
+        })
+        controls.addView(mapControl("－", "Уменьшить карту") {
+            map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut())
+        })
+        controls.addView(mapControl("◎", "Моё местоположение GPS") {
+            moveToLastLocation()
+        })
+        root.addView(controls, FrameLayout.LayoutParams(dp(56), -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            rightMargin = dp(10)
         })
 
         bottomPanel = LinearLayout(this).apply {
