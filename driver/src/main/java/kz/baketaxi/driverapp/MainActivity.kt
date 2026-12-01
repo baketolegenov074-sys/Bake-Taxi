@@ -91,6 +91,9 @@ class MainActivity : Activity(), LocationListener {
     private var polling = false
     private var locationUpdatesStarted = false
     private var hasCenteredOnGps = false
+    private var roadLocateWorkerRunning = false
+    private var pendingRoadLocateFix: Location? = null
+    private var lastRoadLocateAttemptAt = 0L
     private var navigator = "bake"
     // IDs match JibekServiceType in packages/jibek_shared.
     private val serviceLabels = linkedMapOf(
@@ -198,6 +201,12 @@ class MainActivity : Activity(), LocationListener {
                 if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) followGps = false
             }
             map?.addOnCameraMoveListener { compassControl?.rotation = -((map?.cameraPosition?.bearing ?: 0.0).toFloat()) }
+            if (!hasCenteredOnGps) {
+                lastGpsLocation?.let { firstFix ->
+                    mapEngine.centerOnGps(LatLng(firstFix.latitude, firstFix.longitude))
+                    hasCenteredOnGps = true
+                }
+            }
         })
 
         val topHud = LinearLayout(this).apply {
@@ -1901,6 +1910,7 @@ class MainActivity : Activity(), LocationListener {
             }
         }
         mapEngine.updateRealLocation(location)
+        requestValhallaRoadSnap(location)
         if (selectedRoute != null && followGps && (isGuidanceActive || currentOrderId.isNotBlank())) {
             mapEngine.follow(LatLng(location.latitude,location.longitude),if(location.hasBearing()&&location.speed>=1.5f)location.bearing.toDouble() else (map?.cameraPosition?.bearing?:0.0))
         }
@@ -1917,12 +1927,8 @@ class MainActivity : Activity(), LocationListener {
             }
         }
         if (!hasCenteredOnGps && followGps) {
+            mapEngine.centerOnGps(LatLng(location.latitude, location.longitude))
             hasCenteredOnGps = true
-            map?.animateCamera(
-                org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(
-                    LatLng(location.latitude, location.longitude), 16.0
-                ), 500
-            )
         }
     }
 
@@ -1962,6 +1968,40 @@ class MainActivity : Activity(), LocationListener {
         speedLimitLabel.text = speedLimitKmh.toString()
     }
 
+    /**
+     * Keep only the newest pending GPS fix while a locate request is running.
+     * Raw GPS remains visible during network loss; only a valid current response
+     * is allowed to replace it with Valhalla's correlated road coordinate.
+     */
+    private fun requestValhallaRoadSnap(location: Location) {
+        pendingRoadLocateFix = Location(location)
+        if (roadLocateWorkerRunning) return
+        roadLocateWorkerRunning = true
+        screenScope.launch {
+            try {
+                while (true) {
+                    val fix = pendingRoadLocateFix ?: break
+                    pendingRoadLocateFix = null
+                    val waitMs = 750L - (android.os.SystemClock.elapsedRealtime() - lastRoadLocateAttemptAt)
+                    if (waitMs > 0L) delay(waitMs)
+                    lastRoadLocateAttemptAt = android.os.SystemClock.elapsedRealtime()
+                    val snapped = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        navigationManager.locateRoad(fix.latitude, fix.longitude)
+                    }
+                    val latest = lastGpsLocation
+                    if (snapped != null && latest != null &&
+                        latest.elapsedRealtimeNanos == fix.elapsedRealtimeNanos) {
+                        mapEngine.updateRealLocation(fix, snapped)
+                    }
+                }
+            } finally {
+                roadLocateWorkerRunning = false
+                val latestPending = pendingRoadLocateFix
+                if (latestPending != null) requestValhallaRoadSnap(latestPending)
+            }
+        }
+    }
+
     private fun moveToLastLocation() {
         try {
             val manager = locationManager ?: return
@@ -1971,8 +2011,12 @@ class MainActivity : Activity(), LocationListener {
                 Toast.makeText(this, "Ожидание координат GPS", Toast.LENGTH_SHORT).show()
             } else {
                 followGps=true
-                lastGpsLocation=Location(last);updateSpeedLimit(last);mapEngine.updateRealLocation(last)
-                map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(last.latitude,last.longitude),16.0))
+                lastGpsLocation=Location(last)
+                updateSpeedLimit(last)
+                mapEngine.updateRealLocation(last)
+                requestValhallaRoadSnap(last)
+                mapEngine.centerOnGps(LatLng(last.latitude,last.longitude))
+                hasCenteredOnGps = true
             }
         } catch (_: SecurityException) { }
     }
