@@ -5,6 +5,10 @@ import 'order_repository.dart';
 const jibekSupabaseUrl = 'https://cnyshqvdonqhkkcqgucf.supabase.co';
 const jibekSupabasePublishableKey = 'sb_publishable_E3GcVNj3AdFcfsKtMb1Bog_m1ZMrgpZ';
 
+// Keep the startup failure so the driver sees the real Auth/network reason
+// when attempting to go online, while the offline map can still open.
+String? jibekSupabaseStartupError;
+
 Future<void> initializeJibekSupabase() async {
   await Supabase.initialize(
     url: jibekSupabaseUrl,
@@ -12,13 +16,11 @@ Future<void> initializeJibekSupabase() async {
   );
   final client = Supabase.instance.client;
   if (client.auth.currentSession == null) {
-    // Anonymous Auth creates a real JWT identity; the public API key alone
-    // is never used as a user identity.
     try {
       await client.auth.signInAnonymously();
-    } on AuthException {
-      // Keep maps and other offline UI usable if anonymous sign-in is disabled.
-      // Order operations will report the missing session explicitly.
+      jibekSupabaseStartupError = null;
+    } catch (error) {
+      jibekSupabaseStartupError = error.toString();
     }
   }
 }
@@ -28,16 +30,21 @@ Future<String> requireJibekUserId() async {
   if (client.auth.currentUser == null) {
     try {
       await client.auth.signInAnonymously();
-    } on AuthException catch (error) {
-      throw JibekApiException(
-        'Не удалось войти в Supabase: ${error.message}. '
-        'Включите Anonymous Sign-ins в настройках Auth.',
-      );
+      jibekSupabaseStartupError = null;
+    } catch (error) {
+      final detail = error is AuthException ? error.message : error.toString();
+      final hint = error is AuthException
+          ? ' Проверьте, включён ли Anonymous Sign-ins в Supabase Auth.'
+          : '';
+      throw JibekApiException('Ошибка авторизации Supabase: $detail.$hint');
     }
   }
   final user = client.auth.currentUser;
   if (user == null) {
-    throw const JibekApiException('Нет подтверждённой сессии Supabase');
+    final detail = jibekSupabaseStartupError;
+    throw JibekApiException(detail == null
+        ? 'Supabase не выдал подтверждённую пользовательскую сессию.'
+        : 'Нет сессии Supabase: $detail');
   }
   return user.id;
 }
