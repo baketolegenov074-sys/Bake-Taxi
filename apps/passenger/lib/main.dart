@@ -363,14 +363,109 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
   }
 
+  Future<String> _reverseGeocodePoint(LatLng point) async {
+    const headers = {
+      'User-Agent': 'BakeTaxiPassenger/1.0',
+      'Accept': 'application/json',
+    };
+    final inShymkent = point.longitude >= 68.5 &&
+        point.longitude <= 70.8 &&
+        point.latitude >= 41.5 &&
+        point.latitude <= 43.2;
+
+    if (inShymkent) {
+      try {
+        final uri = Uri.https('photon.komoot.io', '/reverse/', {
+          'lat': point.latitude.toString(),
+          'lon': point.longitude.toString(),
+          'lang': 'ru',
+        });
+        final response = await http.get(uri, headers: headers)
+            .timeout(const Duration(seconds: 7));
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body) as Map<String, dynamic>;
+          final features = data['features'] as List<dynamic>? ?? [];
+          if (features.isNotEmpty) {
+            final properties =
+                (features.first as Map<String, dynamic>)['properties']
+                    as Map<String, dynamic>? ?? {};
+            final name = properties['name']?.toString();
+            final street = properties['street']?.toString();
+            final house = properties['housenumber']?.toString();
+            final district = properties['district']?.toString() ??
+                properties['locality']?.toString();
+            final parts = <String>[
+              if (name != null && name.isNotEmpty) name,
+              if (street != null && street.isNotEmpty && street != name)
+                street,
+              if (house != null && house.isNotEmpty) 'дом $house',
+              if (district != null && district.isNotEmpty) district,
+              'Шымкент',
+              'Казахстан',
+            ];
+            if (name != null || street != null) {
+              return parts.toSet().toList().join(', ');
+            }
+          }
+        }
+      } catch (_) {
+        // Use Nominatim if Photon is unavailable.
+      }
+    }
+
+    try {
+      final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
+        'lat': point.latitude.toString(),
+        'lon': point.longitude.toString(),
+        'format': 'jsonv2',
+        'zoom': '18',
+        'addressdetails': '1',
+        'accept-language': 'ru',
+      });
+      final response = await http.get(uri, headers: headers)
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final address = data['address'] as Map<String, dynamic>? ?? {};
+        final road = address['road'] ?? address['pedestrian'] ??
+            address['residential'] ?? address['footway'];
+        final house = address['house_number'];
+        final district = address['suburb'] ?? address['city_district'] ??
+            address['borough'];
+        final city = address['city'] ?? address['town'] ??
+            address['village'] ?? address['municipality'];
+        final parts = <String>[
+          if (road != null) road.toString(),
+          if (house != null) 'дом $house',
+          if (district != null) district.toString(),
+          if (city != null) city.toString(),
+          'Казахстан',
+        ];
+        final full = parts.toSet().toList().join(', ');
+        if (road != null || city != null) return full;
+        final displayName = data['display_name']?.toString();
+        if (displayName != null && displayName.isNotEmpty) return displayName;
+      }
+    } catch (_) {
+      // Keep coordinates as a fallback.
+    }
+
+    return 'Моё местоположение • '
+        '${point.latitude.toStringAsFixed(6)}, '
+        '${point.longitude.toStringAsFixed(6)}';
+  }
+
   Future<void> _findMe() async {
     if (mounted) setState(() => _locating = true);
     try {
       final point = await _getCurrentPassengerPoint();
       if (point == null) return;
+      final address = await _reverseGeocodePoint(point);
+      if (!mounted) return;
       setState(() {
         _fromPoint = point;
-        _from.text = 'Моё местоположение';
+        _from.text = address;
+        _from.selection = TextSelection.collapsed(offset: _from.text.length);
       });
       _map.move(point, 16);
       await _buildRoute();
