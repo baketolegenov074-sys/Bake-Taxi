@@ -97,8 +97,14 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   map?.getStyle { style ->
    val main=routes.getOrNull(selectedIndex).orEmpty()
    val mainSource=style.getSourceAs<GeoJsonSource>("route-source")
-   if(main.size<2) mainSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
-   else mainSource?.setGeoJson(LineString.fromLngLats(main))
+   if(main.size<2) {
+    mainSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+    style.getSourceAs<GeoJsonSource>("destination-source")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+   } else {
+    mainSource?.setGeoJson(LineString.fromLngLats(main))
+    // Finish marker is pinned to the final road-snapped route vertex, not the raw geocoder point.
+    style.getSourceAs<GeoJsonSource>("destination-source")?.setGeoJson(Feature.fromGeometry(main.last()))
+   }
    for(i in 0..1){
     val source=style.getSourceAs<GeoJsonSource>("route-alt-source-$i")
     val route=routes.filterIndexed{index,_->index!=selectedIndex}.getOrNull(i).orEmpty()
