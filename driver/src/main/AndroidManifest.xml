@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <application
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:label="BAKE Taxi — Kotlin эксперимент"
+        android:label="BAKE Taxi"
         android:icon="@drawable/ic_launcher_driver"
         android:roundIcon="@drawable/ic_launcher_driver"
         android:usesCleartextTraffic="false">
