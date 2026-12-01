@@ -943,9 +943,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         fullscreenDialog: true,
         builder: (_) => MapPointPickerPage(
           initialPoint: initial,
-          title: destination
-              ? 'Выберите точку B — Куда'
-              : 'Выберите точку A — Откуда',
+          title: 'Выбор на карте',
         ),
       ),
     );
@@ -1887,100 +1885,157 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
   }
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title), actions: [
-      TextButton(
-        // Reverse geocoding must never block selecting a map point.
-        onPressed: () => Navigator.pop(
-          context,
-          PlaceResult(
-            _resolving
-                ? 'Точка на карте • ${_selected.latitude.toStringAsFixed(6)}, ${_selected.longitude.toStringAsFixed(6)}'
-                : _address,
-            _selected,
+    appBar: AppBar(
+      title: const Text('Выбор на карте'),
+      backgroundColor: Colors.white,
+      foregroundColor: const Color(0xFF172B3A),
+      elevation: 0,
+    ),
+    body: SafeArea(
+      // SafeArea applies the Android navigation-bar inset so the bottom
+      // address card and confirmation button remain above system controls.
+      bottom: true,
+      child: Stack(children: [
+        FlutterMap(
+          options: MapOptions(
+            initialCenter: widget.initialPoint,
+            initialZoom: 17,
+            onPositionChanged: _onMapMoved,
+          ),
+          children: [
+            TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              userAgentPackageName: 'kz.baketaxi.client',
+            ),
+          ],
+        ),
+        // The pin stays fixed; the map moves underneath it for precise placement.
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Center(
+              child: Transform.translate(
+                offset: const Offset(0, -23),
+                child: const Icon(
+                  Icons.location_on_rounded,
+                  color: Color(0xFFD83232),
+                  size: 48,
+                ),
+              ),
+            ),
           ),
         ),
-        child: const Text('Подтвердить'),
-      ),
-    ]),
-    body: Stack(children: [
-      FlutterMap(
-        options: MapOptions(
-          initialCenter: widget.initialPoint,
-          initialZoom: 17,
-          onPositionChanged: _onMapMoved,
-        ),
-        children: [
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'kz.baketaxi.client',
+        Positioned(
+          left: 12,
+          right: 12,
+          bottom: 12,
+          child: Card(
+            elevation: 8,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.location_on_rounded,
+                        color: Color(0xFFD83232),
+                      ),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Text(
+                          _address,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                          ),
+                        ),
+                      ),
+                      if (_resolving) ...[
+                        const SizedBox(width: 8),
+                        const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 54,
+                    child: FilledButton(
+                      onPressed: () {
+                        final point = _selected;
+                        final address = _resolving ||
+                                _address.startsWith('Определяем') ||
+                                _address.startsWith('Точка перемещена')
+                            ? 'Точка на карте • '
+                                '${point.latitude.toStringAsFixed(6)}, '
+                                '${point.longitude.toStringAsFixed(6)}'
+                            : _address;
+                        Navigator.pop(
+                          context,
+                          PlaceResult(address, point),
+                        );
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFFFC928),
+                        foregroundColor: const Color(0xFF172B3A),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text(
+                        'ГОТОВО',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-        ],
-      ),
-      // The pin stays fixed; the map moves underneath it for precise placement.
-      Positioned.fill(
-        child: IgnorePointer(
+        ),
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: 166,
           child: Center(
-            child: Transform.translate(
-              offset: const Offset(0, -23),
-              child: const Icon(
-                Icons.location_on_rounded,
-                color: Color(0xFFD83232),
-                size: 48,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: const [
+                  BoxShadow(color: Colors.black26, blurRadius: 8),
+                ],
               ),
-            ),
-          ),
-        ),
-      ),
-      Positioned(
-        left: 12,
-        right: 12,
-        bottom: 18,
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(children: [
-              const Icon(Icons.location_on_rounded, color: Color(0xFFD83232)),
-              const SizedBox(width: 9),
-              Expanded(
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 child: Text(
-                  _address,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  'Передвиньте карту, чтобы поставить точку точно',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              if (_resolving)
-                const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-            ]),
-          ),
-        ),
-      ),
-      Positioned(
-        left: 16,
-        right: 16,
-        bottom: 104,
-        child: Center(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8)],
-            ),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: Text(
-                'Передвиньте карту, чтобы поставить точку точно',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
               ),
             ),
           ),
         ),
-      ),
-    ]),
+      ]),
+    ),
   );
 }
 
