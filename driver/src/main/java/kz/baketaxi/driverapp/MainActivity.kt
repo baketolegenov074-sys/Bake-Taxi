@@ -90,7 +90,6 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var panelToggle: Button
     private var panelExpanded = false
     private lateinit var onlineButton: Button
-    private lateinit var readyButton: Button
     private val driverTabButtons = linkedMapOf<String, Button>()
     private var selectedDriverTab = "orders"
     private val activeServices = linkedSetOf<String>()
@@ -131,7 +130,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun buildScreen(savedInstanceState: Bundle?) {
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(7, 18, 32)) }
+        val root = FrameLayout(this)
         mapView = MapView(this)
         mapView.onCreate(savedInstanceState)
         root.addView(mapView, FrameLayout.LayoutParams(-1, -1))
@@ -144,78 +143,103 @@ class MainActivity : Activity(), LocationListener {
             map?.uiSettings?.isAttributionEnabled = true
         })
 
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = panel(Color.rgb(7, 18, 32), 0)
-            elevation = dp(8).toFloat()
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-        }
-        val brandRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        brandRow.addView(action("☰") { showDriverSettings() }.apply {
-            textSize = 28f; setTextColor(Color.WHITE); background = panel(Color.rgb(15, 32, 51), 14)
-            contentDescription = "Меню и настройки"
-        }, LinearLayout.LayoutParams(dp(54), dp(48)))
-        brandRow.addView(text("BAKE", 25f, Color.rgb(255, 205, 0), true).apply {
-            setPadding(dp(14), 0, 0, 0)
-        })
-        brandRow.addView(text(" TAXI", 25f, Color.WHITE, true))
-        onlineLabel = text("● Офлайн", 15f, Color.rgb(220, 90, 90), true).apply {
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
-        }
-        brandRow.addView(onlineLabel, LinearLayout.LayoutParams(0, dp(48), 1f))
-        top.addView(brandRow)
-
         val search = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = panel(Color.WHITE, 15)
-            setPadding(dp(10), 0, dp(6), 0)
+            setPadding(dp(12), dp(3), dp(8), dp(3))
+            background = panel(Color.WHITE, 18)
+            elevation = dp(8).toFloat()
         }
         searchInput = EditText(this).apply {
             hint = "Куда едем? Введите адрес"
-            isSingleLine = true; textSize = 14f
+            isSingleLine = true
+            textSize = 14f
             setBackgroundColor(Color.TRANSPARENT)
         }
-        search.addView(searchInput, LinearLayout.LayoutParams(0, dp(44), 1f))
+        search.addView(searchInput, LinearLayout.LayoutParams(0, dp(46), 1f))
         search.addView(Button(this).apply {
-            text = "НАЙТИ"; textSize = 11f; isAllCaps = false
-            setTextColor(Color.WHITE); background = panel(Color.rgb(25, 91, 165), 12)
+            text = "НАЙТИ"
+            setTextColor(Color.WHITE)
+            background = panel(Color.rgb(25, 91, 165), 14)
             setOnClickListener { searchAddress(searchInput.text.toString()) }
-        }, LinearLayout.LayoutParams(dp(76), dp(38)))
-        top.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
-        root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-
-        navigationCard = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10)); background = panel(Color.WHITE, 18)
-            elevation = dp(10).toFloat(); visibility = View.GONE
+        }, LinearLayout.LayoutParams(dp(82), dp(42)))
+        root.addView(search, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
+            setMargins(dp(10), dp(10), dp(88), 0)
+        })
+        val incomeShortcut = TextView(this).apply {
+            text = "₸\nДоход"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(navy)
+            setTypeface(typeface, Typeface.BOLD)
+            background = panel(Color.WHITE, 16)
+            elevation = dp(8).toFloat()
+            setPadding(dp(5), dp(4), dp(5), dp(4))
+            contentDescription = "Открыть раздел доходов"
+            setOnClickListener {
+                selectDriverTab("money")
+                setDriverPanelExpanded(true)
+            }
         }
-        navigationIconLabel = TextView(this).apply {
-            text = "↑"; textSize = 29f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-            background = panel(Color.rgb(25, 105, 190), 13)
-        }
-        navigationCard.addView(navigationIconLabel, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(12) })
-        val maneuverText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        navigationLabel = text("Следуйте по маршруту", 15f, ink, true); maneuverText.addView(navigationLabel)
-        navigationStreetLabel = text("Улица не указана", 12f, Color.rgb(25, 91, 165), true); maneuverText.addView(navigationStreetLabel)
-        navigationNextLabel = text("Следующий манёвр", 11f, muted, false); maneuverText.addView(navigationNextLabel)
-        navigationCard.addView(maneuverText, LinearLayout.LayoutParams(0, -2, 1f))
-        val distanceColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        navigationDistanceLabel = text("—", 17f, Color.rgb(25, 91, 165), true); distanceColumn.addView(navigationDistanceLabel)
-        distanceColumn.addView(text("до поворота", 9f, muted, false)); navigationCard.addView(distanceColumn)
-        root.addView(navigationCard, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
-            setMargins(dp(10), dp(112), dp(10), 0)
+        root.addView(incomeShortcut, FrameLayout.LayoutParams(dp(66), dp(52), Gravity.TOP or Gravity.END).apply {
+            setMargins(0, dp(10), dp(10), 0)
         })
 
+        navigationCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = panel(Color.WHITE, 18)
+            elevation = dp(10).toFloat()
+            visibility = View.GONE
+        }
+        navigationIconLabel = TextView(this).apply {
+            text = "↑"
+            textSize = 29f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = panel(Color.rgb(25, 105, 190), 13)
+        }
+        navigationCard.addView(navigationIconLabel, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+            rightMargin = dp(12)
+        })
+        val maneuverText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        navigationLabel = text("Следуйте по маршруту", 15f, ink, true)
+        maneuverText.addView(navigationLabel)
+        navigationStreetLabel = text("Улица не указана", 12f, Color.rgb(25, 91, 165), true)
+        maneuverText.addView(navigationStreetLabel)
+        navigationNextLabel = text("Следующий манёвр", 11f, muted, false)
+        maneuverText.addView(navigationNextLabel)
+        navigationCard.addView(maneuverText, LinearLayout.LayoutParams(0, -2, 1f))
+        val distanceColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        navigationDistanceLabel = text("—", 17f, Color.rgb(25, 91, 165), true)
+        distanceColumn.addView(navigationDistanceLabel)
+        distanceColumn.addView(text("до поворота", 9f, muted, false))
+        navigationCard.addView(distanceColumn)
+        root.addView(navigationCard, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
+            setMargins(dp(10), dp(68), dp(10), 0)
+        })
+
+        // Yandex-style floating map controls: zoom and GPS stay together at
+        // the vertical center of the right edge, independent of the bottom sheet.
         val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setPadding(dp(4), dp(5), dp(4), dp(5)); background = panel(Color.rgb(7, 18, 32), 22)
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(5), dp(4), dp(5))
+            background = panel(Color.WHITE, 22)
             elevation = dp(8).toFloat()
         }
-        fun mapControl(symbol: String, description: String, callback: () -> Unit) =
+        fun mapControl(symbol: String, description: String, callback: () -> Unit): TextView =
             action(symbol) { callback() }.apply {
-                contentDescription = description; textSize = 27f; setTextColor(Color.WHITE)
-                minWidth = dp(48); minHeight = dp(52); background = panel(Color.rgb(15, 32, 51), 18)
+                contentDescription = description
+                textSize = 25f
+                minWidth = dp(46)
+                minHeight = dp(48)
+                background = panel(Color.WHITE, 16)
+                elevation = 0f
             }
         controls.addView(mapControl("＋", "Увеличить карту") {
             map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn())
@@ -223,106 +247,119 @@ class MainActivity : Activity(), LocationListener {
         controls.addView(mapControl("－", "Уменьшить карту") {
             map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut())
         })
-        controls.addView(mapControl("◈", "Компас: на север") {
-            map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.bearingTo(0.0))
+        controls.addView(mapControl("◎", "Моё местоположение GPS") {
+            moveToLastLocation()
         })
-        controls.addView(mapControl("◎", "Моё местоположение GPS") { moveToLastLocation() })
-        root.addView(controls, FrameLayout.LayoutParams(dp(60), -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            rightMargin = dp(8)
+        root.addView(controls, FrameLayout.LayoutParams(dp(56), -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            rightMargin = dp(10)
         })
 
         bottomPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(9))
-            background = panel(Color.rgb(7, 18, 32), 26); elevation = dp(18).toFloat()
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(7), dp(14), dp(8))
+            background = panel(Color.WHITE, 24)
+            elevation = dp(18).toFloat()
         }
         val handle = View(this).apply {
-            background = panel(Color.rgb(120, 135, 151), 5)
+            background = panel(Color.rgb(205, 211, 220), 5)
             setOnClickListener { setDriverPanelExpanded(!panelExpanded) }
         }
-        bottomPanel.addView(handle, LinearLayout.LayoutParams(dp(42), dp(5)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(9)
+        bottomPanel.addView(handle, LinearLayout.LayoutParams(dp(38), dp(5)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(9)
         })
-        val status = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val statusIcon = text("🚘", 34f, Color.rgb(0, 220, 70), true)
-        status.addView(statusIcon, LinearLayout.LayoutParams(dp(58), dp(62)))
-        val statusTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        statusTexts.addView(text("Свободен", 23f, Color.WHITE, true))
-        statusTexts.addView(text("Ищите заказы...", 15f, Color.rgb(180, 194, 210), false))
-        status.addView(statusTexts, LinearLayout.LayoutParams(0, -2, 1f))
+        bottomPanel.setOnTouchListener(object : View.OnTouchListener {
+            private var startY = 0f
+            override fun onTouch(v: View, event: android.view.MotionEvent): Boolean {
+                when (event.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> { startY = event.rawY; return true }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        val delta = event.rawY - startY
+                        if (kotlin.math.abs(delta) > dp(35)) setDriverPanelExpanded(delta < 0)
+                        else if (v == bottomPanel) setDriverPanelExpanded(!panelExpanded)
+                        return true
+                    }
+                }
+                return true
+            }
+        })
+        val status = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        labels.addView(text("BAKE TAXI", 17f, navy, true))
+        onlineLabel = text("●  Вы не на линии", 11f, muted, true)
+        labels.addView(onlineLabel)
+        status.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
         onlineButton = Button(this).apply {
-            text = "ВЫЙТИ НА ЛИНИЮ"; textSize = 11f; isAllCaps = false
-            setTextColor(Color.WHITE); background = panel(Color.rgb(0, 190, 55), 24)
+            text = "НА ЛИНИЮ"
+            textSize = 12f
+            isAllCaps = false
+            setPadding(dp(14), 0, dp(14), 0)
+            setTextColor(navy)
+            background = panel(gold, 16)
             setOnClickListener { toggleOnline() }
         }
-        status.addView(onlineButton, LinearLayout.LayoutParams(dp(130), dp(48)))
+        status.addView(onlineButton, LinearLayout.LayoutParams(-2, dp(42)))
         bottomPanel.addView(status)
 
-        val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        fun tile(icon: String, title: String, subtitle: String, callback: () -> Unit) =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                setPadding(dp(4), dp(10), dp(4), dp(10)); background = panel(Color.rgb(24, 39, 57), 17)
-                isClickable = true; isFocusable = true; setOnClickListener { callback() }
-                addView(text(icon, 25f, Color.WHITE, true))
-                addView(text(title, 12f, Color.WHITE, true))
-                if (subtitle.isNotBlank()) addView(text(subtitle, 11f, Color.rgb(210, 220, 231), false))
-            }
-        tiles.addView(tile("▥", "Статистика", "",) { selectDriverTab("orders"); setDriverPanelExpanded(true) },
-            LinearLayout.LayoutParams(0, dp(84), 1f).apply { rightMargin = dp(5) })
-        tiles.addView(tile("▣", "Баланс", "Открыть доход",) { selectDriverTab("money"); setDriverPanelExpanded(true) },
-            LinearLayout.LayoutParams(0, dp(84), 1f).apply { rightMargin = dp(5) })
-        tiles.addView(tile("⚙", "Настройки", "",) { showDriverSettings() },
-            LinearLayout.LayoutParams(0, dp(84), 1f))
-        bottomPanel.addView(tiles, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
-
-        readyButton = Button(this).apply {
-            text = "✓   ГОТОВ К ЗАКАЗАМ"; textSize = 18f; isAllCaps = false
-            setTextColor(Color.WHITE); background = panel(Color.rgb(0, 205, 55), 22)
-            setOnClickListener { toggleOnline() }
+        gpsLabel = text("⌖  GPS: ожидание координат", 10f, muted, false).apply {
+            setPadding(dp(2), dp(5), 0, dp(2))
         }
-        bottomPanel.addView(readyButton, LinearLayout.LayoutParams(-1, dp(66)).apply { topMargin = dp(10) })
+        bottomPanel.addView(gpsLabel)
 
         tabContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         tabScrollPanel = android.widget.ScrollView(this).apply {
-            isFillViewport = false; visibility = View.GONE; addView(tabContent)
+            isFillViewport = false
+            addView(tabContent)
         }
-        bottomPanel.addView(tabScrollPanel, LinearLayout.LayoutParams(-1, dp(100)).apply { topMargin = dp(7) })
+        bottomPanel.addView(tabScrollPanel, LinearLayout.LayoutParams(-1, dp(140)).apply {
+            topMargin = dp(7)
+            bottomMargin = dp(6)
+        })
 
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        fun navTab(label: String, id: String) = Button(this).apply {
-            text = label; textSize = 11f; isAllCaps = false; minHeight = dp(42)
-            setTextColor(Color.WHITE); background = panel(Color.rgb(24, 39, 57), 13)
-            setOnClickListener {
-                if (id == "home") {
-                    selectedDriverTab = "home"; tabScrollPanel.visibility = View.GONE
-                    setDriverPanelExpanded(false)
-                } else {
-                    selectDriverTab(id); tabScrollPanel.visibility = View.VISIBLE
-                    setDriverPanelExpanded(true)
-                }
-            }
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(3), 0, 0)
         }
-        tabs.addView(navTab("⌂  Главная", "home"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
-        tabs.addView(navTab("▣  Заказы", "orders"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
-        tabs.addView(navTab("₸  Доход", "money"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
-        tabs.addView(navTab("●  Профиль", "profile"), LinearLayout.LayoutParams(0, dp(44), 1f))
-        bottomPanel.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(365), Gravity.BOTTOM).apply {
+        fun tab(icon: String, label: String, id: String) = Button(this).apply {
+            text = "$icon  $label"
+            textSize = 12f
+            isAllCaps = false
+            minHeight = dp(46)
+            setPadding(dp(4), 0, dp(4), 0)
+            elevation = 0f
+            setTextColor(navy)
+            background = panel(Color.rgb(246, 248, 251), 16)
+            setOnClickListener { selectDriverTab(id) }
+        }.also { driverTabButtons[id] = it }
+        tabs.addView(tab("▣", "Заказы", "orders"), LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
+        tabs.addView(tab("₸", "Доход", "money"), LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
+        tabs.addView(tab("●", "Профиль", "profile"), LinearLayout.LayoutParams(0, dp(46), 1f))
+        bottomPanel.addView(tabs)
+        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(238), Gravity.BOTTOM).apply {
             setMargins(dp(8), 0, dp(8), dp(8))
         })
+
         setContentView(root)
-        selectedDriverTab = "home"
-        tabScrollPanel.visibility = View.GONE
+        selectDriverTab("orders")
+        // Start with the map-first compact driver sheet, not the expanded white panel.
         setDriverPanelExpanded(false)
     }
 
     private fun setDriverPanelExpanded(expanded: Boolean) {
         panelExpanded = expanded
+        tabContent.visibility = View.VISIBLE
+        tabScrollPanel.layoutParams = (tabScrollPanel.layoutParams as LinearLayout.LayoutParams).apply {
+            height = if (expanded) 0 else dp(112)
+            weight = if (expanded) 1f else 0f
+        }
         bottomPanel.layoutParams = (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply {
-            height = dp(if (expanded) 510 else 365)
+            height = dp(if (expanded) 460 else 238)
             gravity = Gravity.BOTTOM
         }
-        tabScrollPanel.visibility = if (expanded && selectedDriverTab != "home") View.VISIBLE else View.GONE
         bottomPanel.requestLayout()
     }
 
@@ -337,7 +374,6 @@ class MainActivity : Activity(), LocationListener {
         }
         tabContent.removeAllViews()
         tabContent.visibility = View.VISIBLE
-        tabScrollPanel.visibility = View.VISIBLE
 
         fun heading(kicker: String, title: String, subtitle: String) {
             tabContent.addView(text(kicker, 10f, Color.rgb(125, 137, 151), true))
@@ -368,7 +404,6 @@ class MainActivity : Activity(), LocationListener {
             })
         }
         when (tab) {
-            "home" -> { tabContent.addView(text("Карта водителя · готовность к заказам", 13f, Color.WHITE, true)) }
             "orders" -> {
                 heading("РАБОЧИЙ ЭКРАН", if (currentOrderId.isBlank()) "Заказы рядом" else "Текущий заказ",
                     if (online) "Вы на линии · новые заявки поступают автоматически" else "Выйдите на линию, чтобы получать заказы")
@@ -447,9 +482,6 @@ class MainActivity : Activity(), LocationListener {
                     prefs.edit().putBoolean("online", false).apply()
                     onlineLabel.text = "○  Вы не на линии"
                     onlineButton.text = "НА ЛИНИЮ"
-                    readyButton.text = "✓   ГОТОВ К ЗАКАЗАМ"
-                    onlineLabel.text = "● Офлайн"
-                    onlineLabel.setTextColor(Color.rgb(220, 90, 90))
                 }
             }.show()
     }
@@ -720,9 +752,6 @@ class MainActivity : Activity(), LocationListener {
                 prefs.edit().putBoolean("online", online).apply()
                 onlineLabel.text = if (online) "●  На линии · ждём заказ" else "○  Вы не на линии"
                 onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "НА ЛИНИЮ"
-                readyButton.text = if (online) "✓   ВЫ НА ЛИНИИ · ЗАВЕРШИТЬ" else "✓   ГОТОВ К ЗАКАЗАМ"
-                onlineLabel.text = if (online) "● Онлайн" else "● Офлайн"
-                onlineLabel.setTextColor(if (online) Color.rgb(0, 220, 70) else Color.rgb(220, 90, 90))
                 selectDriverTab("orders")
                 if (online) { refreshOrders(); startOrderPolling() }
                 else { polling = false; ordersContainer.removeAllViews() }
@@ -971,9 +1000,6 @@ class MainActivity : Activity(), LocationListener {
                         online = true
                         onlineLabel.text = "●  На линии · ждём заказ"
                         onlineButton.text = "УЙТИ С ЛИНИИ"
-                        readyButton.text = "✓   ВЫ НА ЛИНИИ · ЗАВЕРШИТЬ"
-                        onlineLabel.text = "● Онлайн"
-                        onlineLabel.setTextColor(Color.rgb(0, 220, 70))
                         startOrderPolling()
                         refreshOrders()
                     } else {
@@ -982,9 +1008,6 @@ class MainActivity : Activity(), LocationListener {
                         online = false
                         onlineLabel.text = "○  Нет свежего GPS · офлайн"
                         onlineButton.text = "НА ЛИНИЮ"
-                        readyButton.text = "✓   ГОТОВ К ЗАКАЗАМ"
-                        onlineLabel.text = "● Офлайн"
-                        onlineLabel.setTextColor(Color.rgb(220, 90, 90))
                         Toast.makeText(this@MainActivity, "Статус сброшен: GPS не получил точные координаты за 18 секунд", Toast.LENGTH_LONG).show()
                     }
                 }
