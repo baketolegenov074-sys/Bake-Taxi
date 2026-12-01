@@ -125,6 +125,9 @@ class MainActivity : Activity(), LocationListener {
     private var hasLoadedAvailableOrders = false
     private val orderAlertTone = ToneGenerator(AudioManager.STREAM_ALARM, 85)
     private lateinit var searchInput: EditText
+    private var mapSearchRow: LinearLayout? = null
+    private var clearRouteButton: TextView? = null
+    private var tripInProgress = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -210,6 +213,7 @@ class MainActivity : Activity(), LocationListener {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(7), 0, dp(7), 0); background = panel(Color.WHITE, 15); elevation = dp(8).toFloat()
         }
+        this.mapSearchRow = mapSearchRow
         mapSearchRow.addView(searchInput, LinearLayout.LayoutParams(0, dp(44), 1f))
         mapSearchRow.addView(Button(this).apply {
             text = "НАЙТИ"; isAllCaps = false; setTextColor(Color.WHITE); background = panel(Color.rgb(25,91,165),12)
@@ -266,7 +270,8 @@ class MainActivity : Activity(), LocationListener {
         controls.addView(roundControl("◎","Моё местоположение GPS"){moveToLastLocation()},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
         compassControl=roundControl("🧭","Компас: север") { followGps=false;val c=map?.cameraPosition?:return@roundControl;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(c.target).zoom(c.zoom).tilt(c.tilt).bearing(0.0).build()),350) }
         controls.addView(compassControl,LinearLayout.LayoutParams(dp(48),dp(48)))
-        controls.addView(roundControl("×","Сбросить маршрут"){ clearNavigationRoute() },LinearLayout.LayoutParams(dp(48),dp(48)).apply{topMargin=dp(9)})
+        clearRouteButton = roundControl("×","Сбросить маршрут"){ clearNavigationRoute() }.apply { visibility = View.GONE }
+        controls.addView(clearRouteButton,LinearLayout.LayoutParams(dp(48),dp(48)).apply{topMargin=dp(9)})
         root.addView(controls, FrameLayout.LayoutParams(dp(56), -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
             rightMargin = dp(10)
         })
@@ -318,13 +323,14 @@ class MainActivity : Activity(), LocationListener {
 
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
-            val systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
-            (topHud.layoutParams as FrameLayout.LayoutParams).apply { topMargin = systemBars.top + dp(8) }
+            val statusBars = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars())
+            val navigationBars = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            (topHud.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(8) }
                 .also { topHud.layoutParams = it }
-            (mapSearchRow.layoutParams as FrameLayout.LayoutParams).apply { topMargin = systemBars.top + dp(78) }.also { mapSearchRow.layoutParams = it }
-            (navigationCard.layoutParams as FrameLayout.LayoutParams).apply { topMargin = systemBars.top + dp(132) }.also { navigationCard.layoutParams = it }
-            (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = systemBars.bottom + dp(5) }.also { bottomPanel.layoutParams = it }
-            (activeOrderPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = systemBars.bottom + dp(70) }.also { activeOrderPanel.layoutParams = it }
+            (mapSearchRow.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(78) }.also { mapSearchRow.layoutParams = it }
+            (navigationCard.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(132) }.also { navigationCard.layoutParams = it }
+            (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(5) }.also { bottomPanel.layoutParams = it }
+            (activeOrderPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(70) }.also { activeOrderPanel.layoutParams = it }
             windowInsets
         }
         ViewCompat.requestApplyInsets(root)
@@ -545,6 +551,17 @@ class MainActivity : Activity(), LocationListener {
             try { startActivity(fallback) } catch (_: Exception) { Toast.makeText(this, "Навигатор не найден", Toast.LENGTH_LONG).show() }
         }
     }
+    private fun updateTripChrome() {
+        mapSearchRow?.visibility = if (tripInProgress) View.GONE else View.VISIBLE
+        onlineLabel.text = when {
+            !online -> "○  Вы не на линии"
+            tripInProgress -> "●  В пути • заказ активен"
+            else -> "●  На линии · ждём заказ"
+        }
+        onlineLabel.setTextColor(if (online) Color.rgb(35, 145, 85) else muted)
+        clearRouteButton?.visibility = if (currentOrderId.isNotBlank() || selectedRoute != null) View.VISIBLE else View.GONE
+    }
+
     private fun showRoute(route: NativeNavigationManager.RouteResult) {
         val mapbox = map ?: return
         val points = route.points.map { LatLng(it.latitude(), it.longitude()) }
@@ -555,6 +572,10 @@ class MainActivity : Activity(), LocationListener {
             selectedRouteIndex
         )
         selectedRoute = route
+        // Valhalla snaps the route to the road; use its final geometry point for the finish pin.
+        activeNavigationTarget = points.last()
+        mapEngine.setDestination(points.last())
+        updateTripChrome()
         offRouteFixCount = 0
         activeStepIndex = route.steps.indexOfFirst { it.maneuverType != "depart" }.let { if (it < 0) 0 else it }
         announcedStepStage = -1
@@ -570,8 +591,6 @@ class MainActivity : Activity(), LocationListener {
         } else {
             mapEngine.cameraTo(points.first(), 18.0)
         }
-        val firstStep = route.steps.firstOrNull()?.instruction ?: "Следуйте по маршруту"
-        Toast.makeText(this, "${"%.1f".format(route.distanceMeters / 1000.0)} км · ${(route.durationSeconds / 60.0).toInt()} мин\n$firstStep", Toast.LENGTH_LONG).show()
     }
     private fun clearNavigationRoute() {
         navigationVoice?.stop()
@@ -589,6 +608,7 @@ class MainActivity : Activity(), LocationListener {
         previousStepDistance = null
         navigationLabel.text = ""
         navigationCard.visibility = View.GONE
+        updateTripChrome()
         Toast.makeText(this, "Маршрут сброшен", Toast.LENGTH_SHORT).show()
     }
 
@@ -749,7 +769,7 @@ class MainActivity : Activity(), LocationListener {
                 online = next
                 presenceSynced = next
                 prefs.edit().putBoolean("online", online).apply()
-                onlineLabel.text = if (online) "●  На линии · ждём заказ" else "○  Вы не на линии"
+                updateTripChrome()
                 onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "НА ЛИНИЮ"
                 if (online) { refreshOrders(); startOrderPolling() }
                 else { polling = false; ordersContainer.removeAllViews() }
@@ -857,6 +877,8 @@ class MainActivity : Activity(), LocationListener {
         val pickup = order.optJSONObject("pickup") ?: JSONObject()
         val destination = order.optJSONObject("destination") ?: JSONObject()
         val status = order.optString("status")
+        tripInProgress = status == "inProgress"
+        updateTripChrome()
         activeOrderPanel.visibility=if(status=="completed"||status=="cancelled")View.GONE else View.VISIBLE
         activeOrderAddress.text="Назначение: "+destination.optString("address","Адрес назначения не указан")
         val card = LinearLayout(this).apply {
@@ -911,6 +933,7 @@ class MainActivity : Activity(), LocationListener {
                         repository.updateOrderStatus(currentOrderId, "cancelled")
                         currentOrderId = ""
                         pendingOrderTarget = null
+                        tripInProgress = false
                         activeSectionDialog?.dismiss()
                         activeOrderPanel.visibility = View.GONE
                         clearNavigationRoute()
@@ -949,7 +972,7 @@ class MainActivity : Activity(), LocationListener {
             if(next=="completed") {
                 val amount=result.optInt("price_kzt",0)
                 Toast.makeText(this@MainActivity,"Заказ завершён. К оплате: $amount ₸",Toast.LENGTH_LONG).show()
-                currentOrderId="";pendingOrderTarget=null;activeOrderPanel.visibility=View.GONE;clearNavigationRoute();ordersContainer.removeAllViews()
+                currentOrderId="";pendingOrderTarget=null;tripInProgress=false;activeOrderPanel.visibility=View.GONE;clearNavigationRoute();ordersContainer.removeAllViews()
                 if(online)refreshOrders()
             } else { renderActiveOrder(result);navigateToActiveOrder(result) }
         } catch(error:Exception) { activeOrderAction.isEnabled=true;Toast.makeText(this@MainActivity,error.message?:"Ошибка статуса",Toast.LENGTH_LONG).show() } }
@@ -1021,7 +1044,7 @@ class MainActivity : Activity(), LocationListener {
                     navigateToActiveOrder(activeOrder)
                 }
                 if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
-                    online=true;onlineLabel.text="●  На линии · ждём заказ";onlineButton.text="УЙТИ С ЛИНИИ";startLocationUpdates()
+                    online=true;updateTripChrome();onlineButton.text="УЙТИ С ЛИНИИ";startLocationUpdates()
                     val fix=awaitFreshGpsFix()
                     if(fix!=null){repository.setPresence(true,activeServices);presenceSynced=true;startOrderPolling();refreshOrders()}
                     else Toast.makeText(this@MainActivity,"На линии · ожидается точный GPS",Toast.LENGTH_LONG).show()
