@@ -1677,15 +1677,20 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
                 if (street != null && street.isNotEmpty) street,
                 if (house != null && house.isNotEmpty) house,
               ].join(' ');
-              final parts = <String>[
-                if (name != null && name.isNotEmpty) name,
-                if (streetLine.isNotEmpty && streetLine != name) streetLine,
-                if (district != null && district.isNotEmpty) district,
-                'Шымкент',
-                'Казахстан',
-              ];
-              resolvedAddress = parts.toSet().toList().join(', ');
-              photonResolved = true;
+              // A nearby POI or city name is not a street address.
+              // Let Nominatim resolve the actual road/house when Photon
+              // cannot provide street-level details.
+              if (streetLine.isNotEmpty) {
+                final parts = <String>[
+                  if (name != null && name.isNotEmpty && name != streetLine) name,
+                  streetLine,
+                  if (district != null && district.isNotEmpty) district,
+                  'Шымкент',
+                  'Казахстан',
+                ];
+                resolvedAddress = parts.toSet().toList().join(', ');
+                photonResolved = true;
+              }
             }
           }
         } catch (_) {
@@ -1711,10 +1716,16 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
         if (response.statusCode != 200) throw Exception('Address service error');
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final a = data['address'] as Map<String, dynamic>? ?? {};
-        final road = a['road'] ?? a['pedestrian'] ?? a['residential'] ?? a['footway'];
+        final road = a['road'] ?? a['pedestrian'] ?? a['residential'] ??
+            a['living_street'] ?? a['service'] ?? a['unclassified'] ??
+            a['tertiary'] ?? a['secondary'] ?? a['primary'] ??
+            a['footway'] ?? a['path'] ?? a['cycleway'];
         final house = a['house_number'];
-        final district = a['suburb'] ?? a['city_district'] ?? a['borough'];
-        final city = a['city'] ?? a['town'] ?? a['village'] ?? 'Шымкент';
+        final district = a['suburb'] ?? a['city_district'] ?? a['borough'] ??
+            a['quarter'] ?? a['neighbourhood'];
+        final city = a['city'] ?? a['town'] ?? a['village'] ??
+            a['municipality'] ?? 'Шымкент';
+        final displayName = data['display_name']?.toString();
         final full = [
           if (road != null) road.toString(),
           if (house != null) 'дом ' + house.toString(),
@@ -1723,7 +1734,9 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
           'Казахстан',
         ].join(', ');
         resolvedAddress = road == null
-            ? (data['display_name']?.toString() ?? full)
+            ? ((displayName != null && displayName.isNotEmpty)
+                ? displayName
+                : full)
             : full;
       }
     } catch (_) {
