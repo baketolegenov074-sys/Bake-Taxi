@@ -38,6 +38,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   fun initializeSdk(context:Context){MapLibre.getInstance(context)}
  }
  var map:MapLibreMap?=null;private set
+ var onAlternativeRouteTap: ((Int)->Unit)? = null
  private val http=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
  private var lastPoiLoad=0L
  private var markerAnimator: ValueAnimator? = null
@@ -49,6 +50,17 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    map=m;m.cameraPosition=CameraPosition.Builder().target(LatLng(42.3417,69.5901)).zoom(14.5).build()
    m.uiSettings.isLogoEnabled=false;m.uiSettings.setAttributionMargins(0,0,12,8)
    m.addOnMapLongClickListener{p->onLongPress(p);true}
+   m.addOnMapClickListener { coordinate ->
+    val screenPoint = m.projection.toScreenLocation(coordinate)
+    val hit = m.queryRenderedFeatures(screenPoint, "route-alt-layer-0", "route-alt-layer-1")
+    val routeIndex = hit.firstNotNullOfOrNull { feature ->
+     if (feature.hasProperty("routeIndex")) feature.getNumberProperty("routeIndex").toInt() else null
+    }
+    if (routeIndex != null) {
+     onAlternativeRouteTap?.invoke(routeIndex)
+     true
+    } else false
+   }
    m.addOnCameraIdleListener{loadOsmFeaturesIfNeeded()}
    m.setStyle(Style.Builder().fromUri(STYLE_URL)){s->
     styleReady=false
@@ -93,7 +105,11 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))}
  }
  fun setRoute(points:List<Point>){map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}}
- fun setRouteAlternatives(routes:List<List<Point>>,selectedIndex:Int){
+ fun setRouteAlternatives(
+  routes:List<List<Point>>,
+  selectedIndex:Int,
+  labels:List<String> = emptyList()
+ ){
   map?.getStyle { style ->
    val main=routes.getOrNull(selectedIndex).orEmpty()
    val mainSource=style.getSourceAs<GeoJsonSource>("route-source")
@@ -105,11 +121,20 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
     // Finish marker is pinned to the final road-snapped route vertex, not the raw geocoder point.
     style.getSourceAs<GeoJsonSource>("destination-source")?.setGeoJson(Feature.fromGeometry(main.last()))
    }
+   val alternativeIndices = routes.indices.filter { it != selectedIndex }
    for(i in 0..1){
     val source=style.getSourceAs<GeoJsonSource>("route-alt-source-$i")
-    val route=routes.filterIndexed{index,_->index!=selectedIndex}.getOrNull(i).orEmpty()
-    if(route.size<2) source?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
-    else source?.setGeoJson(LineString.fromLngLats(route))
+    val routeIndex=alternativeIndices.getOrNull(i)
+    val route=routeIndex?.let { routes.getOrNull(it) }.orEmpty()
+    if(route.size<2 || routeIndex == null) {
+     source?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+    } else {
+     val feature=Feature.fromGeometry(LineString.fromLngLats(route)).apply {
+      addNumberProperty("routeIndex", routeIndex.toDouble())
+      addStringProperty("label", labels.getOrNull(routeIndex).orEmpty())
+     }
+     source?.setGeoJson(feature)
+    }
    }
   }
  }
@@ -123,9 +148,9 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  }catch(_:Exception){}}}
  private fun addLayers(s:Style){
   s.addSource(GeoJsonSource("route-alt-source-0"))
-  s.addLayer(LineLayer("route-alt-layer-0","route-alt-source-0").withProperties(lineColor(Color.parseColor("#9C27B0")),lineWidth(6f),lineOpacity(0.92f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addLayer(LineLayer("route-alt-layer-0","route-alt-source-0").withProperties(lineColor(Color.parseColor("#9DB4C8")),lineWidth(6f),lineOpacity(0.95f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("route-alt-source-1"))
-  s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#2EAD62")),lineWidth(6f),lineOpacity(0.92f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#B4C4D1")),lineWidth(6f),lineOpacity(0.92f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("route-source"))
   s.addLayer(LineLayer("route-outline-layer","route-source").withProperties(lineColor(Color.parseColor("#17324D")),lineWidth(14f),lineOpacity(0.88f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(9.5f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
