@@ -368,6 +368,26 @@ class MainActivity : Activity(), LocationListener {
             })
         }
         when (tab) {
+            "map" -> {
+                heading("НАВИГАЦИЯ", "Карта", "Поиск адреса или точки назначения")
+                val searchRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = panel(Color.rgb(246, 248, 251), 14)
+                    setPadding(dp(7), 0, dp(7), 0)
+                }
+                searchRow.addView(searchInput, LinearLayout.LayoutParams(0, dp(44), 1f))
+                searchRow.addView(Button(this).apply {
+                    text = "НАЙТИ"; isAllCaps = false; setTextColor(Color.WHITE)
+                    background = panel(Color.rgb(25, 91, 165), 12)
+                    setOnClickListener { searchAddress(searchInput.text.toString()) }
+                }, LinearLayout.LayoutParams(dp(82), dp(38)))
+                tabContent.addView(searchRow)
+                tabContent.addView(Button(this).apply {
+                    text = "Сбросить маршрут"; isAllCaps = false
+                    setOnClickListener { clearNavigationRoute() }
+                }, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(5) })
+            }
             "orders" -> {
                 heading("РАБОЧИЙ ЭКРАН", if (currentOrderId.isBlank()) "Заказы рядом" else "Текущий заказ",
                     if (online) "Вы на линии · новые заявки поступают автоматически" else "Выйдите на линию, чтобы получать заказы")
@@ -433,6 +453,8 @@ class MainActivity : Activity(), LocationListener {
                 tabContent.addView(signOut, LinearLayout.LayoutParams(-1, dp(44)))
             }
         }
+        if (tab == "map") setDriverPanelExpanded(false)
+        else setDriverPanelExpanded(true)
     }
 
     private fun confirmSignOut() {
@@ -756,6 +778,7 @@ class MainActivity : Activity(), LocationListener {
                 }
                 for (i in 0 until orders.length()) {
                     val order = orders.getJSONObject(i)
+                    if (skippedOrderIds.contains(order.optString("id"))) continue
                     val pickup = order.optJSONObject("pickup") ?: JSONObject()
                     val destination = order.optJSONObject("destination") ?: JSONObject()
                     val card = LinearLayout(this@MainActivity).apply {
@@ -768,14 +791,24 @@ class MainActivity : Activity(), LocationListener {
                     card.addView(text("↓  ${destination.optString("address", "Назначение")}", 12f, ink, false))
                     val price = order.optInt("price_kzt", 0)
                     card.addView(text(if (price > 0) "$price ₸" else "Цена уточняется", 19f, navy, true))
-                    val accept = Button(this@MainActivity).apply {
-                        text = "ПРИНЯТЬ"
-                        textSize = 14f
-                        setTextColor(Color.WHITE)
-                        background = panel(Color.rgb(25, 130, 80), 15)
-                        setOnClickListener { acceptOrder(order.optString("id"), this) }
+                    val orderId = order.optString("id")
+                    val actions = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                    val skip = Button(this@MainActivity).apply {
+                        text = "ПРОПУСТИТЬ"; textSize = 12f; isAllCaps = false
+                        setTextColor(navy); background = panel(Color.rgb(232, 236, 242), 14)
+                        setOnClickListener {
+                            skippedOrderIds.add(orderId); card.visibility = View.GONE
+                            Toast.makeText(this@MainActivity, "Заказ пропущен", Toast.LENGTH_SHORT).show()
+                        }
                     }
-                    card.addView(accept)
+                    val accept = Button(this@MainActivity).apply {
+                        text = "ПРИНЯТЬ"; textSize = 14f; isAllCaps = false
+                        setTextColor(Color.WHITE); background = panel(Color.rgb(25, 130, 80), 15)
+                        setOnClickListener { acceptOrder(orderId, this) }
+                    }
+                    actions.addView(skip, LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
+                    actions.addView(accept, LinearLayout.LayoutParams(0, dp(46), 1f))
+                    card.addView(actions)
                     val params = LinearLayout.LayoutParams(-1, -2)
                     params.topMargin = dp(8)
                     ordersContainer.addView(card, params)
@@ -1219,6 +1252,7 @@ class MainActivity : Activity(), LocationListener {
         val previous = lastGpsLocation
         if (previous != null && location.elapsedRealtimeNanos <= previous.elapsedRealtimeNanos) return
         lastGpsLocation = Location(location)
+        speedLabel.text = "${(location.speed * 3.6f).toInt().coerceAtLeast(0)}\nкм/ч"
         updateNavigationGuidance(location)
         mapEngine.updateRealLocation(location)
         if (selectedRoute != null) {
