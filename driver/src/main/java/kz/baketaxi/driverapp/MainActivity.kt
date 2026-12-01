@@ -53,6 +53,9 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var mapEngine: MapEngineManager
     private lateinit var gpsLabel: TextView
     private lateinit var navigationLabel: TextView
+    private lateinit var navigationCard: LinearLayout
+    private lateinit var navigationDistanceLabel: TextView
+    private lateinit var navigationNextLabel: TextView
     private var navigationVoice: NativeNavigationVoice? = null
     private var activeStepIndex = 0
     private var announcedStepStage = -1
@@ -138,109 +141,138 @@ class MainActivity : Activity(), LocationListener {
         val search = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(4), dp(8), dp(4))
-            background = panel(Color.WHITE, 16)
+            setPadding(dp(12), dp(3), dp(8), dp(3))
+            background = panel(Color.WHITE, 18)
             elevation = dp(8).toFloat()
         }
         searchInput = EditText(this).apply {
             hint = "Куда едем? Введите адрес"
             isSingleLine = true
             textSize = 14f
+            setBackgroundColor(Color.TRANSPARENT)
         }
         search.addView(searchInput, LinearLayout.LayoutParams(0, dp(46), 1f))
         search.addView(Button(this).apply {
             text = "НАЙТИ"
+            setTextColor(Color.WHITE)
+            background = panel(Color.rgb(25, 91, 165), 14)
             setOnClickListener { searchAddress(searchInput.text.toString()) }
         }, LinearLayout.LayoutParams(dp(82), dp(42)))
         root.addView(search, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
             setMargins(dp(10), dp(10), dp(70), 0)
         })
 
-        val maneuver = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = panel(navy, 16)
-            elevation = dp(8).toFloat()
+        navigationCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = panel(Color.WHITE, 18)
+            elevation = dp(10).toFloat()
+            visibility = View.GONE
         }
-        maneuver.addView(text("BAKE НАВИГАЦИЯ", 11f, gold, true))
-        navigationLabel = text("Выберите адрес или точку на карте", 16f, Color.WHITE, true)
-        maneuver.addView(navigationLabel)
-        root.addView(maneuver, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
+        val maneuverIcon = TextView(this).apply {
+            text = "↱"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = panel(Color.rgb(25, 105, 190), 13)
+        }
+        navigationCard.addView(maneuverIcon, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+            rightMargin = dp(12)
+        })
+        val maneuverText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        navigationLabel = text("Следуйте по маршруту", 16f, ink, true)
+        maneuverText.addView(navigationLabel)
+        navigationNextLabel = text("Следующий манёвр", 11f, muted, false)
+        maneuverText.addView(navigationNextLabel)
+        navigationCard.addView(maneuverText, LinearLayout.LayoutParams(0, -2, 1f))
+        navigationDistanceLabel = text("—", 15f, Color.rgb(25, 91, 165), true)
+        navigationCard.addView(navigationDistanceLabel)
+        root.addView(navigationCard, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
             setMargins(dp(10), dp(68), dp(10), 0)
         })
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = panel(Color.WHITE, 16)
-            elevation = dp(6).toFloat()
+            background = panel(Color.WHITE, 18)
+            elevation = dp(7).toFloat()
         }
         controls.addView(action("＋") { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn()) })
         controls.addView(action("－") { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut()) })
         controls.addView(action("◎") { moveToLastLocation() })
         root.addView(controls, FrameLayout.LayoutParams(dp(48), -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            setMargins(0, 0, dp(10), dp(105))
+            setMargins(0, 0, dp(10), dp(305))
         })
 
         bottomPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(8))
-            background = panel(Color.WHITE, 22)
-            elevation = dp(16).toFloat()
+            setPadding(dp(13), dp(10), dp(13), dp(8))
+            background = panel(Color.WHITE, 24)
+            elevation = dp(18).toFloat()
         }
-        val grabber = View(this).apply { background = panel(Color.LTGRAY, 8) }
-        bottomPanel.addView(grabber, LinearLayout.LayoutParams(dp(42), dp(4)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = dp(8)
-        })
         val status = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        labels.addView(text("BAKE TAXI", 17f, navy, true))
-        onlineLabel = text("Вы не на линии", 12f, muted, true)
+        labels.addView(text("BAKE TAXI", 16f, navy, true))
+        onlineLabel = text("Вы не на линии", 11f, muted, true)
         labels.addView(onlineLabel)
         status.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
         onlineButton = Button(this).apply {
             text = "ВЫЙТИ НА ЛИНИЮ"
+            textSize = 11f
             setTextColor(navy)
-            setBackgroundColor(gold)
+            background = panel(gold, 14)
             setOnClickListener { toggleOnline() }
         }
-        status.addView(onlineButton, LinearLayout.LayoutParams(-2, dp(44)))
-        panelToggle = Button(this).apply {
-            text = "⌃"
-            setOnClickListener { setDriverPanelExpanded(!panelExpanded) }
-        }
-        status.addView(panelToggle, LinearLayout.LayoutParams(dp(44), dp(44)))
+        status.addView(onlineButton, LinearLayout.LayoutParams(-2, dp(42)))
         bottomPanel.addView(status)
-        gpsLabel = text("GPS: ожидание координат", 11f, muted, false)
+
+        gpsLabel = text("GPS: ожидание координат", 10f, muted, false)
         bottomPanel.addView(gpsLabel)
 
         tabContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val tabScroll = android.widget.ScrollView(this).apply { isFillViewport = false; addView(tabContent) }
-        bottomPanel.addView(tabScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun tab(label: String, id: String) = Button(this).apply { text = label; setOnClickListener { selectDriverTab(id) } }
-        tabs.addView(tab("Заказы", "orders"), LinearLayout.LayoutParams(0, dp(46), 1f))
-        tabs.addView(tab("Деньги", "money"), LinearLayout.LayoutParams(0, dp(46), 1f))
-        tabs.addView(tab("♙ Профиль", "profile"), LinearLayout.LayoutParams(0, dp(46), 1f))
-        bottomPanel.addView(tabs)
-        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            setMargins(dp(8), 0, dp(8), dp(30))
+        val tabScroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            addView(tabContent)
+        }
+        bottomPanel.addView(tabScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            topMargin = dp(5)
+            bottomMargin = dp(4)
         })
+
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(3), 0, 0)
+        }
+        fun tab(label: String, id: String) = Button(this).apply {
+            text = label
+            textSize = 11f
+            setTextColor(navy)
+            background = panel(Color.rgb(241, 245, 249), 14)
+            setOnClickListener { selectDriverTab(id) }
+        }
+        tabs.addView(tab("Заказы", "orders"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
+        tabs.addView(tab("Деньги", "money"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
+        tabs.addView(tab("Профиль", "profile"), LinearLayout.LayoutParams(0, dp(44), 1f))
+        bottomPanel.addView(tabs)
+        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(286), Gravity.BOTTOM).apply {
+            setMargins(dp(8), 0, dp(8), dp(10))
+        })
+
         setContentView(root)
         selectDriverTab("orders")
-        setDriverPanelExpanded(false)
+        setDriverPanelExpanded(true)
     }
 
     private fun setDriverPanelExpanded(expanded: Boolean) {
         panelExpanded = expanded
-        tabContent.visibility = if (expanded) View.VISIBLE else View.GONE
-        panelToggle.text = if (expanded) "⌄" else "⌃"
+        tabContent.visibility = View.VISIBLE
         bottomPanel.layoutParams = (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply {
-            height = if (expanded) dp(430) else dp(142)
+            height = dp(286)
             gravity = Gravity.BOTTOM
         }
     }
@@ -384,6 +416,7 @@ class MainActivity : Activity(), LocationListener {
         announcedStepStage = -1
         previousStepDistance = null
         navigationLabel.text = route.steps.getOrNull(activeStepIndex)?.instruction ?: "Следуйте по маршруту"
+        navigationCard.visibility = View.VISIBLE
         val currentGps = lastGpsLocation
         if (currentGps != null) {
             mapEngine.follow(
@@ -410,7 +443,8 @@ class MainActivity : Activity(), LocationListener {
         activeStepIndex = 0
         announcedStepStage = -1
         previousStepDistance = null
-        navigationLabel.text = "Маршрут не построен"
+        navigationLabel.text = ""
+        navigationCard.visibility = View.GONE
         Toast.makeText(this, "Маршрут сброшен", Toast.LENGTH_SHORT).show()
     }
 
@@ -456,11 +490,13 @@ class MainActivity : Activity(), LocationListener {
         previousStepDistance = distance
 
         val instruction = if (navigationLanguage == "kk") step.instructionKazakh else step.instruction
-        navigationLabel.text = if (distance >= 1000f) {
-            "${"%.1f".format(distance / 1000f)} км · $instruction"
-        } else {
-            "${distance.toInt()} м · $instruction"
-        }
+        navigationLabel.text = instruction
+        navigationDistanceLabel.text = if (distance >= 1000f) "${"%.1f".format(distance / 1000f)} км" else "${distance.toInt()} м"
+        val nextStep = route.steps.getOrNull(activeStepIndex + 1)
+        navigationNextLabel.text = nextStep?.let {
+            "Далее: " + if (navigationLanguage == "kk") it.instructionKazakh else it.instruction
+        } ?: "Вы приближаетесь к месту назначения"
+        navigationCard.visibility = View.VISIBLE
 
         // Announce each threshold once for this step, in approach order.
         val stage = when {
@@ -602,17 +638,18 @@ class MainActivity : Activity(), LocationListener {
                     val destination = order.optJSONObject("destination") ?: JSONObject()
                     val card = LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL
-                        setPadding(dp(12), dp(10), dp(12), dp(10))
-                        background = panel(Color.rgb(245, 247, 250), 14)
+                        setPadding(dp(13), dp(10), dp(13), dp(10))
+                        background = panel(Color.rgb(246, 248, 251), 18)
                     }
-                    card.addView(text("Заказ · ${serviceLabel(order.optString("service"))}", 15f, navy, true))
-                    card.addView(text(
-                        "${pickup.optString("address", "Точка подачи")} → ${destination.optString("address", "Назначение")}",
-                        13f, ink, false
-                    ))
-                    card.addView(text("${order.optInt("price_kzt", 250)} ₸", 14f, ink, true))
+                    card.addView(text("НОВЫЙ ЗАКАЗ · ${serviceLabel(order.optString("service"))}", 12f, muted, true))
+                    card.addView(text(pickup.optString("address", "Точка подачи"), 14f, navy, true))
+                    card.addView(text("↓  ${destination.optString("address", "Назначение")}", 12f, ink, false))
+                    card.addView(text("${order.optInt("price_kzt", 250)} ₸", 19f, navy, true))
                     val accept = Button(this@MainActivity).apply {
-                        text = "ПРИНЯТЬ ЗАКАЗ"
+                        text = "ПРИНЯТЬ"
+                        textSize = 14f
+                        setTextColor(Color.WHITE)
+                        background = panel(Color.rgb(25, 130, 80), 15)
                         setOnClickListener { acceptOrder(order.optString("id"), this) }
                     }
                     card.addView(accept)
@@ -651,24 +688,41 @@ class MainActivity : Activity(), LocationListener {
         ordersContainer.removeAllViews()
         val pickup = order.optJSONObject("pickup") ?: JSONObject()
         val destination = order.optJSONObject("destination") ?: JSONObject()
-        ordersContainer.addView(text("АКТИВНЫЙ ЗАКАЗ · ${order.optString("status")}", 16f, navy, true))
-        ordersContainer.addView(text("${pickup.optString("address")} → ${destination.optString("address")}", 13f, ink, false))
-        val next = when (order.optString("status")) { "accepted" -> "driverArriving"; "driverArriving" -> "inProgress"; "inProgress" -> "completed"; else -> "" }
-        if (next.isNotBlank()) addStatusButton(when(next) { "driverArriving" -> "ВОДИТЕЛЬ ПРИБЫЛ"; "inProgress" -> "ПОЕЗДКА НАЧАТА"; else -> "ЗАВЕРШИТЬ ЗАКАЗ" }, next)
-        if (order.optString("status") == "completed") {
-            ordersContainer.addView(text("ЗАКАЗ ЗАВЕРШЁН", 16f, Color.rgb(35, 145, 85), true))
-            ordersContainer.addView(text("К оплате: " + order.optInt("price_kzt", 0) + " ₸", 20f, navy, true))
+        val status = order.optString("status")
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = panel(Color.rgb(246, 248, 251), 18)
+        }
+        card.addView(text("АКТИВНЫЙ ЗАКАЗ", 11f, muted, true))
+        card.addView(text(pickup.optString("address", "Точка подачи"), 13f, navy, true))
+        card.addView(text("↓  ${destination.optString("address", "Назначение")}", 12f, ink, false))
+        ordersContainer.addView(card)
+        val next = when (status) {
+            "accepted" -> "driverArriving"
+            "driverArriving" -> "inProgress"
+            "inProgress" -> "completed"
+            else -> ""
+        }
+        if (next.isNotBlank()) {
+            val actionLabel = when (next) {
+                "driverArriving" -> "НА МЕСТЕ"
+                "inProgress" -> "ПОЕХАЛИ"
+                else -> "ЗАВЕРШИТЬ ЗАКАЗ"
+            }
+            addStatusButton(actionLabel, next)
+        }
+        if (status == "completed") {
+            ordersContainer.addView(text("ЗАКАЗ ЗАВЕРШЁН", 15f, Color.rgb(35, 145, 85), true))
+            ordersContainer.addView(text("К оплате: " + order.optInt("price_kzt", 0) + " ₸", 18f, navy, true))
         } else if (currentOrderId.isNotBlank()) {
-            val orderActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            orderActions.addView(Button(this).apply {
-                text = "СВЕРНУТЬ"
-                setOnClickListener { setDriverPanelExpanded(false) }
-            }, LinearLayout.LayoutParams(0, dp(42), 1f))
-            orderActions.addView(Button(this).apply {
+            ordersContainer.addView(Button(this).apply {
                 text = "ОТМЕНИТЬ ЗАКАЗ"
+                textSize = 11f
+                setTextColor(Color.rgb(170, 55, 55))
+                background = panel(Color.rgb(255, 242, 242), 13)
                 setOnClickListener { confirmCancelOrder() }
-            }, LinearLayout.LayoutParams(0, dp(42), 1f))
-            ordersContainer.addView(orderActions)
+            }, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(5) })
         }
     }
 
@@ -712,12 +766,14 @@ class MainActivity : Activity(), LocationListener {
     private fun addStatusButton(label: String, status: String) {
         val button = Button(this).apply {
             text = label
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            background = panel(Color.rgb(25, 105, 190), 16)
             setOnClickListener {
                 isEnabled = false
                 screenScope.launch {
                     try {
                         val result = repository.updateOrderStatus(currentOrderId, status)
-                        text = "Статус: ${result.optString("status")}"
                         if (status == "completed") {
                             val amount = result.optInt("price_kzt", 0)
                             Toast.makeText(this@MainActivity, "Заказ завершён. К оплате: " + amount + " ₸", Toast.LENGTH_LONG).show()
@@ -736,7 +792,10 @@ class MainActivity : Activity(), LocationListener {
                 }
             }
         }
-        ordersContainer.addView(button)
+        ordersContainer.addView(button, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            topMargin = dp(7)
+            bottomMargin = dp(4)
+        })
     }
 
     private var currentOrderId: String = ""
