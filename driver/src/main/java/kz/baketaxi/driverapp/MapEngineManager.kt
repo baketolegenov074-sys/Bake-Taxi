@@ -120,7 +120,9 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   s.addLayer(LineLayer("route-alt-layer-0","route-alt-source-0").withProperties(lineColor(Color.parseColor("#9C27B0")),lineWidth(6f),lineOpacity(0.92f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("route-alt-source-1"))
   s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#2EAD62")),lineWidth(6f),lineOpacity(0.92f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
-  s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(8f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addSource(GeoJsonSource("route-source"))
+  s.addLayer(LineLayer("route-outline-layer","route-source").withProperties(lineColor(Color.parseColor("#17324D")),lineWidth(14f),lineOpacity(0.88f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(9.5f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("destination-source"));s.addLayer(CircleLayer("destination-layer","destination-source").withProperties(circleColor(Color.parseColor("#E53935")),circleRadius(9f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   val arrowDrawable=ContextCompat.getDrawable(context,R.drawable.ic_navigation_arrow)
   if(arrowDrawable!=null){
@@ -129,7 +131,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    s.addImage("bake-navigation-arrow",arrowBitmap)
    s.addSource(GeoJsonSource("gps-position-source"))
    s.addLayer(SymbolLayer("gps-position-layer","gps-position-source").withProperties(
-    iconImage("bake-navigation-arrow"),iconSize(0.78f),iconRotate(Expression.get("bearing")),
+    iconImage("bake-navigation-arrow"),iconSize(1.0f),iconRotate(Expression.get("bearing")),
     iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),iconAnchor(Property.ICON_ANCHOR_CENTER),
     iconAllowOverlap(true),iconIgnorePlacement(true)
    ))
