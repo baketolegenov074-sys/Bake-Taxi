@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -58,6 +59,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
   LatLng? _fromPoint;
   LatLng? _toPoint;
   List<LatLng> _route = [];
+  double? _routeDistanceMeters;
   String _class = 'Эконом';
   late BakeTaxiServiceType _service;
   String? _distanceLabel;
@@ -300,6 +302,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
       final seconds = (route['duration'] as num).toDouble();
       setState(() {
         _route = points;
+        _routeDistanceMeters = meters;
         _distanceLabel = meters >= 1000
             ? '${(meters / 1000).toStringAsFixed(1)} км'
             : '${meters.round()} м';
@@ -584,10 +587,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
                     const Text('Выберите тариф', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: Color(0xFF172B3A))),
                     const SizedBox(height: 8),
                     SizedBox(height: 128, child: ListView(scrollDirection: Axis.horizontal, children: [
-                      _tariffCard('Вместе', Icons.people_alt_rounded, 'от 2 мин', 'Цена после маршрута'),
-                      _tariffCard('Эконом', Icons.directions_car_rounded, 'от 2 мин', 'Цена после маршрута'),
-                      _tariffCard('Комфорт', Icons.airline_seat_recline_extra_rounded, 'от 5 мин', 'Цена после маршрута'),
-                      _tariffCard('Бизнес', Icons.directions_car_filled_rounded, 'от 7 мин', 'Цена после маршрута'),
+                      _tariffCard('Вместе', Icons.people_alt_rounded, 'от 2 мин', _tariffPriceLabel('Вместе')),
+                      _tariffCard('Эконом', Icons.directions_car_rounded, 'от 2 мин', _tariffPriceLabel('Эконом')),
+                      _tariffCard('Комфорт', Icons.airline_seat_recline_extra_rounded, 'от 5 мин', _tariffPriceLabel('Комфорт')),
+                      _tariffCard('Бизнес', Icons.directions_car_filled_rounded, 'от 7 мин', _tariffPriceLabel('Бизнес')),
                     ])),
                   ],
                   if (_service == BakeTaxiServiceType.freight || _service == BakeTaxiServiceType.parcel ||
@@ -694,6 +697,30 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
     ),
   );
 
+  int _roundFareUpTo50(num amount) => (amount / 50).ceil() * 50;
+
+  int? _fareForClass(String label) {
+    final meters = _routeDistanceMeters;
+    if (meters == null || _route.isEmpty) return null;
+
+    final distanceKm = meters / 1000.0;
+    final economy = _roundFareUpTo50(math.max(450, 250 + distanceKm * 100));
+    switch (label) {
+      case 'Комфорт':
+        return _roundFareUpTo50(math.max(550, economy * 1.25));
+      case 'Бизнес':
+        return _roundFareUpTo50(math.max(700, economy * 1.50));
+      default:
+        // «Вместе» сохраняет прежний выбор и использует базовую цену Эконом.
+        return economy;
+    }
+  }
+
+  String _tariffPriceLabel(String label) {
+    final fare = _fareForClass(label);
+    return fare == null ? 'Цена после маршрута' : '$fare ₸';
+  }
+
   Widget _tariffCard(String label, IconData icon, String eta, String price) {
     final selected = _class == label;
     return GestureDetector(
@@ -778,7 +805,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
         createdAt: DateTime.now(),
         vehicleClass: _service == BakeTaxiServiceType.cityTaxi ? _class : null,
         note: orderNote.isEmpty ? null : orderNote,
-        priceKzt: 250,
+        priceKzt: _service == BakeTaxiServiceType.cityTaxi
+            ? (_fareForClass(_class) ?? 450)
+            : 250,
       );
       final validation = draft.validate();
       if (validation != null) { _message(validation); return; }
