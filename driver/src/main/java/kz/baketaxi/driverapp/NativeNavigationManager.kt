@@ -22,7 +22,9 @@ class NativeNavigationManager(context: Context) {
         val latitude: Double,
         val longitude: Double,
         val distanceMeters: Double,
-        val maneuverType: String
+        val maneuverType: String,
+        val maneuverModifier: String,
+        val roadName: String
     )
     data class RouteResult(
         val points: List<Point>,
@@ -99,7 +101,9 @@ class NativeNavigationManager(context: Context) {
                                 latitude = location.getDouble(1),
                                 longitude = location.getDouble(0),
                                 distanceMeters = step.optDouble("distance", 0.0),
-                                maneuverType = type
+                                maneuverType = type,
+                                maneuverModifier = modifier,
+                                roadName = name
                             )
                         )
                     }
