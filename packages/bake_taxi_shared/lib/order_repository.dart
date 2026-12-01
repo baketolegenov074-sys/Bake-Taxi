@@ -109,6 +109,9 @@ class DevBakeTaxiApiRepository implements BakeTaxiOrderRepository {
         status: BakeTaxiOrderStatus.values.byName(json['status'] as String),
         priceKzt: (json['priceKzt'] as num?)?.toInt() ?? 250,
         boostCount: (json['boostCount'] as num?)?.toInt() ?? 0,
+        driverLat: (json['driver_lat'] as num?)?.toDouble(),
+        driverLon: (json['driver_lon'] as num?)?.toDouble(),
+        driverBearing: (json['driver_bearing'] as num?)?.toDouble(),
       );
 
   Map<String, Object?> _createPayload(BakeTaxiOrderRequest order) => {
