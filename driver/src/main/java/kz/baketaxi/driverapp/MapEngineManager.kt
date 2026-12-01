@@ -3,7 +3,6 @@ import android.content.Context
 import android.animation.ValueAnimator
 import android.view.animation.LinearInterpolator
 import android.graphics.Color
-import android.graphics.RectF
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.core.content.ContextCompat
@@ -46,7 +45,6 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  private var displayedGps: LatLng? = null
  private var displayedBearing: Float = 0f
  private var styleReady: Boolean = false
- private var activeRouteCoordinates: List<Point> = emptyList()
 
  private var pendingGpsCamera: LatLng? = null
 
@@ -120,7 +118,6 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))}
  }
  fun setRoute(points:List<Point>){
-  activeRouteCoordinates=points
   map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
  }
  fun setRouteAlternatives(
@@ -130,7 +127,6 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  ){
   map?.getStyle { style ->
    val main=routes.getOrNull(selectedIndex).orEmpty()
-   activeRouteCoordinates=main
    val mainSource=style.getSourceAs<GeoJsonSource>("route-source")
    if(main.size<2) {
     mainSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
