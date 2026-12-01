@@ -56,6 +56,9 @@ class BakeOrderRequest {
     this.status = BakeOrderStatus.draft,
     this.priceKzt = 250,
     this.boostCount = 0,
+    this.driverLat,
+    this.driverLon,
+    this.driverBearing,
   });
 
   final String id;
@@ -70,6 +73,9 @@ class BakeOrderRequest {
   final BakeOrderStatus status;
   final int priceKzt;
   final int boostCount;
+  final double? driverLat;
+  final double? driverLon;
+  final double? driverBearing;
   bool get isBoosted => boostCount > 0;
 
   String? validate() {
@@ -122,6 +128,9 @@ class BakeOrderRequest {
         'status': status.name,
         'priceKzt': priceKzt,
         'boostCount': boostCount,
+        if (driverLat != null) 'driverLat': driverLat,
+        if (driverLon != null) 'driverLon': driverLon,
+        if (driverBearing != null) 'driverBearing': driverBearing,
       };
 
   factory BakeOrderRequest.fromJson(Map<String, Object?> json) =>
@@ -146,5 +155,8 @@ class BakeOrderRequest {
         ),
         priceKzt: (json['priceKzt'] as num?)?.toInt() ?? 250,
         boostCount: (json['boostCount'] as num?)?.toInt() ?? 0,
+        driverLat: (json['driverLat'] as num?)?.toDouble(),
+        driverLon: (json['driverLon'] as num?)?.toDouble(),
+        driverBearing: (json['driverBearing'] as num?)?.toDouble(),
       );
 }
