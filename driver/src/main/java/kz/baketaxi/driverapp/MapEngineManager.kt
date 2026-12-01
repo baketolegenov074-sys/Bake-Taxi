@@ -3,6 +3,9 @@ import android.content.Context
 import android.animation.ValueAnimator
 import android.view.animation.LinearInterpolator
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.core.content.ContextCompat
 import android.widget.ImageView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +40,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  private var lastPoiLoad=0L
  private var markerAnimator: ValueAnimator? = null
  private var displayedGps: LatLng? = null
+ private var displayedBearing: Float = 0f
  fun initialize(view:MapView,onLongPress:(LatLng)->Unit,onReady:()->Unit){
   view.getMapAsync{m->
    map=m;m.cameraPosition=CameraPosition.Builder().target(LatLng(42.3417,69.5901)).zoom(14.5).build()
@@ -49,32 +53,26 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  fun updateRealLocation(location:android.location.Location,displayPosition:LatLng?=null){
   val target=displayPosition?:LatLng(location.latitude,location.longitude)
   val from=displayedGps ?: target
+  val targetBearing=if(location.hasBearing() && location.speed>=0.8f) location.bearing else displayedBearing
+  val fromBearing=displayedBearing
+  val bearingDelta=((targetBearing-fromBearing+540f)%360f)-180f
   markerAnimator?.cancel()
-  if (displayedGps == null) {
-   displayedGps=target
-   setGpsPoint(target)
-   return
-  }
+  if(displayedGps==null){ displayedGps=target; displayedBearing=targetBearing; setGpsPoint(target,targetBearing); return }
   markerAnimator=ValueAnimator.ofFloat(0f,1f).apply {
-   duration=850L
-   interpolator=LinearInterpolator()
+   duration=850L; interpolator=LinearInterpolator()
    addUpdateListener { animation ->
     val t=animation.animatedValue as Float
-    val point=LatLng(
-     from.latitude+(target.latitude-from.latitude)*t,
-     from.longitude+(target.longitude-from.longitude)*t
-    )
-    displayedGps=point
-    setGpsPoint(point)
+    val point=LatLng(from.latitude+(target.latitude-from.latitude)*t,from.longitude+(target.longitude-from.longitude)*t)
+    val bearing=(fromBearing+bearingDelta*t+360f)%360f
+    displayedGps=point; displayedBearing=bearing; setGpsPoint(point,bearing)
    }
    start()
   }
  }
- private fun setGpsPoint(position:LatLng){
+ private fun setGpsPoint(position:LatLng,bearing:Float){
   val point=Point.fromLngLat(position.longitude,position.latitude)
-  map?.getStyle { style ->
-   style.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(Feature.fromGeometry(point))
-  }
+  val feature=Feature.fromGeometry(point).apply { addNumberProperty("bearing",bearing.toDouble()) }
+  map?.getStyle { style -> style.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(feature) }
  }
  fun setSimulationMarker(point:LatLng){
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(point.longitude,point.latitude)))}
@@ -112,7 +110,18 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#2EAD62")),lineWidth(6f),lineOpacity(0.92f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(8f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("destination-source"));s.addLayer(CircleLayer("destination-layer","destination-source").withProperties(circleColor(Color.parseColor("#E53935")),circleRadius(9f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
-  s.addSource(GeoJsonSource("gps-position-source"));s.addLayer(CircleLayer("gps-position-layer","gps-position-source").withProperties(circleColor(Color.parseColor("#1976D2")),circleRadius(6f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
+  val arrowDrawable=ContextCompat.getDrawable(context,R.drawable.ic_navigation_arrow)
+  if(arrowDrawable!=null){
+   val arrowBitmap=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888)
+   val canvas=Canvas(arrowBitmap);arrowDrawable.setBounds(0,0,96,96);arrowDrawable.draw(canvas)
+   s.addImage("bake-navigation-arrow",arrowBitmap)
+   s.addSource(GeoJsonSource("gps-position-source"))
+   s.addLayer(SymbolLayer("gps-position-layer","gps-position-source").withProperties(
+    iconImage("bake-navigation-arrow"),iconSize(0.78f),iconRotate(get("bearing")),
+    iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),iconAnchor(Property.ICON_ANCHOR_CENTER),
+    iconAllowOverlap(true),iconIgnorePlacement(true)
+   ))
+  }
   s.addSource(GeoJsonSource("sim-marker-source"));s.addLayer(CircleLayer("sim-marker-layer","sim-marker-source").withProperties(circleColor(Color.parseColor("#FF9800")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   s.addSource(GeoJsonSource("osm-parking-source"));s.addSource(GeoJsonSource("osm-signals-source"))
   val p=CircleLayer("osm-parking-circles","osm-parking-source").withProperties(circleColor(Color.parseColor("#1565C0")),circleRadius(7f),circleStrokeColor(Color.WHITE),circleStrokeWidth(1.5f));p.setMinZoom(14f);s.addLayer(p)
