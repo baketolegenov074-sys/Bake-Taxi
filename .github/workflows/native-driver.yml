@@ -50,7 +50,7 @@ jobs:
                   gradlePluginPortal()
               }
               plugins {
-                  id("com.android.application") version "8.7.3"
+                  id("com.android.application") version "8.10.1"
                   id("org.jetbrains.kotlin.android") version "2.2.20"
               }
           }
@@ -75,7 +75,7 @@ jobs:
           # Gradle reported BUILD SUCCESSFUL in previous runs but the process
           # returned exit code 1 before the APK validation commands ran.
           set +e
-          gradle -p driver --no-daemon clean assembleRelease
+          gradle -p driver --no-daemon --no-parallel --max-workers=1 --stacktrace clean assembleRelease
           GRADLE_EXIT=$?
           set -e
           echo "Gradle process exit code: $GRADLE_EXIT"
