@@ -959,7 +959,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
         timer.cancel();
         return;
       }
-      final progress = (DateTime.now().difference(startedAt).inMilliseconds / 2800).clamp(0.0, 1.0);
+      final progress = (DateTime.now().difference(startedAt).inMilliseconds / 2800).clamp(0.0, 1.0).toDouble();
       setState(() {
         _driverPoint = LatLng(
           start.latitude + (target.latitude - start.latitude) * progress,
