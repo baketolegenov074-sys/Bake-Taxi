@@ -481,7 +481,29 @@ class MainActivity : Activity(), LocationListener {
             }
         }
         if (tab == "map") setDriverPanelExpanded(false)
-        else setDriverPanelExpanded(true)
+        else {
+            val dialogContent = tabContent
+            (dialogContent.parent as? android.view.ViewGroup)?.removeView(dialogContent)
+            val dialog = Dialog(this)
+            val shell = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(10),dp(12),dp(10));background=panel(Color.WHITE,20) }
+            val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL }
+            header.addView(text(when(tab){"orders"->"Заказы";"money"->"Доход";else->"Профиль"},19f,navy,true),LinearLayout.LayoutParams(0,dp(48),1f))
+            header.addView(Button(this).apply { text="✕";textSize=20f;isAllCaps=false;setTextColor(navy);background=panel(Color.rgb(242,244,247),24);setOnClickListener{dialog.dismiss()} },LinearLayout.LayoutParams(dp(46),dp(46)))
+            shell.addView(header)
+            val scroll=android.widget.ScrollView(this).apply { isFillViewport=true;addView(dialogContent) }
+            shell.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+            shell.addView(Button(this).apply { text="НАЗАД";isAllCaps=false;setTextColor(navy);background=panel(Color.rgb(238,241,245),13);setOnClickListener{dialog.dismiss()} },LinearLayout.LayoutParams(-1,dp(44)).apply{topMargin=dp(8)})
+            dialog.setContentView(shell)
+            dialog.setOnDismissListener {
+                (ordersContainer.parent as? android.view.ViewGroup)?.removeView(ordersContainer)
+                val fresh=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+                tabContent=fresh
+                tabScrollPanel.addView(fresh)
+            }
+            dialog.show()
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialog.window?.setLayout((resources.displayMetrics.widthPixels*.94f).toInt(),(resources.displayMetrics.heightPixels*.82f).toInt())
+        }
     }
 
     private fun confirmSignOut() {
@@ -926,6 +948,7 @@ class MainActivity : Activity(), LocationListener {
                         repository.updateOrderStatus(currentOrderId, "cancelled")
                         currentOrderId = ""
                         pendingOrderTarget = null
+                        activeOrderPanel.visibility = View.GONE
                         clearNavigationRoute()
                         ordersContainer.removeAllViews()
                         ordersContainer.addView(text("Заказ отменён. Карта осталась открытой.", 13f, muted, false))
