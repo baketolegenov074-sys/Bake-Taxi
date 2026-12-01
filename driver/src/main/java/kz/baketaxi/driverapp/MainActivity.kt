@@ -210,7 +210,7 @@ class MainActivity : Activity(), LocationListener {
                 setStroke(dp(3), Color.rgb(220, 35, 35))
             }
         }
-        speedAndLimit.addView(speedLimitLabel, LinearLayout.LayoutParams(dp(43), dp(43)).apply { leftMargin = dp(4) })
+        speedAndLimit.addView(speedLimitLabel, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(4) })
         topHud.addView(speedAndLimit)
         root.addView(topHud, FrameLayout.LayoutParams(-1, dp(40), Gravity.TOP).apply { setMargins(dp(9), dp(8), dp(9), 0) })
         updateOnlineButton()
@@ -414,7 +414,8 @@ class MainActivity : Activity(), LocationListener {
                     setPadding(0, dp(4), 0, dp(2))
                 }
                 balance.addView(balanceLabel)
-                balance.addView(text("Нет подтверждённых данных от сервиса", 11f, Color.rgb(210, 220, 231), false))
+                refreshDriverBalance()
+                balance.addView(text("Баланс водителя в тенге", 11f, Color.rgb(210, 220, 231), false))
                 tabContent.addView(balance, LinearLayout.LayoutParams(-1, -2).apply {
                     bottomMargin = dp(9)
                 })
