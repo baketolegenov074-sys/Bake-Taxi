@@ -1062,6 +1062,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
       );
       if (!mounted) return;
       setState(() => _createdOrder = updated);
+      _orderPollTimer?.cancel();
       await _saveOrderState(updated);
       _message('Заявка отменена');
     } on BakeTaxiApiException catch (e) {
