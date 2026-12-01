@@ -347,7 +347,7 @@ class MainActivity : Activity(), LocationListener {
             contentDescription = "Открыть настройки поиска"
         }
         root.addView(searchSettingsButton, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.TOP).apply {
-            topMargin = dp(58)
+            topMargin = dp(136)
             rightMargin = dp(10)
         })
 
@@ -436,7 +436,7 @@ class MainActivity : Activity(), LocationListener {
                 .also { topHud.layoutParams = it }
             (mapSearchRow.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(78) }.also { mapSearchRow.layoutParams = it }
             (navigationCard.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(54) }.also { navigationCard.layoutParams = it }
-            (searchSettingsButton.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(58) }.also { searchSettingsButton.layoutParams = it }
+            (searchSettingsButton.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(136) }.also { searchSettingsButton.layoutParams = it }
             (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(5) }.also { bottomPanel.layoutParams = it }
             (routePreviewPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(74) }.also { routePreviewPanel.layoutParams = it }
             (activeOrderPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(70) }.also { activeOrderPanel.layoutParams = it }
