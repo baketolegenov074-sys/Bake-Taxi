@@ -164,6 +164,7 @@ class MainActivity : Activity(), LocationListener {
     private var isRoutePreview = false
     private var isGuidanceActive = false
     private var searchSuggestionsJob: Job? = null
+    private var lastSearchFeedbackAt = 0L
     private var searchSuggestions: List<NativeNavigationManager.Place> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -676,6 +677,14 @@ class MainActivity : Activity(), LocationListener {
             .setPositiveButton("ПОНЯТНО", null).show()
     }
 
+    private fun showSearchFeedback(message: String, force: Boolean = false) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (force || now - lastSearchFeedbackAt >= 2500L) {
+            lastSearchFeedbackAt = now
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun requestAddressSuggestions(queryText: String, debounceMs: Long, showMessage: Boolean = false) {
         val query = queryText.trim()
         searchSuggestionsJob?.cancel()
@@ -693,16 +702,14 @@ class MainActivity : Activity(), LocationListener {
                     isGuidanceActive || currentOrderId.isNotBlank()) return@launch
                 if (places.isEmpty()) {
                     hideSearchSuggestions()
-                    if (showMessage) Toast.makeText(this@MainActivity, "Адрес не найден", Toast.LENGTH_SHORT).show()
+                    showSearchFeedback("Адрес не найден", force = showMessage)
                     return@launch
                 }
                 showSearchSuggestions(places)
             } catch (error: Exception) {
                 hideSearchSuggestions()
-                if (showMessage) {
-                    val message = error.message?.takeIf { it.isNotBlank() } ?: "Ошибка сети геокодера"
-                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
-                }
+                val message = error.message?.takeIf { it.isNotBlank() } ?: "Ошибка сети геокодера"
+                showSearchFeedback(message, force = showMessage)
             }
         }
     }
