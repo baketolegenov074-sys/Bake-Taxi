@@ -104,6 +104,18 @@ class NativeSupabaseRepository(private val context: Context) {
         if (rows.length() == 0) null else rows.getJSONObject(0)
     }
 
+    /**
+     * Reads one specific order while the driver is assigned to it.
+     * A null result means the row was removed or is no longer visible to this driver.
+     */
+    suspend fun orderById(orderId: String): JSONObject? = withContext(Dispatchers.IO) {
+        val driverId = ensureAnonymousSession()
+        val safeId = java.net.URLEncoder.encode(orderId, "UTF-8")
+        val path = "/rest/v1/taxi_orders?id=eq.$safeId&driver_id=eq.$driverId&select=*&limit=1"
+        val rows = JSONArray(execute(authRequest(path).get().build()))
+        if (rows.length() == 0) null else rows.getJSONObject(0)
+    }
+
     suspend fun acceptOrder(orderId: String): JSONObject = rpc(
         "taxi_accept_order", JSONObject().put("p_order_id", orderId)
     )
