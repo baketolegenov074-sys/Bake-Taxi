@@ -129,6 +129,10 @@ class MainActivity : Activity(), LocationListener {
     private val activeServices = linkedSetOf<String>()
     private val navigationManager = NativeNavigationManager(this)
     private var lastGpsLocation: Location? = null
+    // Only road-correlated coordinates are published to the passenger's order.
+    private var lastRoadSnappedLocation: Location? = null
+    private var lastDriverLocationSent: Location? = null
+    private var driverLocationUploadJob: Job? = null
     private var selectedRoute: NativeNavigationManager.RouteResult? = null
     private var availableRoutes: List<NativeNavigationManager.RouteResult> = emptyList()
     private var selectedRouteIndex: Int = 0
@@ -1173,6 +1177,7 @@ class MainActivity : Activity(), LocationListener {
                 if (active != null) {
                     currentOrderId = active.optString("id")
                     startOrderPolling()
+                    startDriverLocationUpload(currentOrderId)
                     dismissIncomingOrder(false)
                     renderActiveOrder(active)
                     navigateToActiveOrder(active)
@@ -1517,6 +1522,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun clearActiveOrderUi() {
+        stopDriverLocationUpload()
         currentOrderId = ""
         pendingOrderTarget = null
         tripInProgress = false
@@ -1539,6 +1545,7 @@ class MainActivity : Activity(), LocationListener {
                 dismissIncomingOrder(false)
                 currentOrderId = orderId
                 startOrderPolling()
+                startDriverLocationUpload(orderId)
                 activeSectionDialog?.dismiss()
                 renderActiveOrder(order)
                 navigateToActiveOrder(order)
@@ -1559,6 +1566,7 @@ class MainActivity : Activity(), LocationListener {
                 val result = repository.updateOrderStatus(currentOrderId, next)
                 if (next == "completed") {
                     val amount = result.optInt("price_kzt", 0)
+                    stopDriverLocationUpload()
                     currentOrderId = ""
                     pendingOrderTarget = null
                     tripInProgress = false
@@ -1594,6 +1602,7 @@ class MainActivity : Activity(), LocationListener {
                         val result = repository.updateOrderStatus(currentOrderId, status)
                         if (status == "completed") {
                             val amount = result.optInt("price_kzt", 0)
+                            stopDriverLocationUpload()
                             Toast.makeText(this@MainActivity, "Заказ завершён. К оплате: " + amount + " ₸", Toast.LENGTH_LONG).show()
                             currentOrderId = ""
                             pendingOrderTarget = null
@@ -1647,6 +1656,7 @@ class MainActivity : Activity(), LocationListener {
                     renderActiveOrder(activeOrder)
                     navigateToActiveOrder(activeOrder)
                     startOrderPolling()
+                    startDriverLocationUpload(currentOrderId)
                 }
                 if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
                     online=true;updateTripChrome();startLocationUpdates()
@@ -1665,6 +1675,52 @@ class MainActivity : Activity(), LocationListener {
             try { repository.setPresence(value, activeServices) }
             catch (error: Exception) { Toast.makeText(this@MainActivity, error.message ?: "Ошибка тарифов", Toast.LENGTH_LONG).show() }
         }
+    }
+
+    private fun startDriverLocationUpload(orderId: String) {
+        if (orderId.isBlank()) return
+        if (driverLocationUploadJob?.isActive == true && uploadingOrderId == orderId) return
+        stopDriverLocationUpload()
+        uploadingOrderId = orderId
+        lastDriverLocationSent = null
+        driverLocationUploadJob = screenScope.launch {
+            var nextTickAt = android.os.SystemClock.elapsedRealtime()
+            while (currentOrderId == orderId && uploadingOrderId == orderId) {
+                val waitMs = nextTickAt - android.os.SystemClock.elapsedRealtime()
+                if (waitMs > 0L) delay(waitMs)
+                if (currentOrderId != orderId || uploadingOrderId != orderId) break
+                nextTickAt += 3000L
+
+                val fix = lastRoadSnappedLocation?.let { Location(it) } ?: continue
+                if (System.currentTimeMillis() - fix.time !in 0..15_000L) continue
+                if (!fix.latitude.isFinite() || !fix.longitude.isFinite() ||
+                    fix.latitude !in -90.0..90.0 || fix.longitude !in -180.0..180.0) continue
+
+                val previous = lastDriverLocationSent
+                if (previous != null && previous.distanceTo(fix) < 2f) continue
+
+                val bearing = if (fix.hasBearing()) fix.bearing else previous?.bearing ?: 0f
+                try {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        repository.updateDriverLocation(orderId, fix.latitude, fix.longitude, bearing)
+                    }
+                    lastDriverLocationSent = Location(fix).apply {
+                        this.bearing = bearing
+                    }
+                } catch (_: Exception) {
+                    // A temporary network failure is retried on the next 3-second tick.
+                }
+            }
+        }
+    }
+
+    private var uploadingOrderId: String = ""
+
+    private fun stopDriverLocationUpload() {
+        uploadingOrderId = ""
+        driverLocationUploadJob?.cancel()
+        driverLocationUploadJob = null
+        lastDriverLocationSent = null
     }
 
     private fun startOrderPolling() {
@@ -2260,6 +2316,13 @@ class MainActivity : Activity(), LocationListener {
                     val latestMarkerFix = markerFilterAnchor
                     if (latestMarkerFix != null && latestMarkerFix.elapsedRealtimeNanos == fix.elapsedRealtimeNanos) {
                         if (snapped != null) {
+                            lastRoadSnappedLocation = Location(fix).apply {
+                                latitude = snapped.latitude
+                                longitude = snapped.longitude
+                                if (snapped.heading.isFinite()) {
+                                    bearing = ((snapped.heading % 360f) + 360f) % 360f
+                                }
+                            }
                             mapEngine.updateRealLocation(fix, snapped)
                             if (!hasCenteredOnGps && followGps) {
                                 mapEngine.centerOnGps(LatLng(snapped.latitude, snapped.longitude))
@@ -2267,6 +2330,7 @@ class MainActivity : Activity(), LocationListener {
                             }
                         } else {
                             // Server/network failure: raw GPS is the explicit fallback.
+                            lastRoadSnappedLocation = Location(fix)
                             mapEngine.updateRealLocation(fix)
                             if (!hasCenteredOnGps && followGps) {
                                 mapEngine.centerOnGps(LatLng(fix.latitude, fix.longitude))
@@ -2313,5 +2377,5 @@ class MainActivity : Activity(), LocationListener {
     override fun onStop() { mapView.onStop(); super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
-    override fun onDestroy() { polling = false; dismissIncomingOrder(false); navigationVoice?.release(); navigationVoice = null; navigationManager.close(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; orderAlertTone.release(); mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { polling = false; stopDriverLocationUpload(); dismissIncomingOrder(false); navigationVoice?.release(); navigationVoice = null; navigationManager.close(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; orderAlertTone.release(); mapView.onDestroy(); super.onDestroy() }
 }
