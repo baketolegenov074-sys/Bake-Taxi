@@ -183,25 +183,24 @@ class MainActivity : Activity(), LocationListener {
         val topHud = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            background = panel(Color.WHITE, 18)
-            elevation = dp(9).toFloat()
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            background = panel(Color.WHITE, 16)
+            elevation = dp(8).toFloat()
         }
-        val topLeft = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-        onlineLabel = text(if (online) "●  На линии · ждём заказ" else "○  Вы не на линии", 11f, if (online) Color.rgb(35,145,85) else muted, true)
-        topLeft.addView(onlineLabel)
+        onlineLabel = text("", 11f, muted, true)
         onlineButton = Button(this).apply {
-            text = if (online) "УЙТИ С ЛИНИИ" else "НА ЛИНИЮ"; textSize = 11f; isAllCaps = false; minHeight = dp(34)
-            setPadding(dp(10), 0, dp(10), 0); setTextColor(navy); background = panel(gold, 13)
+            textSize = 12f
+            isAllCaps = false
+            minHeight = dp(32)
+            minWidth = dp(118)
+            setPadding(dp(8), 0, dp(10), 0)
+            gravity = Gravity.CENTER_VERTICAL
             setOnClickListener { toggleOnline() }
         }
-        topLeft.addView(onlineButton, LinearLayout.LayoutParams(-2, dp(34)).apply { topMargin = dp(3) })
-        topHud.addView(topLeft, LinearLayout.LayoutParams(0, -2, 1f))
-        balanceLabel = text("Баланс  0 ₸", 12f, navy, true)
-        topHud.addView(balanceLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
+        topHud.addView(onlineButton, LinearLayout.LayoutParams(0, dp(34), 1f))
         val speedAndLimit = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        speedLabel = text("0\nкм/ч", 16f, Color.rgb(25, 91, 165), true).apply { gravity = Gravity.CENTER; minWidth = dp(48) }
-        speedAndLimit.addView(speedLabel, LinearLayout.LayoutParams(dp(48), -2))
+        speedLabel = text("0 км/ч", 14f, Color.rgb(25, 91, 165), true).apply { gravity = Gravity.CENTER; minWidth = dp(66) }
+        speedAndLimit.addView(speedLabel, LinearLayout.LayoutParams(dp(66), dp(34)))
         speedLimitLabel = text("60", 14f, Color.rgb(211, 45, 45), true).apply {
             gravity = Gravity.CENTER
             includeFontPadding = false
@@ -213,7 +212,8 @@ class MainActivity : Activity(), LocationListener {
         }
         speedAndLimit.addView(speedLimitLabel, LinearLayout.LayoutParams(dp(43), dp(43)).apply { leftMargin = dp(4) })
         topHud.addView(speedAndLimit)
-        root.addView(topHud, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(9), dp(8), dp(9), 0) })
+        root.addView(topHud, FrameLayout.LayoutParams(-1, dp(40), Gravity.TOP).apply { setMargins(dp(9), dp(8), dp(9), 0) })
+        updateOnlineButton()
         searchInput = EditText(this).apply {
             hint = "Куда едем? Введите адрес"; isSingleLine = true; textSize = 14f
             setPadding(dp(10), 0, dp(10), 0); setBackgroundColor(Color.TRANSPARENT)
@@ -410,9 +410,10 @@ class MainActivity : Activity(), LocationListener {
                     background = panel(navy, 18)
                 }
                 balance.addView(text("ТЕКУЩИЙ БАЛАНС", 10f, Color.rgb(210, 220, 231), true))
-                balance.addView(text("— ₸", 27f, Color.WHITE, true).apply {
+                balanceLabel = text("0 ₸", 27f, Color.WHITE, true).apply {
                     setPadding(0, dp(4), 0, dp(2))
-                })
+                }
+                balance.addView(balanceLabel)
                 balance.addView(text("Нет подтверждённых данных от сервиса", 11f, Color.rgb(210, 220, 231), false))
                 tabContent.addView(balance, LinearLayout.LayoutParams(-1, -2).apply {
                     bottomMargin = dp(9)
@@ -490,8 +491,7 @@ class MainActivity : Activity(), LocationListener {
                     presenceSynced = false
                     polling = false
                     prefs.edit().putBoolean("online", false).apply()
-                    onlineLabel.text = "○  Вы не на линии"
-                    onlineButton.text = "НА ЛИНИЮ"
+                    updateTripChrome()
                 }
             }.show()
     }
@@ -557,15 +557,26 @@ class MainActivity : Activity(), LocationListener {
             try { startActivity(fallback) } catch (_: Exception) { Toast.makeText(this, "Навигатор не найден", Toast.LENGTH_LONG).show() }
         }
     }
-    private fun updateTripChrome() {
-        mapSearchRow?.visibility = if (tripInProgress) View.GONE else View.VISIBLE
-        onlineLabel.text = when {
-            !online -> "○  Вы не на линии"
-            tripInProgress -> "●  В пути • заказ активен"
-            else -> "●  На линии · ждём заказ"
+    private fun updateOnlineButton() {
+        val active = online
+        onlineButton.text = if (active) "На линии" else "Выйти на линию"
+        onlineButton.setTextColor(if (active) Color.rgb(28, 145, 78) else Color.rgb(105, 116, 128))
+        onlineButton.background = panel(Color.rgb(246, 248, 250), 15)
+        val indicator = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (active) Color.rgb(28, 205, 93) else Color.rgb(155, 163, 173))
         }
-        onlineLabel.setTextColor(if (online) Color.rgb(35, 145, 85) else muted)
-        clearRouteButton?.visibility = if (currentOrderId.isNotBlank() || selectedRoute != null) View.VISIBLE else View.GONE
+        indicator.setBounds(0, 0, dp(11), dp(11))
+        onlineButton.setCompoundDrawables(indicator, null, null, null)
+        onlineButton.compoundDrawablePadding = dp(7)
+        onlineLabel.text = if (active) "На линии" else "Выйти на линию"
+        onlineLabel.setTextColor(if (active) Color.rgb(28, 145, 78) else muted)
+    }
+
+    private fun updateTripChrome() {
+        mapSearchRow?.visibility = if (currentOrderId.isNotBlank()) View.GONE else View.VISIBLE
+        updateOnlineButton()
+        clearRouteButton?.visibility = if (selectedRoute != null) View.VISIBLE else View.GONE
     }
 
     private fun showRoute(route: NativeNavigationManager.RouteResult) {
@@ -776,7 +787,6 @@ class MainActivity : Activity(), LocationListener {
                 presenceSynced = next
                 prefs.edit().putBoolean("online", online).apply()
                 updateTripChrome()
-                onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "НА ЛИНИЮ"
                 if (online) { refreshOrders(false); startOrderPolling(); refreshDriverBalance() }
                 else { polling = false; dismissIncomingOrder(false); ordersContainer.removeAllViews() }
             } catch (error: Exception) {
@@ -881,7 +891,7 @@ class MainActivity : Activity(), LocationListener {
         screenScope.launch {
             try {
                 val amount = repository.driverBalance()
-                balanceLabel.text = "Баланс  $amount ₸"
+                if (::balanceLabel.isInitialized) balanceLabel.text = "$amount ₸"
             } catch (_: Exception) {
                 // Keep the last displayed balance if the network is temporarily unavailable.
             }
@@ -944,8 +954,8 @@ class MainActivity : Activity(), LocationListener {
         actions.addView(accept, LinearLayout.LayoutParams(0, dp(50), 1f))
         card.addView(actions)
         incomingOrderCard = card
-        screenRoot.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply {
-            setMargins(dp(18), dp(60), dp(18), dp(60))
+        screenRoot.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            setMargins(dp(12), dp(60), dp(12), dp(82))
         })
 
         orderAlertTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 1800)
@@ -1214,7 +1224,7 @@ class MainActivity : Activity(), LocationListener {
                     navigateToActiveOrder(activeOrder)
                 }
                 if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
-                    online=true;updateTripChrome();onlineButton.text="УЙТИ С ЛИНИИ";startLocationUpdates()
+                    online=true;updateTripChrome();startLocationUpdates()
                     val fix=awaitFreshGpsFix()
                     if(fix!=null){repository.setPresence(true,activeServices);presenceSynced=true;startOrderPolling();refreshOrders(false);refreshDriverBalance()}
                     else Toast.makeText(this@MainActivity,"На линии · ожидается точный GPS",Toast.LENGTH_LONG).show()
@@ -1526,7 +1536,7 @@ class MainActivity : Activity(), LocationListener {
 
     private fun updateSpeedViews(location: Location) {
         val currentSpeedKmh = (location.speed * 3.6f).toInt().coerceAtLeast(0)
-        speedLabel.text = "$currentSpeedKmh\nкм/ч"
+        speedLabel.text = "$currentSpeedKmh км/ч"
         speedLabel.setTextColor(
             if (currentSpeedKmh > speedLimitKmh) Color.rgb(210, 35, 35)
             else Color.rgb(25, 91, 165)
