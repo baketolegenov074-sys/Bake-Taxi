@@ -153,7 +153,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         .replaceAll(RegExp(r'восемьдесят[\s-]+восьм\w*'), '88')
         .replaceAll(RegExp(r'восемьдесят[\s-]+восемь'), '88')
         .replaceAll(RegExp(r'\bавто\s*цон\b'), 'автоцон')
-        .replaceAll(RegExp(r'\bавтоцон\b'), 'специализированный цон');
+        .replaceAll(RegExp(r'\bавтоцон\b'), 'специализированный цон')
+        .replaceAll(RegExp(r'\bспеццон\b'), 'специализированный цон');
     const digraphs = <String, String>{
       'shch': 'щ', 'zh': 'ж', 'ch': 'ч', 'sh': 'ш',
       'kh': 'х', 'gh': 'г', 'ng': 'н', 'yo': 'е',
@@ -210,7 +211,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     final normalizedQuery = _normalizeGeocodeText(query);
     final tokens = normalizedQuery
         .split(' ')
-        .where((token) => token.length > 1)
+        .where((token) => token.length > 1 &&
+            !const {'улица', 'ул', 'проспект', 'пр-т', 'дом', 'д', 'казахстан'}
+                .contains(token))
         .toSet();
     if (tokens.isEmpty) return 0;
     final candidate = _normalizeGeocodeText(
@@ -246,6 +249,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
 
     final variants = _geocodeQueryVariants(cleanedQuery);
     final searchCenter = preferShymkent ? _shymkent : (_passengerLocation ?? _shymkent);
+    final centerIsShymkent = searchCenter.latitude >= 41.5 &&
+        searchCenter.latitude <= 43.2 &&
+        searchCenter.longitude >= 68.5 &&
+        searchCenter.longitude <= 70.8;
     final candidates = <({PlaceResult place, int score, String identity})>[];
 
     void addCandidate({
@@ -259,7 +266,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           longitude < -180 || longitude > 180 || score <= 0) {
         return;
       }
-      final identity = '\${latitude.toStringAsFixed(5)}:\${longitude.toStringAsFixed(5)}';
+      final identity = '${latitude.toStringAsFixed(5)}:${longitude.toStringAsFixed(5)}';
       final existing = candidates.indexWhere((item) => item.identity == identity);
       final place = PlaceResult(title, LatLng(latitude, longitude));
       if (existing < 0) {
@@ -279,7 +286,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           'lang': 'ru',
           'lat': searchCenter.latitude.toString(),
           'lon': searchCenter.longitude.toString(),
-          'zoom': preferShymkent ? '12' : '8',
+          'zoom': centerIsShymkent ? '12' : '8',
         });
         final response = await http.get(uri, headers: headers)
             .timeout(const Duration(seconds: 8));
@@ -306,7 +313,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           final title = <String>[
             if (name != null && name.isNotEmpty) name,
             if (street != null && street.isNotEmpty && street != name)
-              '$street\${house == null || house.isEmpty ? '' : ' $house'}',
+              '$street${house == null || house.isEmpty ? '' : ' $house'}',
             if ((street == null || street.isEmpty) &&
                 house != null && house.isNotEmpty) 'дом $house',
             if (postcode != null && postcode.isNotEmpty) postcode,
@@ -338,7 +345,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       0,
       (best, item) => item.score > best ? item.score : best,
     );
-    if (bestPhotonScore < 25) {
+    if (bestPhotonScore < 45) {
       try {
         final nominatimQuery = preferShymkent &&
                 !_normalizeGeocodeText(cleanedQuery).contains('шымкент')
