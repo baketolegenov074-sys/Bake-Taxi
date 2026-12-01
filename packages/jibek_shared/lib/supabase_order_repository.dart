@@ -5,14 +5,14 @@ import 'order_repository.dart';
 import 'supabase_client.dart';
 
 /// Production-shaped repository backed by Supabase Auth, Postgres and RLS.
-class SupabaseJibekOrderRepository implements JibekOrderRepository {
-  SupabaseJibekOrderRepository({SupabaseClient? client})
+class SupabaseBakeOrderRepository implements BakeOrderRepository {
+  SupabaseBakeOrderRepository({SupabaseClient? client})
       : _client = client ?? Supabase.instance.client;
 
   final SupabaseClient _client;
 
-  JibekOrderRequest _fromRow(Map<String, dynamic> row) {
-    return JibekOrderRequest.fromJson({
+  BakeOrderRequest _fromRow(Map<String, dynamic> row) {
+    return BakeOrderRequest.fromJson({
       'id': row['id'].toString(),
       'service': row['service'],
       'pickup': Map<String, Object?>.from(row['pickup'] as Map),
@@ -30,7 +30,7 @@ class SupabaseJibekOrderRepository implements JibekOrderRepository {
     });
   }
 
-  Map<String, dynamic> _createPayload(JibekOrderRequest order, String userId) => {
+  Map<String, dynamic> _createPayload(BakeOrderRequest order, String userId) => {
         'passenger_id': userId,
         'service': order.service.name,
         'pickup': order.pickup.toJson(),
@@ -42,10 +42,10 @@ class SupabaseJibekOrderRepository implements JibekOrderRepository {
       };
 
   @override
-  Future<JibekOrderRequest> createOrder(JibekOrderRequest request) async {
+  Future<BakeOrderRequest> createOrder(BakeOrderRequest request) async {
     final validation = request.validate();
-    if (validation != null) throw JibekApiException(validation);
-    final userId = await requireJibekUserId();
+    if (validation != null) throw BakeApiException(validation);
+    final userId = await requireBakeUserId();
     try {
       final row = await _client
           .from('taxi_orders')
@@ -54,12 +54,12 @@ class SupabaseJibekOrderRepository implements JibekOrderRepository {
           .single();
       return _fromRow(row);
     } on PostgrestException catch (error) {
-      throw JibekApiException(error.message, statusCode: int.tryParse(error.code ?? ''));
+      throw BakeApiException(error.message, statusCode: int.tryParse(error.code ?? ''));
     }
   }
 
   @override
-  Future<JibekOrderRequest> getOrder({required String orderId}) async {
+  Future<BakeOrderRequest> getOrder({required String orderId}) async {
     try {
       final row = await _client
           .from('taxi_orders')
@@ -68,13 +68,13 @@ class SupabaseJibekOrderRepository implements JibekOrderRepository {
           .single();
       return _fromRow(row);
     } on PostgrestException catch (error) {
-      throw JibekApiException(error.message);
+      throw BakeApiException(error.message);
     }
   }
 
   @override
-  Future<JibekOrderRequest?> getActiveDriverOrder() async {
-    final userId = await requireJibekUserId();
+  Future<BakeOrderRequest?> getActiveDriverOrder() async {
+    final userId = await requireBakeUserId();
     try {
       final row = await _client
           .from('taxi_orders')
@@ -84,16 +84,16 @@ class SupabaseJibekOrderRepository implements JibekOrderRepository {
           .maybeSingle();
       return row == null ? null : _fromRow(row);
     } on PostgrestException catch (error) {
-      throw JibekApiException(error.message);
+      throw BakeApiException(error.message);
     }
   }
 
   @override
-  Future<List<JibekOrderRequest>> getAvailableOrders({
-    required Set<JibekServiceType> services,
+  Future<List<BakeOrderRequest>> getAvailableOrders({
+    required Set<BakeServiceType> services,
   }) async {
     if (services.isEmpty) return [];
-    await requireJibekUserId();
+    await requireBakeUserId();
     try {
       final rows = await _client
           .from('taxi_orders')
@@ -103,16 +103,16 @@ class SupabaseJibekOrderRepository implements JibekOrderRepository {
           .order('created_at', ascending: true);
       return rows.map(_fromRow).toList(growable: false);
     } on PostgrestException catch (error) {
-      throw JibekApiException(error.message);
+      throw BakeApiException(error.message);
     }
   }
 
   @override
   Future<void> updateDriverPresence({
     required bool isOnline,
-    required Set<JibekServiceType> services,
+    required Set<BakeServiceType> services,
   }) async {
-    final userId = await requireJibekUserId();
+    final userId = await requireBakeUserId();
     final serviceNames = services.map((service) => service.name).toList();
     final profile = await _client
         .from('taxi_drivers')
@@ -141,7 +141,7 @@ class SupabaseJibekOrderRepository implements JibekOrderRepository {
   }
 
   @override
-  Future<JibekOrderRequest> acceptOrder({required String orderId}) async {
+  Future<BakeOrderRequest> acceptOrder({required String orderId}) async {
     try {
       final row = await _client.rpc(
         'taxi_accept_order',
@@ -149,24 +149,24 @@ class SupabaseJibekOrderRepository implements JibekOrderRepository {
       );
       return _fromRow(Map<String, dynamic>.from(row as Map));
     } on PostgrestException catch (error) {
-      throw JibekApiException(error.message);
+      throw BakeApiException(error.message);
     }
   }
 
   @override
-  Future<JibekOrderRequest> boostOrder({
+  Future<BakeOrderRequest> boostOrder({
     required String orderId,
     int amountKzt = 250,
   }) async {
-    throw const JibekApiException(
+    throw const BakeApiException(
       'Ускорение заказа отключено до подключения безопасной оплаты.',
     );
   }
 
   @override
-  Future<JibekOrderRequest> updateOrderStatus({
+  Future<BakeOrderRequest> updateOrderStatus({
     required String orderId,
-    required JibekOrderStatus status,
+    required BakeOrderStatus status,
   }) async {
     try {
       final row = await _client.rpc(
@@ -175,7 +175,7 @@ class SupabaseJibekOrderRepository implements JibekOrderRepository {
       );
       return _fromRow(Map<String, dynamic>.from(row as Map));
     } on PostgrestException catch (error) {
-      throw JibekApiException(error.message);
+      throw BakeApiException(error.message);
     }
   }
 
