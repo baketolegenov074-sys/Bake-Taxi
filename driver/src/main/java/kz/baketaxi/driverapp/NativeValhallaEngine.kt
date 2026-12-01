@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Online Valhalla client for the native Kotlin driver app.
- * No local tile archive or Flutter runtime is required.
+ * Routing uses the configured native navigation engine.
  */
 class NativeValhallaEngine : AutoCloseable {
     private val http = OkHttpClient.Builder()
