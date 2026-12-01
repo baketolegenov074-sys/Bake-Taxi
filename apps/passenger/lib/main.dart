@@ -793,7 +793,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
               'Шымкент',
               'Казахстан',
             ];
-            if (name != null || street != null) {
+            // Не принимаем название района/города за полный адрес:
+            // при отсутствии улицы или номера дома используем Nominatim.
+            if (street != null && street.trim().isNotEmpty) {
               return parts.toSet().toList().join(', ');
             }
           }
@@ -818,10 +820,15 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final address = data['address'] as Map<String, dynamic>? ?? {};
         final road = address['road'] ?? address['pedestrian'] ??
-            address['residential'] ?? address['footway'];
+            address['residential'] ?? address['living_street'] ??
+            address['service'] ?? address['unclassified'] ??
+            address['tertiary'] ?? address['secondary'] ??
+            address['primary'] ?? address['footway'] ??
+            address['path'] ?? address['cycleway'];
         final house = address['house_number'];
         final district = address['suburb'] ?? address['city_district'] ??
-            address['borough'];
+            address['borough'] ?? address['quarter'] ??
+            address['neighbourhood'];
         final city = address['city'] ?? address['town'] ??
             address['village'] ?? address['municipality'];
         final parts = <String>[
@@ -1051,16 +1058,16 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     required ValueChanged<String> onChanged,
     Widget? trailing,
   }) => Container(
-    margin: const EdgeInsets.symmetric(vertical: 5),
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    margin: const EdgeInsets.symmetric(vertical: 7),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
     decoration: BoxDecoration(color: const Color(0xFFF5F7FA), borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFFE2E8F0))),
     child: Row(children: [
       Icon(icon, color: color, size: 22), const SizedBox(width: 8),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: color)),
-        TextField(controller: controller, textInputAction: TextInputAction.search, onChanged: onChanged, onSubmitted: (_) => onSearch(), minLines: 1, maxLines: 2,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          decoration: const InputDecoration(hintText: 'Улица, дом или место', isDense: true, border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 7))),
+        TextField(controller: controller, textInputAction: TextInputAction.search, onChanged: onChanged, onSubmitted: (_) => onSearch(), minLines: 2, maxLines: 3,
+          style: const TextStyle(fontSize: 15, height: 1.25, fontWeight: FontWeight.w700),
+          decoration: const InputDecoration(hintText: 'Улица, дом или место', isDense: true, border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 9))),
       ])),
       if (trailing != null) trailing,
       IconButton(onPressed: _searching ? null : onSearch, tooltip: 'Найти адрес', icon: const Icon(Icons.search_rounded, size: 22)),
