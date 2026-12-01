@@ -91,6 +91,7 @@ class MainActivity : Activity(), LocationListener {
     private var polling = false
     private var locationUpdatesStarted = false
     private var hasCenteredOnGps = false
+    private var hasCenteredOnRoadSnap = false
     private var roadLocateWorkerRunning = false
     private var pendingRoadLocateFix: Location? = null
     private var lastRoadLocateAttemptAt = 0L
@@ -1992,6 +1993,10 @@ class MainActivity : Activity(), LocationListener {
                     if (snapped != null && latest != null &&
                         latest.elapsedRealtimeNanos == fix.elapsedRealtimeNanos) {
                         mapEngine.updateRealLocation(fix, snapped)
+                        if (!hasCenteredOnRoadSnap && followGps) {
+                            mapEngine.centerOnGps(LatLng(snapped.latitude, snapped.longitude))
+                            hasCenteredOnRoadSnap = true
+                        }
                     }
                 }
             } finally {
