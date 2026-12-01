@@ -131,7 +131,7 @@ class MainActivity : Activity(), LocationListener {
     private var incomingOrderCountdownJob: Job? = null
     private val skippedOrderIds = linkedSetOf<String>()
     private var hasLoadedAvailableOrders = false
-    private val orderAlertTone = ToneGenerator(AudioManager.STREAM_ALARM, 85)
+    private val orderAlertTone = ToneGenerator(AudioManager.STREAM_ALARM, 100)
     private lateinit var searchInput: EditText
     private var mapSearchRow: LinearLayout? = null
     private var clearRouteButton: TextView? = null
@@ -877,6 +877,17 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
+    private fun refreshDriverBalance() {
+        screenScope.launch {
+            try {
+                val amount = repository.driverBalance()
+                balanceLabel.text = "Баланс  $amount ₸"
+            } catch (_: Exception) {
+                // Keep the last displayed balance if the network is temporarily unavailable.
+            }
+        }
+    }
+
     private fun showIncomingOrder(order: JSONObject) {
         if (!online || currentOrderId.isNotBlank() || incomingOrderId.isNotBlank()) return
         val orderId = order.optString("id")
@@ -1192,6 +1203,7 @@ class MainActivity : Activity(), LocationListener {
         screenScope.launch {
             try {
                 repository.ensureAnonymousSession()
+                refreshDriverBalance()
                 // Restore an assigned trip even if Android killed the process while the
                 // driver was offline or the online preference was not persisted.
                 val activeOrder = repository.activeDriverOrder()
