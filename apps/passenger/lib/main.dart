@@ -276,66 +276,70 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       }
     }
 
-    // Query several normalized forms and rank all Photon matches instead of
-    // accepting the provider's first result, which may be an unrelated POI.
-    for (final searchQuery in variants) {
-      try {
-        final uri = Uri.https('photon.komoot.io', '/api/', {
-          'q': searchQuery,
-          'limit': '20',
-          'lang': 'ru',
-          'lat': searchCenter.latitude.toString(),
-          'lon': searchCenter.longitude.toString(),
-          'zoom': centerIsShymkent ? '12' : '8',
-        });
-        final response = await http.get(uri, headers: headers)
-            .timeout(const Duration(seconds: 8));
-        if (response.statusCode != 200) continue;
-        final collection = jsonDecode(response.body) as Map<String, dynamic>;
-        final features = collection['features'] as List<dynamic>? ?? [];
-        for (final rawFeature in features) {
-          if (rawFeature is! Map<String, dynamic>) continue;
-          final geometry = rawFeature['geometry'] as Map<String, dynamic>?;
-          final coordinates = geometry?['coordinates'] as List<dynamic>?;
-          final properties = rawFeature['properties'] as Map<String, dynamic>? ?? {};
-          if (coordinates == null || coordinates.length < 2) continue;
-          final longitude = (coordinates[0] as num).toDouble();
-          final latitude = (coordinates[1] as num).toDouble();
-          final name = properties['name']?.toString();
-          final street = properties['street']?.toString();
-          final house = properties['housenumber']?.toString();
-          final postcode = properties['postcode']?.toString();
-          final district = properties['district']?.toString() ??
-              properties['locality']?.toString();
-          final city = properties['city']?.toString() ??
-              properties['town']?.toString() ??
-              properties['village']?.toString();
-          final title = <String>[
-            if (name != null && name.isNotEmpty) name,
-            if (street != null && street.isNotEmpty && street != name)
-              '$street${house == null || house.isEmpty ? '' : ' $house'}',
-            if ((street == null || street.isEmpty) &&
-                house != null && house.isNotEmpty) 'дом $house',
-            if (postcode != null && postcode.isNotEmpty) postcode,
-            if (district != null && district.isNotEmpty) district,
-            if (city != null && city.isNotEmpty) city,
-            'Казахстан',
-          ].toSet().toList().join(', ');
-          final score = _geocodeCandidateScore(cleanedQuery, [
-            name, street, house, postcode, district, city,
-            properties['suburb'], properties['county'],
-            properties['state'], properties['type'],
-            properties['osm_value'], properties['country'],
-          ]);
-          addCandidate(
-            title: title.isEmpty ? cleanedQuery : title,
-            latitude: latitude,
-            longitude: longitude,
-            score: score,
-          );
+    // Query normalized variants concurrently, then rank every returned match.
+    final photonFeatureGroups = await Future.wait<List<dynamic>>(
+      variants.map((searchQuery) async {
+        try {
+          final uri = Uri.https('photon.komoot.io', '/api/', {
+            'q': searchQuery,
+            'limit': '20',
+            'lang': 'ru',
+            'lat': searchCenter.latitude.toString(),
+            'lon': searchCenter.longitude.toString(),
+            'zoom': centerIsShymkent ? '12' : '8',
+          });
+          final response = await http.get(uri, headers: headers)
+              .timeout(const Duration(seconds: 8));
+          if (response.statusCode != 200) return <dynamic>[];
+          final collection = jsonDecode(response.body) as Map<String, dynamic>;
+          return collection['features'] as List<dynamic>? ?? <dynamic>[];
+        } catch (_) {
+          return <dynamic>[];
         }
-      } catch (_) {
-        // Continue with other query variants and Nominatim.
+      }),
+    );
+
+    for (final features in photonFeatureGroups) {
+      for (final rawFeature in features) {
+        if (rawFeature is! Map<String, dynamic>) continue;
+        final geometry = rawFeature['geometry'] as Map<String, dynamic>?;
+        final coordinates = geometry?['coordinates'] as List<dynamic>?;
+        final properties = rawFeature['properties'] as Map<String, dynamic>? ?? {};
+        if (coordinates == null || coordinates.length < 2) continue;
+        final longitude = (coordinates[0] as num).toDouble();
+        final latitude = (coordinates[1] as num).toDouble();
+        final name = properties['name']?.toString();
+        final street = properties['street']?.toString();
+        final house = properties['housenumber']?.toString();
+        final postcode = properties['postcode']?.toString();
+        final district = properties['district']?.toString() ??
+            properties['locality']?.toString();
+        final city = properties['city']?.toString() ??
+            properties['town']?.toString() ??
+            properties['village']?.toString();
+        final title = <String>[
+          if (name != null && name.isNotEmpty) name,
+          if (street != null && street.isNotEmpty && street != name)
+            '$street${house == null || house.isEmpty ? '' : ' $house'}',
+          if ((street == null || street.isEmpty) &&
+              house != null && house.isNotEmpty) 'дом $house',
+          if (postcode != null && postcode.isNotEmpty) postcode,
+          if (district != null && district.isNotEmpty) district,
+          if (city != null && city.isNotEmpty) city,
+          'Казахстан',
+        ].toSet().toList().join(', ');
+        final score = _geocodeCandidateScore(cleanedQuery, [
+          name, street, house, postcode, district, city,
+          properties['suburb'], properties['county'],
+          properties['state'], properties['type'],
+          properties['osm_value'], properties['country'],
+        ]);
+        addCandidate(
+          title: title.isEmpty ? cleanedQuery : title,
+          latitude: latitude,
+          longitude: longitude,
+          score: score,
+        );
       }
     }
 
