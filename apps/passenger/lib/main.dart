@@ -105,6 +105,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   bool? _activeSuggestionDestination;
   bool _loadingSuggestions = false;
   int _suggestionRequestId = 0;
+  int _routeRequestId = 0;
 
   @override
   void initState() {
@@ -772,6 +773,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   }
 
   Future<void> _searchDestination() async {
+    final requestId = _routeRequestId;
     final query = _to.text.trim();
     if (query.isEmpty) {
       _message('Введите адрес назначения');
@@ -784,6 +786,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         _message('Адрес назначения не найден');
         return;
       }
+      if (!mounted || requestId != _routeRequestId) return;
       setState(() {
         _toPoint = result.point;
         _to.text = result.title;
@@ -984,6 +987,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   }
 
   Future<void> _buildRoute() async {
+    final requestId = ++_routeRequestId;
     final start = _fromPoint;
     final end = _toPoint;
     if (start == null || end == null) return;
@@ -1025,7 +1029,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       }).toList();
       final meters = (route['distance'] as num).toDouble();
       final seconds = (route['duration'] as num).toDouble();
-      if (!mounted) return;
+      if (!mounted || requestId != _routeRequestId) return;
       setState(() {
         _route = routePoints;
         _routeDistanceMeters = meters;
@@ -1043,7 +1047,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     } catch (error) {
       _message('Не удалось построить маршрут: $error');
     } finally {
-      if (mounted) setState(() => _searching = false);
+      if (mounted && requestId == _routeRequestId) {
+        setState(() => _searching = false);
+      }
     }
   }
 
@@ -1176,6 +1182,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     required String label, required TextEditingController controller,
     required IconData icon, required Color color, required VoidCallback onSearch,
     required ValueChanged<String> onChanged,
+    String hintText = 'Улица, дом или место',
     Widget? trailing,
   }) => Container(
     margin: const EdgeInsets.symmetric(vertical: 9),
@@ -1187,7 +1194,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: color)),
         TextField(controller: controller, textInputAction: TextInputAction.search, onChanged: onChanged, onSubmitted: (_) => onSearch(), minLines: 3, maxLines: 4,
           style: const TextStyle(fontSize: 16, height: 1.3, fontWeight: FontWeight.w700),
-          decoration: const InputDecoration(hintText: 'Улица, дом или место', isDense: true, border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 12))),
+          decoration: InputDecoration(hintText: hintText, isDense: true, border: InputBorder.none, contentPadding: const EdgeInsets.symmetric(vertical: 12))),
       ])),
       if (trailing != null) trailing,
       IconButton(onPressed: _searching ? null : onSearch, tooltip: 'Найти адрес', icon: const Icon(Icons.search_rounded, size: 22)),
@@ -1373,16 +1380,18 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             MarkerLayer(markers: markers),
           ],
         ),
-        Positioned(
-          left: 12,
-          top: 12,
-          child: _mapLabel('Подача', '2 мин', Icons.local_taxi_rounded),
-        ),
-        Positioned(
-          right: 12,
-          top: 12,
-          child: _mapLabel(_duration, _distance, Icons.route_rounded),
-        ),
+        if (_toPoint != null && _route.length > 1) ...[
+          Positioned(
+            left: 12,
+            top: 12,
+            child: _mapLabel('Подача', '2 мин', Icons.local_taxi_rounded),
+          ),
+          Positioned(
+            right: 12,
+            top: 12,
+            child: _mapLabel(_duration, _distance, Icons.route_rounded),
+          ),
+        ],
         Positioned(
           right: 12,
           bottom: 12,
@@ -1426,13 +1435,17 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     try {
       final order = await repository.getOrder(orderId: id);
       if (!mounted) return;
-      final wasCancelled = order.status == BakeOrderStatus.cancelled;
-      if (order.status == BakeOrderStatus.completed || wasCancelled) {
+      final terminal = order.status == BakeOrderStatus.completed ||
+          order.status == BakeOrderStatus.cancelled;
+      if (terminal) {
         await prefs.remove('jibek_passenger_active_order_id');
+        await _saveOrderToHistory(order);
       }
-      if (wasCancelled) await _saveOrderToHistory(order);
-      setState(() => _activeOrder = wasCancelled ? null : order);
-      if (order.status == BakeOrderStatus.searching ||
+      setState(() => _activeOrder = terminal ? null : order);
+      if (terminal) {
+        _clearDriverMarker();
+        await _resetTripToFreshState();
+      } else if (order.status == BakeOrderStatus.searching ||
           order.status == BakeOrderStatus.accepted ||
           order.status == BakeOrderStatus.driverArriving ||
           order.status == BakeOrderStatus.inProgress) {
@@ -1462,25 +1475,68 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     try {
       final order = await repository.getOrder(orderId: current.id);
       if (!mounted) return;
-      final wasCancelled = order.status == BakeOrderStatus.cancelled;
-      if (wasCancelled || order.status == BakeOrderStatus.completed) {
-        setState(() => _activeOrder = wasCancelled ? null : order);
+      final terminal = order.status == BakeOrderStatus.completed ||
+          order.status == BakeOrderStatus.cancelled;
+      if (terminal) {
+        setState(() => _activeOrder = null);
         _clearDriverMarker();
-      } else {
-        setState(() => _activeOrder = order);
-        _updateDriverMarker(order);
-      }
-      if (order.status == BakeOrderStatus.completed || wasCancelled) {
         _orderRefreshTimer?.cancel();
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove('jibek_passenger_active_order_id');
         await _saveOrderToHistory(order);
+        await _resetTripToFreshState();
+      } else {
+        setState(() => _activeOrder = order);
+        _updateDriverMarker(order);
       }
     } catch (_) {
       // Keep the last known status while the network is unavailable.
     } finally {
       repository.close();
       _refreshingActiveOrder = false;
+    }
+  }
+
+  Future<void> _resetTripToFreshState() async {
+    _suggestionDebounce?.cancel();
+    ++_suggestionRequestId;
+    ++_routeRequestId;
+    _driverMarkerController.stop();
+    if (mounted) {
+      setState(() {
+        _to.clear();
+        _toPoint = null;
+        _route = const [];
+        _stop.clear();
+        _stopPoint = null;
+        _addStop = false;
+        _distance = '';
+        _duration = '';
+        _routeDistanceMeters = 0;
+        _searching = false;
+        _addressSuggestions = const [];
+        _activeSuggestionDestination = null;
+        _loadingSuggestions = false;
+        _driverMarkerFrom = null;
+        _driverMarkerTo = null;
+        if (_passengerLocation != null) _fromPoint = _passengerLocation;
+      });
+    }
+    final point = await _getCurrentPassengerPoint();
+    if (!mounted || point == null) return;
+    final address = await _reverseGeocodePoint(point);
+    if (!mounted) return;
+    setState(() {
+      _fromPoint = point;
+      _from.value = TextEditingValue(
+        text: address,
+        selection: TextSelection.collapsed(offset: address.length),
+      );
+    });
+    try {
+      _map.move(point, 16);
+    } catch (_) {
+      // The map controller may not be attached during initial restoration.
     }
   }
 
@@ -1537,7 +1593,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       _clearDriverMarker();
       if (mounted) {
         setState(() => _activeOrder = null);
-        _message('Заказ отменён. Можно изменить адреса и оформить новый заказ');
+        await _resetTripToFreshState();
+        _message('Заказ отменён. Можно оформить новый заказ');
       }
     } catch (error) {
       _message('Не удалось отменить заказ: $error');
@@ -1664,7 +1721,15 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                   label: 'Куда • точка B', controller: _to, icon: Icons.location_on_rounded,
                   color: const Color(0xFFD83232), onSearch: _searchDestination,
                   onChanged: (value) => _onAddressChanged(value, destination: true),
+                  hintText: 'Куда едем?',
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (_toPoint != null || _to.text.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Очистить маршрут',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _searching ? null : _resetTripToFreshState,
+                        icon: const Icon(Icons.close_rounded, size: 20),
+                      ),
                     IconButton(
                       tooltip: 'Выбрать назначение на карте',
                       visualDensity: VisualDensity.compact,
@@ -1768,12 +1833,13 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: () => setState(() => _payment = _payment == 'Наличные' ? 'Карта' : 'Наличные'),
-                  icon: Icon(_payment == 'Наличные' ? Icons.payments_outlined : Icons.credit_card_rounded, size: 17),
-                  label: Text(_payment, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                  icon: Icon(_payment == 'Наличные' ? Icons.payments_outlined : Icons.credit_card_rounded, size: 15),
+                  label: Text(_payment, maxLines: 1, softWrap: false, overflow: TextOverflow.clip,
+                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: const Color(0xFF263445),
                     side: const BorderSide(color: Color(0xFFD9DEE5)),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
                   ),
                 ),
               ),
