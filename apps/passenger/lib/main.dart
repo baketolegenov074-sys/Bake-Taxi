@@ -84,9 +84,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   bool _searching = false;
   bool _locating = false;
   bool _sending = false;
-  String _distance = '2.7 км';
-  String _duration = '8 мин';
-  double _routeDistanceMeters = 2700;
+  String _distance = '';
+  String _duration = '';
+  double _routeDistanceMeters = 0;
   BakeOrderRequest? _activeOrder;
   Timer? _orderRefreshTimer;
   late final AnimationController _driverMarkerController;
@@ -106,6 +106,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   bool _loadingSuggestions = false;
   int _suggestionRequestId = 0;
   int _routeRequestId = 0;
+  int _tripResetGeneration = 0;
 
   @override
   void initState() {
@@ -1055,8 +1056,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
 
   int _roundFareTo50(num value) => (value / 50).ceil() * 50;
 
+  // 250 ₸ is the pickup fee; distance is charged separately at 100 ₸/km.
   double get _economyFareRaw =>
-      math.max(450.0, 250.0 + (_routeDistanceMeters / 1000 * 100)).toDouble();
+      (250.0 + (_routeDistanceMeters / 1000 * 100)).toDouble();
 
   int get _economyFare => _roundFareTo50(_economyFareRaw);
 
@@ -1498,10 +1500,14 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   }
 
   Future<void> _resetTripToFreshState() async {
+    final resetGeneration = ++_tripResetGeneration;
     _suggestionDebounce?.cancel();
     ++_suggestionRequestId;
     ++_routeRequestId;
     _driverMarkerController.stop();
+
+    // Clear route and destination immediately; GPS and reverse lookup continue afterwards.
+    final lastKnownPoint = _passengerLocation ?? _fromPoint;
     if (mounted) {
       setState(() {
         _to.clear();
@@ -1519,25 +1525,52 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         _loadingSuggestions = false;
         _driverMarkerFrom = null;
         _driverMarkerTo = null;
-        if (_passengerLocation != null) _fromPoint = _passengerLocation;
+        if (lastKnownPoint != null) {
+          _fromPoint = lastKnownPoint;
+          _from.text = 'Моё местоположение';
+        } else {
+          _from.clear();
+        }
       });
     }
-    final point = await _getCurrentPassengerPoint();
-    if (!mounted || point == null) return;
-    final address = await _reverseGeocodePoint(point);
-    if (!mounted) return;
+
+    if (lastKnownPoint != null) {
+      try {
+        _map.move(lastKnownPoint, 16);
+      } catch (_) {
+        // The map controller may not be attached yet.
+      }
+    }
+
+    LatLng? point;
+    try {
+      point = await _getCurrentPassengerPoint();
+    } catch (_) {
+      point = lastKnownPoint;
+    }
+    if (!mounted || resetGeneration != _tripResetGeneration || point == null) return;
+    final freshPoint = point;
+
     setState(() {
-      _fromPoint = point;
+      _passengerLocation = freshPoint;
+      _fromPoint = freshPoint;
+      _from.text = 'Моё местоположение';
+    });
+    try {
+      _map.move(freshPoint, 16);
+    } catch (_) {
+      // The map controller may not be attached yet.
+    }
+
+    // Do not wait for reverse geocoding before restoring the clean order form.
+    final address = await _reverseGeocodePoint(freshPoint);
+    if (!mounted || resetGeneration != _tripResetGeneration) return;
+    setState(() {
       _from.value = TextEditingValue(
         text: address,
         selection: TextSelection.collapsed(offset: address.length),
       );
     });
-    try {
-      _map.move(point, 16);
-    } catch (_) {
-      // The map controller may not be attached during initial restoration.
-    }
   }
 
   Future<void> _saveOrderToHistory(BakeOrderRequest order) async {
@@ -1668,7 +1701,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: () => setState(() => _activeOrder = null),
+                onPressed: _resetTripToFreshState,
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFFFFC928),
                   foregroundColor: const Color(0xFF172B3A),
@@ -1722,25 +1755,40 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                   color: const Color(0xFFD83232), onSearch: _searchDestination,
                   onChanged: (value) => _onAddressChanged(value, destination: true),
                   hintText: 'Куда едем?',
-                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  trailing: Column(mainAxisSize: MainAxisSize.min, children: [
                     if (_toPoint != null)
-                      IconButton(
-                        tooltip: 'Очистить маршрут',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: _resetTripToFreshState,
-                        icon: const Icon(Icons.close_rounded, size: 20),
+                      SizedBox(
+                        width: 34,
+                        height: 32,
+                        child: IconButton(
+                          tooltip: 'Очистить маршрут',
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _resetTripToFreshState,
+                          icon: const Icon(Icons.close_rounded, size: 19),
+                        ),
                       ),
-                    IconButton(
-                      tooltip: 'Выбрать назначение на карте',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => _openMapPicker(destination: true),
-                      icon: const Icon(Icons.map_outlined, size: 21),
+                    SizedBox(
+                      width: 34,
+                      height: 32,
+                      child: IconButton(
+                        tooltip: 'Выбрать назначение на карте',
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _openMapPicker(destination: true),
+                        icon: const Icon(Icons.map_outlined, size: 20),
+                      ),
                     ),
-                    IconButton(
-                      tooltip: 'Добавить остановку',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => setState(() => _addStop = !_addStop),
-                      icon: Icon(_addStop ? Icons.remove_circle_outline : Icons.add_circle_outline, size: 20),
+                    SizedBox(
+                      width: 34,
+                      height: 32,
+                      child: IconButton(
+                        tooltip: 'Добавить остановку',
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => _addStop = !_addStop),
+                        icon: Icon(_addStop ? Icons.remove_circle_outline : Icons.add_circle_outline, size: 19),
+                      ),
                     ),
                   ]),
                 ),
