@@ -1,4 +1,4 @@
-package kz.jibekzholy.passenger
+package kz.baketaxi.passenger
 import android.app.Activity
 import android.os.Bundle
 import android.content.Context
@@ -31,7 +31,7 @@ class MainActivity : Activity() {
  private fun buildDrawer(){
   drawer=LinearLayout(this).apply{orientation=1;setPadding(dp(18),dp(42),dp(18),dp(20));setBackgroundColor(Color.WHITE);elevation=dp(18).toFloat();visibility=View.GONE}
   root.addView(drawer,FrameLayout.LayoutParams((resources.displayMetrics.widthPixels*.82f).toInt(),-1,Gravity.START))
-  drawer.addView(txt("ЖІБЕК ЖОЛЫ",25f,navy,true))
+  drawer.addView(txt("BAKE TAXI",25f,navy,true))
   drawer.addView(txt("Жолаушы кабинеті",14f,muted,false).apply{setPadding(0,dp(5),0,dp(28))})
   menu("⌂","Басты бет"){closeDrawer();home()}
   menu("▤","Менің тапсырыстарым"){closeDrawer();orders()}
@@ -58,7 +58,7 @@ class MainActivity : Activity() {
  }
  private fun body()=content.tag as LinearLayout
  private fun home(){
-  shell("ЖІБЕК ЖОЛЫ","Сапарыңызды оңай жоспарлаңыз")
+  shell("BAKE TAXI","Сапарыңызды оңай жоспарлаңыз")
   val b=body();val welcome=card()
   welcome.addView(txt("Қайда барамыз?",25f,navy,true))
   welcome.addView(txt("Қызметті таңдаңыз. Әр қызмет жеке экранда ашылады.",14f,muted,false))
@@ -162,7 +162,7 @@ class MainActivity : Activity() {
  }
  private fun help(){
   shell("Көмек","Ақпарат")
-  val c=card();c.addView(txt("Жібек Жолы такси қызметі",20f,navy,true))
+  val c=card();c.addView(txt("BAKE TAXI қызметі",20f,navy,true))
   c.addView(txt("Бұл нұсқада өтінімдер телефон ішінде сақталады. Диспетчерге жіберу, жүргізушімен байланыс, GPS карта және төлем сервер қосылғаннан кейін іске қосылады.",15f,ink,false))
   body().addView(c)
  }
@@ -173,5 +173,5 @@ class MainActivity : Activity() {
  private fun linkButton(title:String,act:()->Unit)=TextView(this).apply{text=title;textSize=15f;gravity=Gravity.CENTER;setTextColor(teal);setPadding(dp(10),dp(18),dp(10),dp(12));setOnClickListener{act()}}
  private fun rounded(color:Int,radius:Int,stroke:Int?=null)=GradientDrawable().apply{setColor(color);cornerRadius=dp(radius).toFloat();if(stroke!=null)setStroke(dp(1),stroke)}
  private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
- override fun onBackPressed(){if(drawer.visibility==View.VISIBLE)closeDrawer() else if(pageName!="ЖІБЕК ЖОЛЫ")home() else super.onBackPressed()}
+ override fun onBackPressed(){if(drawer.visibility==View.VISIBLE)closeDrawer() else if(pageName!="BAKE TAXI")home() else super.onBackPressed()}
 }
