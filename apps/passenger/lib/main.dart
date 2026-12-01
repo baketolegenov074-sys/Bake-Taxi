@@ -1144,11 +1144,29 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _resolveAddress(widget.initialPoint));
   }
-  Future<void> _resolveAddress(LatLng point) async {
-    setState(() { _selected = point; _resolving = true; _address = 'Определяем полный адрес…'; });
+  Future<void> _resolveAddress(LatLng point, {bool returnToOrder = false}) async {
+    if (!mounted) return;
+    setState(() {
+      _selected = point;
+      _resolving = true;
+      _address = 'Определяем полный адрес…';
+    });
+    var resolvedAddress = 'Адрес не определён • '
+        + point.latitude.toStringAsFixed(6) + ', '
+        + point.longitude.toStringAsFixed(6);
     try {
-      final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {'lat': point.latitude.toString(), 'lon': point.longitude.toString(), 'format': 'jsonv2', 'zoom': '18', 'addressdetails': '1', 'accept-language': 'ru'});
-      final response = await http.get(uri, headers: {'User-Agent': 'BakeTaxiPassenger/1.0', 'Accept': 'application/json'});
+      final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
+        'lat': point.latitude.toString(),
+        'lon': point.longitude.toString(),
+        'format': 'jsonv2',
+        'zoom': '18',
+        'addressdetails': '1',
+        'accept-language': 'ru',
+      });
+      final response = await http.get(uri, headers: {
+        'User-Agent': 'BakeTaxiPassenger/1.0',
+        'Accept': 'application/json',
+      });
       if (response.statusCode != 200) throw Exception('Address service error');
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       final a = data['address'] as Map<String, dynamic>? ?? {};
@@ -1156,11 +1174,30 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
       final house = a['house_number'];
       final district = a['suburb'] ?? a['city_district'] ?? a['borough'];
       final city = a['city'] ?? a['town'] ?? a['village'] ?? 'Шымкент';
-      final full = [if (road != null) road.toString(), if (house != null) 'дом ' + house.toString(), if (district != null) district.toString(), city.toString(), 'Казахстан'].join(', ');
-      if (mounted) setState(() => _address = road == null ? (data['display_name']?.toString() ?? full) : full);
+      final full = [
+        if (road != null) road.toString(),
+        if (house != null) 'дом ' + house.toString(),
+        if (district != null) district.toString(),
+        city.toString(),
+        'Казахстан',
+      ].join(', ');
+      resolvedAddress = road == null
+          ? (data['display_name']?.toString() ?? full)
+          : full;
     } catch (_) {
-      if (mounted) setState(() => _address = 'Адрес не определён • ' + point.latitude.toStringAsFixed(6) + ', ' + point.longitude.toStringAsFixed(6));
-    } finally { if (mounted) setState(() => _resolving = false); }
+      // Keep the selected coordinates as a usable destination if reverse lookup fails.
+    } finally {
+      if (mounted) {
+        setState(() {
+          _address = resolvedAddress;
+          _resolving = false;
+        });
+        // A tap on the map completes the selection and fills the matching A/B field.
+        if (returnToOrder) {
+          Navigator.of(context).pop(PlaceResult(resolvedAddress, point));
+        }
+      }
+    }
   }
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -1168,7 +1205,7 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
       TextButton(onPressed: _resolving ? null : () => Navigator.pop(context, PlaceResult(_address, _selected)), child: const Text('Подтвердить')),
     ]),
     body: Stack(children: [
-      FlutterMap(options: MapOptions(initialCenter: widget.initialPoint, initialZoom: 16, onTap: (_, point) => _resolveAddress(point)), children: [
+      FlutterMap(options: MapOptions(initialCenter: widget.initialPoint, initialZoom: 16, onTap: (_, point) => _resolveAddress(point, returnToOrder: true)), children: [
         TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'kz.baketaxi.client'),
         MarkerLayer(markers: [Marker(point: _selected, width: 44, height: 52, child: const Icon(Icons.location_pin, color: Color(0xFFD83232), size: 44))]),
       ]),
