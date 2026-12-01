@@ -233,10 +233,19 @@ class MainActivity : Activity(), LocationListener {
         speedAndLimit.addView(speedLimitLabel, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(4) })
         topHud.addView(speedAndLimit)
         root.addView(topHud, FrameLayout.LayoutParams(-1, dp(40), Gravity.TOP).apply { setMargins(dp(9), dp(8), dp(9), 0) })
+        ViewCompat.setOnApplyWindowInsetsListener(topHud) { view, insets ->
+            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            (view.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+                params.topMargin = statusTop + dp(8)
+                view.layoutParams = params
+            }
+            insets
+        }
+        ViewCompat.requestApplyInsets(topHud)
         updateOnlineButton()
         searchSuggestionsAdapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, mutableListOf<String>())
         searchInput = AutoCompleteTextView(this).apply {
-            hint = "Куда едем? Введите адрес"; isSingleLine = true; textSize = 14f
+            hint = "Куда едем?"; isSingleLine = true; textSize = 14f
             threshold = 3
             setAdapter(searchSuggestionsAdapter)
             setPadding(dp(10), 0, dp(10), 0); setBackgroundColor(Color.TRANSPARENT)
