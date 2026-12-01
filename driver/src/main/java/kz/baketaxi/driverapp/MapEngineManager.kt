@@ -31,6 +31,7 @@ import org.maplibre.geojson.*
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+// GPS vehicle marker uses a MapLibre symbol with interpolated heading.
 class MapEngineManager(private val context: Context, private val scope: CoroutineScope) {
  companion object {
   const val STYLE_URL="https://styles.maptoolkit.org/street.json"
