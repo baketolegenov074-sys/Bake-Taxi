@@ -1585,7 +1585,7 @@ class MainActivity : Activity(), LocationListener {
         section("Улучшить геопозицию")
         val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val gpsCard = settingsCard()
-        val gpsIcon = text("●", 19f, Color.rgb(30, 160, 85), true)
+        val gpsIcon = text("◎", 20f, Color.rgb(30, 160, 85), true)
         val gpsStatus = text("Проверка GPS…", 12f, muted, true).apply { maxLines = 2; gravity = Gravity.CENTER }
         gpsCard.addView(gpsIcon)
         gpsCard.addView(text("GPS / геопозиция", 12f, navy, true).apply {
@@ -1594,7 +1594,7 @@ class MainActivity : Activity(), LocationListener {
         })
         gpsCard.addView(gpsStatus)
         val serverCard = settingsCard()
-        val serverIcon = text("●", 19f, muted, true)
+        val serverIcon = text(")))", 17f, muted, true)
         val serverStatus = text("Проверка сервера…", 12f, muted, true).apply { maxLines = 2; gravity = Gravity.CENTER }
         serverCard.addView(serverIcon)
         serverCard.addView(text("Связь с сервером", 12f, navy, true).apply {
