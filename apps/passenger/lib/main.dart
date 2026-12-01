@@ -1058,16 +1058,16 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     required ValueChanged<String> onChanged,
     Widget? trailing,
   }) => Container(
-    margin: const EdgeInsets.symmetric(vertical: 7),
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+    margin: const EdgeInsets.symmetric(vertical: 9),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
     decoration: BoxDecoration(color: const Color(0xFFF5F7FA), borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFFE2E8F0))),
     child: Row(children: [
       Icon(icon, color: color, size: 22), const SizedBox(width: 8),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: color)),
-        TextField(controller: controller, textInputAction: TextInputAction.search, onChanged: onChanged, onSubmitted: (_) => onSearch(), minLines: 2, maxLines: 3,
-          style: const TextStyle(fontSize: 15, height: 1.25, fontWeight: FontWeight.w700),
-          decoration: const InputDecoration(hintText: 'Улица, дом или место', isDense: true, border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 9))),
+        TextField(controller: controller, textInputAction: TextInputAction.search, onChanged: onChanged, onSubmitted: (_) => onSearch(), minLines: 3, maxLines: 4,
+          style: const TextStyle(fontSize: 16, height: 1.3, fontWeight: FontWeight.w700),
+          decoration: const InputDecoration(hintText: 'Улица, дом или место', isDense: true, border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 12))),
       ])),
       if (trailing != null) trailing,
       IconButton(onPressed: _searching ? null : onSearch, tooltip: 'Найти адрес', icon: const Icon(Icons.search_rounded, size: 22)),
