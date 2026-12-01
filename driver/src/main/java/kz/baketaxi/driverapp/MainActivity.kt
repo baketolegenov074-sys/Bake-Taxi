@@ -246,9 +246,9 @@ class MainActivity : Activity(), LocationListener {
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(4), dp(5), dp(4), dp(5))
-            background = panel(Color.WHITE, 22)
-            elevation = dp(8).toFloat()
+            setPadding(0, 0, 0, 0)
+            setBackgroundColor(Color.TRANSPARENT)
+            elevation = 0f
         }
         fun mapControl(symbol: String, description: String, callback: () -> Unit): TextView =
             action(symbol) { callback() }.apply {
@@ -335,6 +335,9 @@ class MainActivity : Activity(), LocationListener {
         activeOrderPanel.addView(activeOrderAddress,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(6)})
         activeOrderAction=Button(this).apply { text="НА МЕСТЕ";isAllCaps=false;textSize=15f;minHeight=dp(46);setTextColor(Color.WHITE);background=panel(Color.rgb(25,105,190),14);setOnClickListener{performActiveOrderAction()} }
         activeOrderPanel.addView(activeOrderAction,LinearLayout.LayoutParams(-1,dp(46)))
+        activeOrderPanel.addView(text("Отменить заказ",11f,Color.rgb(170,55,55),true).apply {
+            gravity=Gravity.CENTER;setPadding(0,dp(4),0,0);setOnClickListener{confirmCancelOrder()}
+        },LinearLayout.LayoutParams(-1,dp(22)))
         root.addView(activeOrderPanel,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply{setMargins(dp(8),0,dp(8),dp(72))})
 
         setContentView(root)
