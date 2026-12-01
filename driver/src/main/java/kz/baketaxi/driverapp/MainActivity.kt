@@ -217,7 +217,8 @@ class MainActivity : Activity(), LocationListener {
         bottomPanel.addView(gpsLabel)
 
         tabContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        bottomPanel.addView(tabContent)
+        val tabScroll = android.widget.ScrollView(this).apply { isFillViewport = false; addView(tabContent) }
+        bottomPanel.addView(tabScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun tab(label: String, id: String) = Button(this).apply { text = label; setOnClickListener { selectDriverTab(id) } }
         tabs.addView(tab("Заказы", "orders"), LinearLayout.LayoutParams(0, dp(46), 1f))
@@ -264,8 +265,8 @@ class MainActivity : Activity(), LocationListener {
             "money" -> {
                 tabContent.addView(text("ДЕНЬГИ", 12f, muted, true))
                 tabContent.addView(text("Баланс", 12f, muted, false))
-                tabContent.addView(text("0 ₸", 26f, navy, true))
-                tabContent.addView(text("Заработок и километры будут отображаться после подключения расчётов поездок", 12f, muted, false))
+                tabContent.addView(text("Баланс пока не подключён", 18f, navy, true))
+                tabContent.addView(text("Заработок и километры будут показываться после завершения и расчёта поездок", 12f, muted, false))
                 tabContent.addView(text("История поездок", 15f, navy, true))
                 tabContent.addView(text("Пока поездок нет", 12f, muted, false))
             }
@@ -633,6 +634,43 @@ class MainActivity : Activity(), LocationListener {
         ordersContainer.addView(text("${pickup.optString("address")} → ${destination.optString("address")}", 13f, ink, false))
         val next = when (order.optString("status")) { "accepted" -> "driverArriving"; "driverArriving" -> "inProgress"; "inProgress" -> "completed"; else -> "" }
         if (next.isNotBlank()) addStatusButton(when(next) { "driverArriving" -> "ВОДИТЕЛЬ ПРИБЫЛ"; "inProgress" -> "ПОЕЗДКА НАЧАТА"; else -> "ЗАВЕРШИТЬ ЗАКАЗ" }, next)
+        if (order.optString("status") == "completed") {
+            ordersContainer.addView(text("ЗАКАЗ ЗАВЕРШЁН", 16f, Color.rgb(35, 145, 85), true))
+            ordersContainer.addView(text("К оплате: " + order.optInt("price_kzt", 0) + " ₸", 20f, navy, true))
+        } else if (currentOrderId.isNotBlank()) {
+            val orderActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            orderActions.addView(Button(this).apply {
+                text = "СВЕРНУТЬ"
+                setOnClickListener { setDriverPanelExpanded(false) }
+            }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            orderActions.addView(Button(this).apply {
+                text = "ОТМЕНИТЬ ЗАКАЗ"
+                setOnClickListener { confirmCancelOrder() }
+            }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            ordersContainer.addView(orderActions)
+        }
+    }
+
+    private fun confirmCancelOrder() {
+        if (currentOrderId.isBlank()) return
+        AlertDialog.Builder(this).setTitle("Отменить заказ?")
+            .setMessage("Подтвердите отмену заказа со стороны водителя.")
+            .setNegativeButton("НЕТ", null)
+            .setPositiveButton("ОТМЕНИТЬ") { _, _ ->
+                screenScope.launch {
+                    try {
+                        repository.updateOrderStatus(currentOrderId, "cancelled")
+                        currentOrderId = ""
+                        pendingOrderTarget = null
+                        clearNavigationRoute()
+                        ordersContainer.removeAllViews()
+                        ordersContainer.addView(text("Заказ отменён. Карта осталась открытой.", 13f, muted, false))
+                        if (online) refreshOrders()
+                    } catch (error: Exception) {
+                        Toast.makeText(this@MainActivity, error.message ?: "Не удалось отменить заказ", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.show()
     }
 
     private fun acceptOrder(orderId: String, button: Button) {
