@@ -85,6 +85,7 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var repository: NativeSupabaseRepository
     private lateinit var ordersContainer: LinearLayout
     private lateinit var tabContent: LinearLayout
+    private lateinit var tabScrollPanel: android.widget.ScrollView
     private lateinit var bottomPanel: LinearLayout
     private lateinit var panelToggle: Button
     private var panelExpanded = false
@@ -269,11 +270,11 @@ class MainActivity : Activity(), LocationListener {
         bottomPanel.addView(gpsLabel)
 
         tabContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val tabScroll = android.widget.ScrollView(this).apply {
+        tabScrollPanel = android.widget.ScrollView(this).apply {
             isFillViewport = false
             addView(tabContent)
         }
-        bottomPanel.addView(tabScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+        bottomPanel.addView(tabScrollPanel, LinearLayout.LayoutParams(-1, dp(140)).apply {
             topMargin = dp(7)
             bottomMargin = dp(6)
         })
@@ -294,7 +295,7 @@ class MainActivity : Activity(), LocationListener {
         tabs.addView(tab("Деньги", "money"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
         tabs.addView(tab("Профиль", "profile"), LinearLayout.LayoutParams(0, dp(44), 1f))
         bottomPanel.addView(tabs)
-        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(204), Gravity.BOTTOM).apply {
+        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(300), Gravity.BOTTOM).apply {
             setMargins(dp(8), 0, dp(8), dp(10))
         })
 
@@ -305,9 +306,13 @@ class MainActivity : Activity(), LocationListener {
 
     private fun setDriverPanelExpanded(expanded: Boolean) {
         panelExpanded = expanded
-        tabContent.visibility = if (expanded) View.VISIBLE else View.GONE
+        tabContent.visibility = View.VISIBLE
+        tabScrollPanel.layoutParams = (tabScrollPanel.layoutParams as LinearLayout.LayoutParams).apply {
+            height = if (expanded) 0 else dp(140)
+            weight = if (expanded) 1f else 0f
+        }
         bottomPanel.layoutParams = (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply {
-            height = dp(if (expanded) 430 else 204)
+            height = dp(if (expanded) 460 else 300)
             gravity = Gravity.BOTTOM
         }
         bottomPanel.requestLayout()
