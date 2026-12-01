@@ -22,6 +22,7 @@ import android.widget.Toast
 import android.widget.CheckBox
 import android.widget.EditText
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.SharedPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +98,11 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var tabContent: LinearLayout
     private lateinit var tabScrollPanel: android.widget.ScrollView
     private lateinit var bottomPanel: LinearLayout
+    private lateinit var activeOrderPanel: LinearLayout
+    private lateinit var activeOrderAddress: TextView
+    private lateinit var activeOrderAction: Button
+    private var followGps = true
+    private var compassControl: TextView? = null
     private lateinit var panelToggle: Button
     private var panelExpanded = false
     private lateinit var onlineButton: Button
@@ -128,6 +134,7 @@ class MainActivity : Activity(), LocationListener {
         MapLibre.getInstance(applicationContext)
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         repository = NativeSupabaseRepository(this)
+        online = prefs.getBoolean("online", false)
         activeServices.addAll(
             (prefs.getStringSet("services", setOf("cityTaxi", "intercity", "parcel", "freight", "towTruck", "mobileTire")) ?: emptySet())
                 .filter { serviceLabels.containsKey(it) }
@@ -152,8 +159,12 @@ class MainActivity : Activity(), LocationListener {
             selectDestination(NativeNavigationManager.Place("Точка на карте", point.latitude, point.longitude))
         }, onReady = {
             map = mapEngine.map
-            map?.uiSettings?.isCompassEnabled = true
+            map?.uiSettings?.isCompassEnabled = false
             map?.uiSettings?.isAttributionEnabled = true
+            map?.addOnCameraMoveStartedListener { reason ->
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) followGps = false
+            }
+            map?.addOnCameraMoveListener { compassControl?.rotation = -((map?.cameraPosition?.bearing ?: 0.0).toFloat()) }
         })
 
         val topHud = LinearLayout(this).apply {
@@ -198,9 +209,9 @@ class MainActivity : Activity(), LocationListener {
         navigationCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = panel(Color.WHITE, 18)
-            elevation = dp(10).toFloat()
+            setPadding(dp(8), dp(5), dp(10), dp(5))
+            background = panel(Color.WHITE, 14)
+            elevation = dp(8).toFloat()
             visibility = View.GONE
         }
         navigationIconLabel = TextView(this).apply {
@@ -210,28 +221,14 @@ class MainActivity : Activity(), LocationListener {
             setTextColor(Color.WHITE)
             background = panel(Color.rgb(25, 105, 190), 13)
         }
-        navigationCard.addView(navigationIconLabel, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
-            rightMargin = dp(12)
-        })
-        val maneuverText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        navigationLabel = text("Следуйте по маршруту", 15f, ink, true)
-        maneuverText.addView(navigationLabel)
-        navigationStreetLabel = text("Улица не указана", 12f, Color.rgb(25, 91, 165), true)
-        maneuverText.addView(navigationStreetLabel)
-        navigationNextLabel = text("Следующий манёвр", 11f, muted, false)
-        maneuverText.addView(navigationNextLabel)
-        navigationCard.addView(maneuverText, LinearLayout.LayoutParams(0, -2, 1f))
-        val distanceColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-        }
-        navigationDistanceLabel = text("—", 17f, Color.rgb(25, 91, 165), true)
-        distanceColumn.addView(navigationDistanceLabel)
-        distanceColumn.addView(text("до поворота", 9f, muted, false))
-        navigationCard.addView(distanceColumn)
-        root.addView(navigationCard, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
-            setMargins(dp(10), dp(86), dp(10), 0)
-        })
+        navigationIconLabel = TextView(this).apply { text = "↑"; textSize = 27f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); background = panel(Color.rgb(25,105,190),11) }
+        navigationCard.addView(navigationIconLabel, LinearLayout.LayoutParams(dp(38),dp(38)).apply { rightMargin=dp(8) })
+        navigationLabel = text("",1f,ink,false).apply { visibility=View.GONE }
+        navigationStreetLabel = text("",1f,ink,false).apply { visibility=View.GONE }
+        navigationNextLabel = text("",1f,ink,false).apply { visibility=View.GONE }
+        navigationDistanceLabel = text("—",16f,Color.rgb(25,91,165),true)
+        navigationCard.addView(navigationDistanceLabel)
+        root.addView(navigationCard,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.START).apply { setMargins(dp(10),dp(86),0,0) })
 
         // Yandex-style floating map controls: zoom and GPS stay together at
         // the vertical center of the right edge, independent of the bottom sheet.
@@ -251,22 +248,20 @@ class MainActivity : Activity(), LocationListener {
                 background = panel(Color.WHITE, 16)
                 elevation = 0f
             }
-        controls.addView(mapControl("＋", "Увеличить карту") {
-            map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn())
-        })
-        controls.addView(mapControl("－", "Уменьшить карту") {
-            map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut())
-        })
-        controls.addView(mapControl("◎", "Моё местоположение GPS") {
-            moveToLastLocation()
-        })
+        controls.removeAllViews()
+        fun roundControl(symbol:String,description:String,callback:()->Unit):TextView = mapControl(symbol,description,callback).apply { minWidth=dp(48);minHeight=dp(48);background=panel(Color.WHITE,24);elevation=dp(6).toFloat();setPadding(0,0,0,0) }
+        controls.addView(roundControl("+","Увеличить карту"){followGps=false;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn())},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
+        controls.addView(roundControl("−","Уменьшить карту"){followGps=false;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut())},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
+        controls.addView(roundControl("◎","Моё местоположение GPS"){moveToLastLocation()},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
+        compassControl=roundControl("🧭","Компас: север") { val c=map?.cameraPosition?:return@roundControl;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(c.target).zoom(c.zoom).tilt(c.tilt).bearing(0.0).build()),350) }
+        controls.addView(compassControl,LinearLayout.LayoutParams(dp(48),dp(48)))
         root.addView(controls, FrameLayout.LayoutParams(dp(56), -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
             rightMargin = dp(10)
         })
 
         bottomPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(7), dp(14), dp(8))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             background = panel(Color.WHITE, 24)
             elevation = dp(18).toFloat()
         }
@@ -299,10 +294,7 @@ class MainActivity : Activity(), LocationListener {
             isFillViewport = false
             addView(tabContent)
         }
-        bottomPanel.addView(tabScrollPanel, LinearLayout.LayoutParams(-1, dp(42)).apply {
-            topMargin = dp(3)
-            bottomMargin = dp(3)
-        })
+        tabScrollPanel.visibility = View.GONE
 
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -325,9 +317,13 @@ class MainActivity : Activity(), LocationListener {
         tabs.addView(tab("₸", "Доход", "money"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(3) })
         tabs.addView(tab("●", "Профиль", "profile"), LinearLayout.LayoutParams(0, dp(44), 1f))
         bottomPanel.addView(tabs)
-        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(154), Gravity.BOTTOM).apply {
-            setMargins(dp(8), 0, dp(8), dp(5))
-        })
+        root.addView(bottomPanel, FrameLayout.LayoutParams(-1,dp(58),Gravity.BOTTOM).apply { setMargins(dp(8),0,dp(8),dp(5)) })
+        activeOrderPanel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(13),dp(9),dp(13),dp(9));background=panel(Color.WHITE,18);elevation=dp(16).toFloat();visibility=View.GONE }
+        activeOrderAddress=text("",13f,navy,true).apply { maxLines=2 }
+        activeOrderPanel.addView(activeOrderAddress,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(6)})
+        activeOrderAction=Button(this).apply { text="НА МЕСТЕ";isAllCaps=false;textSize=15f;minHeight=dp(46);setTextColor(Color.WHITE);background=panel(Color.rgb(25,105,190),14);setOnClickListener{performActiveOrderAction()} }
+        activeOrderPanel.addView(activeOrderAction,LinearLayout.LayoutParams(-1,dp(46)))
+        root.addView(activeOrderPanel,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply{setMargins(dp(8),0,dp(8),dp(72))})
 
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
@@ -336,8 +332,8 @@ class MainActivity : Activity(), LocationListener {
                 .also { topHud.layoutParams = it }
             (navigationCard.layoutParams as FrameLayout.LayoutParams).apply { topMargin = systemBars.top + dp(86) }
                 .also { navigationCard.layoutParams = it }
-            (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = systemBars.bottom + dp(5) }
-                .also { bottomPanel.layoutParams = it }
+            (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = systemBars.bottom + dp(5) }.also { bottomPanel.layoutParams = it }
+            (activeOrderPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = systemBars.bottom + dp(70) }.also { activeOrderPanel.layoutParams = it }
             windowInsets
         }
         ViewCompat.requestApplyInsets(root)
@@ -769,7 +765,7 @@ class MainActivity : Activity(), LocationListener {
                 prefs.edit().putBoolean("online", online).apply()
                 onlineLabel.text = if (online) "●  На линии · ждём заказ" else "○  Вы не на линии"
                 onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "НА ЛИНИЮ"
-                selectDriverTab("orders")
+                selectDriverTab("map")
                 if (online) { refreshOrders(); startOrderPolling() }
                 else { polling = false; ordersContainer.removeAllViews() }
             } catch (error: Exception) {
@@ -876,6 +872,8 @@ class MainActivity : Activity(), LocationListener {
         val pickup = order.optJSONObject("pickup") ?: JSONObject()
         val destination = order.optJSONObject("destination") ?: JSONObject()
         val status = order.optString("status")
+        activeOrderPanel.visibility=if(status=="completed"||status=="cancelled")View.GONE else View.VISIBLE
+        activeOrderAddress.text="Назначение: "+destination.optString("address","Адрес назначения не указан")
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -899,7 +897,9 @@ class MainActivity : Activity(), LocationListener {
                 "inProgress" -> "ПОЕХАЛИ"
                 else -> "ЗАВЕРШИТЬ ЗАКАЗ"
             }
-            addStatusButton(actionLabel, next)
+            activeOrderAction.text=actionLabel
+            activeOrderAction.tag=next
+            activeOrderAction.isEnabled=true
         }
         if (status == "completed") {
             ordersContainer.addView(text("ЗАКАЗ ЗАВЕРШЁН", 15f, Color.rgb(35, 145, 85), true))
@@ -943,7 +943,6 @@ class MainActivity : Activity(), LocationListener {
             try {
                 val order = repository.acceptOrder(orderId)
                 currentOrderId = orderId
-                selectDriverTab("orders")
                 renderActiveOrder(order)
                 setDriverPanelExpanded(false)
                 navigateToActiveOrder(order)
@@ -952,6 +951,21 @@ class MainActivity : Activity(), LocationListener {
                 Toast.makeText(this@MainActivity, error.message ?: "Не удалось принять заказ", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    private fun performActiveOrderAction() {
+        val next=activeOrderAction.tag as? String?:return
+        if(currentOrderId.isBlank())return
+        activeOrderAction.isEnabled=false
+        screenScope.launch { try {
+            val result=repository.updateOrderStatus(currentOrderId,next)
+            if(next=="completed") {
+                val amount=result.optInt("price_kzt",0)
+                Toast.makeText(this@MainActivity,"Заказ завершён. К оплате: $amount ₸",Toast.LENGTH_LONG).show()
+                currentOrderId="";pendingOrderTarget=null;activeOrderPanel.visibility=View.GONE;clearNavigationRoute();ordersContainer.removeAllViews()
+                if(online)refreshOrders()
+            } else { renderActiveOrder(result);navigateToActiveOrder(result) }
+        } catch(error:Exception) { activeOrderAction.isEnabled=true;Toast.makeText(this@MainActivity,error.message?:"Ошибка статуса",Toast.LENGTH_LONG).show() } }
     }
 
     private fun addStatusButton(label: String, status: String) {
@@ -971,6 +985,7 @@ class MainActivity : Activity(), LocationListener {
                             Toast.makeText(this@MainActivity, "Заказ завершён. К оплате: " + amount + " ₸", Toast.LENGTH_LONG).show()
                             currentOrderId = ""
                             pendingOrderTarget = null
+                            activeOrderPanel.visibility = View.GONE
                             clearNavigationRoute()
                             refreshOrders()
                         } else {
@@ -1020,24 +1035,10 @@ class MainActivity : Activity(), LocationListener {
                     navigateToActiveOrder(activeOrder)
                 }
                 if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
-                    // Location updates start asynchronously. Wait for the first fresh GPS fix
-                    // instead of immediately forcing a previously-online driver offline.
-                    val fix = awaitFreshGpsFix()
-                    if (fix != null) {
-                        repository.setPresence(true, activeServices)
-                        online = true
-                        onlineLabel.text = "●  На линии · ждём заказ"
-                        onlineButton.text = "УЙТИ С ЛИНИИ"
-                        startOrderPolling()
-                        refreshOrders()
-                    } else {
-                        repository.setPresence(false, emptySet())
-                        prefs.edit().putBoolean("online", false).apply()
-                        online = false
-                        onlineLabel.text = "○  Нет свежего GPS · офлайн"
-                        onlineButton.text = "НА ЛИНИЮ"
-                        Toast.makeText(this@MainActivity, "Статус сброшен: GPS не получил точные координаты за 18 секунд", Toast.LENGTH_LONG).show()
-                    }
+                    online=true;onlineLabel.text="●  На линии · ждём заказ";onlineButton.text="УЙТИ С ЛИНИИ";startLocationUpdates()
+                    val fix=awaitFreshGpsFix()
+                    if(fix!=null){repository.setPresence(true,activeServices);startOrderPolling();refreshOrders()}
+                    else Toast.makeText(this@MainActivity,"На линии · ожидается точный GPS",Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
                 Toast.makeText(this@MainActivity, error.message ?: "Не удалось восстановить сессию", Toast.LENGTH_LONG).show()
@@ -1286,11 +1287,8 @@ class MainActivity : Activity(), LocationListener {
         updateSpeedLimit(location)
         updateNavigationGuidance(location)
         mapEngine.updateRealLocation(location)
-        if (selectedRoute != null) {
-            mapEngine.follow(
-                LatLng(location.latitude, location.longitude),
-                if (location.hasBearing() && location.speed >= 1.5f) location.bearing.toDouble() else (map?.cameraPosition?.bearing ?: 0.0)
-            )
+        if (selectedRoute != null && followGps) {
+            mapEngine.follow(LatLng(location.latitude,location.longitude),if(location.hasBearing()&&location.speed>=1.5f)location.bearing.toDouble() else (map?.cameraPosition?.bearing?:0.0))
         }
         checkOffRouteAndReroute(location)
         pendingOrderTarget?.let { target ->
@@ -1304,7 +1302,7 @@ class MainActivity : Activity(), LocationListener {
                 }
             }
         }
-        if (!hasCenteredOnGps) {
+        if (!hasCenteredOnGps && followGps) {
             hasCenteredOnGps = true
             map?.animateCamera(
                 org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(
@@ -1358,12 +1356,9 @@ class MainActivity : Activity(), LocationListener {
             if (last == null || !last.hasAccuracy() || last.accuracy > 35f || System.currentTimeMillis() - last.time > 30_000L) {
                 Toast.makeText(this, "Ожидание координат GPS", Toast.LENGTH_SHORT).show()
             } else {
-                lastGpsLocation = Location(last)
-                updateSpeedLimit(last)
-                mapEngine.updateRealLocation(last)
-                map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(
-                    LatLng(last.latitude, last.longitude), 16.0
-                ))
+                followGps=true
+                lastGpsLocation=Location(last);updateSpeedLimit(last);mapEngine.updateRealLocation(last)
+                map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(last.latitude,last.longitude),16.0))
             }
         } catch (_: SecurityException) { }
     }
