@@ -995,6 +995,7 @@ class MainActivity : Activity(), LocationListener {
                             Toast.makeText(this@MainActivity, "Заказ завершён. К оплате: " + amount + " ₸", Toast.LENGTH_LONG).show()
                             currentOrderId = ""
                             pendingOrderTarget = null
+                            tripInProgress = false
                             activeOrderPanel.visibility = View.GONE
                             clearNavigationRoute()
                             refreshOrders()
