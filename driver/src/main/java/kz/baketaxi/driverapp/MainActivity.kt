@@ -215,7 +215,7 @@ class MainActivity : Activity(), LocationListener {
         controls.addView(action("－") { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut()) })
         controls.addView(action("◎") { moveToLastLocation() })
         root.addView(controls, FrameLayout.LayoutParams(dp(48), -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            setMargins(0, 0, dp(10), dp(340))
+            setMargins(0, 0, dp(10), dp(260))
         })
 
         bottomPanel = LinearLayout(this).apply {
@@ -284,35 +284,40 @@ class MainActivity : Activity(), LocationListener {
             gravity = Gravity.CENTER
             setPadding(0, dp(3), 0, 0)
         }
-        fun tab(label: String, id: String) = Button(this).apply {
-            text = label
+        fun tab(icon: String, label: String, id: String) = Button(this).apply {
+            text = "$icon  $label"
             textSize = 12f
+            isAllCaps = false
+            minHeight = dp(46)
+            setPadding(dp(4), 0, dp(4), 0)
+            elevation = 0f
             setTextColor(navy)
-            background = panel(Color.rgb(241, 245, 249), 14)
+            background = panel(Color.rgb(246, 248, 251), 16)
             setOnClickListener { selectDriverTab(id) }
         }.also { driverTabButtons[id] = it }
-        tabs.addView(tab("Заказы", "orders"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
-        tabs.addView(tab("Деньги", "money"), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
-        tabs.addView(tab("Профиль", "profile"), LinearLayout.LayoutParams(0, dp(44), 1f))
+        tabs.addView(tab("▦", "Заказы", "orders"), LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
+        tabs.addView(tab("₸", "Деньги", "money"), LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
+        tabs.addView(tab("●", "Профиль", "profile"), LinearLayout.LayoutParams(0, dp(46), 1f))
         bottomPanel.addView(tabs)
-        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(300), Gravity.BOTTOM).apply {
-            setMargins(dp(8), 0, dp(8), dp(10))
+        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, dp(238), Gravity.BOTTOM).apply {
+            setMargins(dp(8), 0, dp(8), dp(8))
         })
 
         setContentView(root)
         selectDriverTab("orders")
-        setDriverPanelExpanded(true)
+        // Start with the map-first compact driver sheet, not the expanded white panel.
+        setDriverPanelExpanded(false)
     }
 
     private fun setDriverPanelExpanded(expanded: Boolean) {
         panelExpanded = expanded
         tabContent.visibility = View.VISIBLE
         tabScrollPanel.layoutParams = (tabScrollPanel.layoutParams as LinearLayout.LayoutParams).apply {
-            height = if (expanded) 0 else dp(140)
+            height = if (expanded) 0 else dp(112)
             weight = if (expanded) 1f else 0f
         }
         bottomPanel.layoutParams = (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply {
-            height = dp(if (expanded) 460 else 300)
+            height = dp(if (expanded) 460 else 238)
             gravity = Gravity.BOTTOM
         }
         bottomPanel.requestLayout()
@@ -820,7 +825,7 @@ class MainActivity : Activity(), LocationListener {
                 currentOrderId = orderId
                 selectDriverTab("orders")
                 renderActiveOrder(order)
-                setDriverPanelExpanded(true)
+                setDriverPanelExpanded(false)
                 navigateToActiveOrder(order)
             } catch (error: Exception) {
                 button.isEnabled = true
