@@ -762,16 +762,87 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun showDriverSettings() {
-        val options = arrayOf("Профиль водителя", "Услуги и тарифы", "Навигатор")
-        AlertDialog.Builder(this).setTitle("Кабинет водителя")
-            .setItems(options) { dialog, which ->
-                dialog.dismiss()
-                when (which) {
-                    0 -> showProfile()
-                    1 -> showServicesDialog()
-                    2 -> showNavigatorPicker()
+        val dialog = android.app.Dialog(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(14))
+            background = panel(Color.WHITE, 22)
+        }
+
+        content.addView(text("КАБИНЕТ ВОДИТЕЛЯ", 11f, muted, true))
+        content.addView(text("Настройки и управление", 21f, navy, true).apply {
+            setPadding(0, dp(4), 0, dp(4))
+        })
+        content.addView(text(
+            if (online) "●  Вы на линии" else "○  Не на линии",
+            13f, if (online) Color.rgb(35, 145, 85) else muted, true
+        ).apply { setPadding(0, 0, 0, dp(14)) })
+
+        fun addSection(title: String) {
+            content.addView(text(title, 11f, muted, true).apply {
+                setPadding(dp(2), dp(12), 0, dp(6))
+            })
+        }
+
+        fun addRow(title: String, subtitle: String, onClick: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(13), dp(11), dp(13), dp(11))
+                background = panel(Color.rgb(245, 247, 250), 14)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    dialog.dismiss()
+                    onClick()
                 }
-            }.setNegativeButton("Закрыть", null).show()
+            }
+            row.addView(text(title, 15f, navy, true))
+            row.addView(text(subtitle, 12f, muted, false).apply {
+                setPadding(0, dp(3), 0, 0)
+            })
+            val params = LinearLayout.LayoutParams(-1, -2)
+            params.bottomMargin = dp(7)
+            content.addView(row, params)
+        }
+
+        addSection("УПРАВЛЕНИЕ")
+        addRow("Профиль водителя", "Статус, GPS и данные учётной записи") { showProfile() }
+        addRow("Услуги и тарифы", "Выбор доступных типов заказов") { showServicesDialog() }
+        addRow("Навигатор", "Текущий: " + when (navigator) {
+            "2gis" -> "2ГИС"
+            "yandex" -> "Яндекс Навигатор"
+            "google" -> "Google Карты"
+            else -> "BAKE Навигатор"
+        }) { showNavigatorPicker() }
+
+        addSection("НАВИГАЦИЯ")
+        addRow("Язык голосовых подсказок", if (navigationLanguage == "kk") "Қазақша" else "Русский") {
+            chooseNavigationLanguage(Button(this))
+        }
+        addRow("Сбросить маршрут", "Очистить текущую цель и маршрут") {
+            clearNavigationRoute()
+        }
+
+        val close = Button(this).apply {
+            text = "ЗАКРЫТЬ"
+            setTextColor(navy)
+            setBackgroundColor(Color.rgb(238, 241, 245))
+            setOnClickListener { dialog.dismiss() }
+        }
+        content.addView(close, LinearLayout.LayoutParams(-1, dp(46)))
+
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            addView(content)
+        }
+        dialog.setContentView(scroll)
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.82f).toInt()
+        )
     }
 
     private fun showNavigatorPicker() {
