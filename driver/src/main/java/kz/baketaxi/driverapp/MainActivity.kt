@@ -175,10 +175,10 @@ class MainActivity : Activity(), LocationListener {
             elevation = dp(9).toFloat()
         }
         val topLeft = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-        onlineLabel = text("○  Вы не на линии", 11f, muted, true)
+        onlineLabel = text(if (online) "●  На линии · ждём заказ" else "○  Вы не на линии", 11f, if (online) Color.rgb(35,145,85) else muted, true)
         topLeft.addView(onlineLabel)
         onlineButton = Button(this).apply {
-            text = "НА ЛИНИЮ"; textSize = 11f; isAllCaps = false; minHeight = dp(34)
+            text = if (online) "УЙТИ С ЛИНИИ" else "НА ЛИНИЮ"; textSize = 11f; isAllCaps = false; minHeight = dp(34)
             setPadding(dp(10), 0, dp(10), 0); setTextColor(navy); background = panel(gold, 13)
             setOnClickListener { toggleOnline() }
         }
@@ -205,6 +205,16 @@ class MainActivity : Activity(), LocationListener {
             hint = "Куда едем? Введите адрес"; isSingleLine = true; textSize = 14f
             setPadding(dp(10), 0, dp(10), 0); setBackgroundColor(Color.TRANSPARENT)
         }
+        val mapSearchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(7), 0, dp(7), 0); background = panel(Color.WHITE, 15); elevation = dp(8).toFloat()
+        }
+        mapSearchRow.addView(searchInput, LinearLayout.LayoutParams(0, dp(44), 1f))
+        mapSearchRow.addView(Button(this).apply {
+            text = "НАЙТИ"; isAllCaps = false; setTextColor(Color.WHITE); background = panel(Color.rgb(25,91,165),12)
+            setOnClickListener { searchAddress(searchInput.text.toString()) }
+        }, LinearLayout.LayoutParams(dp(78), dp(38)))
+        root.addView(mapSearchRow, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP).apply { setMargins(dp(10), dp(78), dp(10), 0) })
 
         navigationCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -398,23 +408,7 @@ class MainActivity : Activity(), LocationListener {
         when (tab) {
             "map" -> {
                 heading("НАВИГАЦИЯ", "Карта", "Поиск адреса или точки назначения")
-                val searchRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = panel(Color.rgb(246, 248, 251), 14)
-                    setPadding(dp(7), 0, dp(7), 0)
-                }
-                searchRow.addView(searchInput, LinearLayout.LayoutParams(0, dp(44), 1f))
-                searchRow.addView(Button(this).apply {
-                    text = "НАЙТИ"; isAllCaps = false; setTextColor(Color.WHITE)
-                    background = panel(Color.rgb(25, 91, 165), 12)
-                    setOnClickListener { searchAddress(searchInput.text.toString()) }
-                }, LinearLayout.LayoutParams(dp(82), dp(38)))
-                tabContent.addView(searchRow)
-                tabContent.addView(Button(this).apply {
-                    text = "Сбросить маршрут"; isAllCaps = false
-                    setOnClickListener { clearNavigationRoute() }
-                }, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(5) })
+                card("Сбросить маршрут", "Очистить текущую цель и маршрут") { clearNavigationRoute() }
             }
             "orders" -> {
                 heading("РАБОЧИЙ ЭКРАН", if (currentOrderId.isBlank()) "Заказы рядом" else "Текущий заказ",
