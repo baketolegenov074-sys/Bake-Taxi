@@ -102,6 +102,7 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var activeOrderAddress: TextView
     private lateinit var activeOrderAction: Button
     private var followGps = true
+    private var activeSectionDialog: Dialog? = null
     private var compassControl: TextView? = null
     private lateinit var panelToggle: Button
     private var panelExpanded = false
@@ -353,14 +354,10 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun setDriverPanelExpanded(expanded: Boolean) {
-        panelExpanded = expanded
-        tabContent.visibility = View.VISIBLE
-        tabScrollPanel.layoutParams = (tabScrollPanel.layoutParams as LinearLayout.LayoutParams).apply {
-            height = if (expanded) 0 else dp(42)
-            weight = if (expanded) 1f else 0f
-        }
+        panelExpanded = false
+        tabScrollPanel.visibility = View.GONE
         bottomPanel.layoutParams = (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply {
-            height = dp(if (expanded) 520 else 154)
+            height = dp(58)
             gravity = Gravity.BOTTOM
         }
         bottomPanel.requestLayout()
@@ -489,7 +486,9 @@ class MainActivity : Activity(), LocationListener {
             shell.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
             shell.addView(Button(this).apply { text="НАЗАД";isAllCaps=false;setTextColor(navy);background=panel(Color.rgb(238,241,245),13);setOnClickListener{dialog.dismiss()} },LinearLayout.LayoutParams(-1,dp(44)).apply{topMargin=dp(8)})
             dialog.setContentView(shell)
+            activeSectionDialog = dialog
             dialog.setOnDismissListener {
+                if (activeSectionDialog === dialog) activeSectionDialog = null
                 (ordersContainer.parent as? android.view.ViewGroup)?.removeView(ordersContainer)
                 val fresh=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
                 tabContent=fresh
@@ -943,6 +942,7 @@ class MainActivity : Activity(), LocationListener {
                         repository.updateOrderStatus(currentOrderId, "cancelled")
                         currentOrderId = ""
                         pendingOrderTarget = null
+                        activeSectionDialog?.dismiss()
                         activeOrderPanel.visibility = View.GONE
                         clearNavigationRoute()
                         ordersContainer.removeAllViews()
@@ -961,6 +961,7 @@ class MainActivity : Activity(), LocationListener {
             try {
                 val order = repository.acceptOrder(orderId)
                 currentOrderId = orderId
+                activeSectionDialog?.dismiss()
                 renderActiveOrder(order)
                 setDriverPanelExpanded(false)
                 navigateToActiveOrder(order)
