@@ -208,7 +208,7 @@ class MainActivity : Activity(), LocationListener {
         distanceColumn.addView(text("до поворота", 9f, muted, false))
         navigationCard.addView(distanceColumn)
         root.addView(navigationCard, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
-            setMargins(dp(10), dp(68), dp(10), 0)
+            setMargins(dp(10), dp(86), dp(10), 0)
         })
 
         // Yandex-style floating map controls: zoom and GPS stay together at
@@ -271,8 +271,7 @@ class MainActivity : Activity(), LocationListener {
                 return true
             }
         })
-        gpsLabel = text("GPS: ожидание координат", 9f, muted, false).apply { setPadding(dp(2), dp(2), 0, 0) }
-        bottomPanel.addView(gpsLabel)
+        gpsLabel = text("GPS: ожидание координат", 9f, muted, false).apply { visibility = View.GONE }
         tabContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         tabScrollPanel = android.widget.ScrollView(this).apply {
             isFillViewport = false
