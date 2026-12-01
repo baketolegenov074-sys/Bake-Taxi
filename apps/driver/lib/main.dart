@@ -56,6 +56,8 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   bool _online = false;
   bool _loadingLocation = false;
   Future<Position?>? _locationFuture;
+  bool _permissionsReady = false;
+  bool _mapReady = false;
   final Set<String> _services = {'Такси', 'Минивэн', 'Межгород', 'Посылки', 'Грузовой', 'Эвакуатор', 'Шиномонтаж'};
   List<JibekOrderRequest> _orders = [];
   JibekOrderRequest? _activeOrder;
@@ -68,10 +70,16 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _nativeMap.setMethodCallHandler((call) async {
-      if (call.method == 'mapReady' && mounted) await _locateDriver();
+      if (call.method == 'mapReady' && mounted) {
+        _mapReady = true;
+        if (_permissionsReady) await _locateDriver();
+      }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await requestBakeTaxiPermissions();
+      if (!mounted) return;
+      _permissionsReady = true;
+      if (_mapReady) await _locateDriver();
       if (mounted) await _restoreDriverSession();
     });
   }
@@ -87,41 +95,67 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   }
 
   Future<Position?> _readDriverPosition() async {
-    if (!await Geolocator.isLocationServiceEnabled()) {
-      _notice('Включите геолокацию в настройках телефона');
-      return null;
-    }
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      _notice('Разрешите приложению доступ к местоположению');
-      return null;
-    }
     try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        _notice('GPS выключен. Включите геолокацию телефона.');
+        return null;
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        _notice(permission == LocationPermission.deniedForever
+            ? 'Доступ к GPS запрещён в настройках приложения.'
+            : 'Разрешите приложению доступ к местоположению.');
+        return null;
+      }
+
+      // Show the last known point immediately while waiting for a fresh GPS fix.
+      try {
+        final lastKnown = await Geolocator.getLastKnownPosition();
+        if (lastKnown != null) {
+          _driverPoint = lastKnown;
+          await _sendPositionToMap(lastKnown, moveCamera: true);
+        }
+      } catch (_) {
+        // A last-known fix is optional; continue with a fresh location request.
+      }
+
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.bestForNavigation,
-          timeLimit: Duration(seconds: 18),
+          timeLimit: Duration(seconds: 30),
         ),
       );
       _driverPoint = position;
+      await _sendPositionToMap(position, moveCamera: true);
+      _startLocationUpdates();
+      return position;
+    } catch (error) {
+      _notice('GPS не получил координаты: $error');
+      return null;
+    }
+  }
+
+  Future<void> _sendPositionToMap(Position position, {bool moveCamera = false}) async {
+    try {
       await _nativeMap.invokeMethod('setLocation', {
         'latitude': position.latitude,
         'longitude': position.longitude,
       });
-      await _nativeMap.invokeMethod('cameraTo', {
-        'latitude': position.latitude,
-        'longitude': position.longitude,
-        'zoom': 16.0,
-      });
-      _startLocationUpdates();
-      return position;
-    } catch (error) {
-      _notice('GPS не получил координаты за 18 секунд. Проверьте сигнал и разрешение геолокации.');
-      return null;
+      if (moveCamera) {
+        await _nativeMap.invokeMethod('cameraTo', {
+          'latitude': position.latitude,
+          'longitude': position.longitude,
+          'zoom': 16.0,
+        });
+      }
+    } on PlatformException {
+      // GPS remains valid even if the native map view is not ready yet.
+    } on MissingPluginException {
+      // The location stream is independent from map plugin initialization.
     }
   }
 
@@ -149,17 +183,16 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
       ),
     ).listen((position) {
       _driverPoint = position;
-      _nativeMap.invokeMethod('setLocation', {
-        'latitude': position.latitude,
-        'longitude': position.longitude,
-      });
+      _sendPositionToMap(position);
       if (_activeOrder != null) {
         _nativeMap.invokeMethod('followLocation', {
           'latitude': position.latitude,
           'longitude': position.longitude,
           'bearing': position.heading,
-        });
+        }).catchError((_) {});
       }
+    }, onError: (Object error, StackTrace stackTrace) {
+      _notice('Ошибка потока GPS: $error');
     });
   }
 
