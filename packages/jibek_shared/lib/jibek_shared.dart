@@ -1,6 +1,6 @@
 // ignore_for_file: deprecated_member_use
 
-library jibek_shared;
+library bake_shared;
 
 import 'package:flutter/material.dart';
 
@@ -11,7 +11,7 @@ export 'supabase_order_repository.dart';
 
 
 
-class JibekTheme {
+class BakeTheme {
   static ThemeData light() {
     const navy = Color(0xFF10243A);
     const gold = Color(0xFFD6A84F);
@@ -50,8 +50,8 @@ class JibekTheme {
   }
 }
 
-class JibekHomeShell extends StatelessWidget {
-  const JibekHomeShell({
+class BakeHomeShell extends StatelessWidget {
+  const BakeHomeShell({
     required this.title,
     required this.subtitle,
     required this.roleLabel,
@@ -105,8 +105,8 @@ class JibekHomeShell extends StatelessWidget {
   }
 }
 
-class JibekServiceTile extends StatelessWidget {
-  const JibekServiceTile({
+class BakeServiceTile extends StatelessWidget {
+  const BakeServiceTile({
     required this.icon,
     required this.title,
     required this.subtitle,
