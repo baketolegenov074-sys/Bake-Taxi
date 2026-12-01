@@ -3,6 +3,9 @@ package kz.baketaxi.driverapp
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.view.inputmethod.InputMethodManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -145,6 +148,10 @@ class MainActivity : Activity(), LocationListener {
     private val orderAlertTone = ToneGenerator(AudioManager.STREAM_ALARM, 100)
     private lateinit var searchInput: AutoCompleteTextView
     private var mapSearchRow: LinearLayout? = null
+    private var searchSuggestionsPanel: LinearLayout? = null
+    private var clearSearchButton: TextView? = null
+    private var suppressSearchWatcher = false
+    private val voiceSearchRequestCode = 731
     private var clearRouteButton: TextView? = null
     private var tripInProgress = false
     private lateinit var routePreviewPanel: LinearLayout
@@ -157,7 +164,6 @@ class MainActivity : Activity(), LocationListener {
     private var isGuidanceActive = false
     private var searchSuggestionsJob: Job? = null
     private var searchSuggestions: List<NativeNavigationManager.Place> = emptyList()
-    private lateinit var searchSuggestionsAdapter: ArrayAdapter<String>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -254,51 +260,73 @@ class MainActivity : Activity(), LocationListener {
         }
         ViewCompat.requestApplyInsets(topHud)
         updateOnlineButton()
-        searchSuggestionsAdapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, mutableListOf<String>())
         searchInput = AutoCompleteTextView(this).apply {
-            hint = "Куда едем?"; isSingleLine = true; textSize = 14f
+            hint = "Куда едем?"
+            isSingleLine = true
+            textSize = 14f
             threshold = 3
-            setAdapter(searchSuggestionsAdapter)
-            setPadding(dp(10), 0, dp(10), 0); setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(8), 0, dp(6), 0)
+            setBackgroundColor(Color.TRANSPARENT)
         }
         val mapSearchRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(7), 0, dp(7), 0); background = panel(Color.WHITE, 15); elevation = dp(8).toFloat()
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(7), 0, dp(7), 0)
+            background = panel(Color.WHITE, 15)
+            elevation = dp(8).toFloat()
         }
         this.mapSearchRow = mapSearchRow
+        val microphoneButton = TextView(this).apply {
+            text = "🎤"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            contentDescription = "Голосовой поиск адреса"
+            setOnClickListener { startVoiceSearch() }
+        }
+        mapSearchRow.addView(microphoneButton, LinearLayout.LayoutParams(dp(40), dp(44)))
         mapSearchRow.addView(searchInput, LinearLayout.LayoutParams(0, dp(44), 1f))
+        clearSearchButton = TextView(this).apply {
+            text = "✕"
+            textSize = 19f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(125, 132, 140))
+            contentDescription = "Очистить адрес"
+            visibility = View.GONE
+            setOnClickListener { clearSearchInput() }
+        }
+        mapSearchRow.addView(clearSearchButton, LinearLayout.LayoutParams(dp(34), dp(44)))
         mapSearchRow.addView(Button(this).apply {
-            text = "НАЙТИ"; isAllCaps = false; textSize = 12f; minWidth = dp(86)
+            text = "НАЙТИ"
+            isAllCaps = false
+            textSize = 12f
+            minWidth = dp(86)
             setPadding(dp(7), 0, dp(7), 0)
-            setTextColor(Color.WHITE); background = panel(Color.rgb(25,91,165),12)
+            setTextColor(Color.WHITE)
+            background = panel(Color.rgb(25, 91, 165), 12)
             setOnClickListener { searchAddress(searchInput.text.toString()) }
         }, LinearLayout.LayoutParams(dp(86), dp(38)))
-        searchInput.setOnItemClickListener { _, _, position, _ ->
-            searchSuggestions.getOrNull(position)?.let { selectDestination(it) }
-        }
         searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val query = s?.toString()?.trim().orEmpty()
-                searchSuggestionsJob?.cancel()
-                if (query.length < 3 || isGuidanceActive || currentOrderId.isNotBlank()) {
-                    searchSuggestionsAdapter.clear()
-                    searchSuggestions = emptyList()
-                    return
-                }
-                searchSuggestionsJob = screenScope.launch {
-                    delay(350)
-                    val places = kotlinx.coroutines.withContext(Dispatchers.IO) { navigationManager.search(query) }
-                    if (searchInput.text.toString().trim() != query || isGuidanceActive) return@launch
-                    searchSuggestions = places
-                    searchSuggestionsAdapter.clear()
-                    searchSuggestionsAdapter.addAll(places.map { it.label })
-                    if (places.isNotEmpty() && searchInput.hasFocus()) searchInput.showDropDown()
-                }
+                clearSearchButton?.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+                if (suppressSearchWatcher) return
+                requestAddressSuggestions(s?.toString().orEmpty(), 300L)
             }
             override fun afterTextChanged(s: Editable?) = Unit
         })
-        root.addView(mapSearchRow, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP).apply { setMargins(dp(10), dp(78), dp(10), 0) })
+        root.addView(mapSearchRow, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP).apply {
+            setMargins(dp(10), dp(78), dp(10), 0)
+        })
+        searchSuggestionsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = panel(Color.WHITE, 14)
+            elevation = dp(14).toFloat()
+            visibility = View.GONE
+            clipToOutline = true
+        }
+        root.addView(searchSuggestionsPanel, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
+            setMargins(dp(10), dp(130), dp(10), 0)
+        })
 
         navigationCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -626,23 +654,129 @@ class MainActivity : Activity(), LocationListener {
             .setPositiveButton("ПОНЯТНО", null).show()
     }
 
-    private fun searchAddress(query: String) {
-        val clean = query.trim()
-        if (clean.length < 3) { Toast.makeText(this, "Введите минимум 3 символа", Toast.LENGTH_SHORT).show(); return }
-        screenScope.launch {
-            searchInput.isEnabled = false
-            try {
-                val places = kotlinx.coroutines.withContext(Dispatchers.IO) { navigationManager.search(clean) }
-                if (places.isEmpty()) { Toast.makeText(this@MainActivity, "Адрес не найден", Toast.LENGTH_SHORT).show(); return@launch }
-                AlertDialog.Builder(this@MainActivity).setTitle("Результаты поиска")
-                    .setItems(places.map { it.label }.toTypedArray()) { dialog, index -> dialog.dismiss(); selectDestination(places[index]) }
-                    .setNegativeButton("Отмена", null).show()
-            } catch (error: Exception) { Toast.makeText(this@MainActivity, error.message ?: "Ошибка поиска", Toast.LENGTH_LONG).show() }
-            finally { searchInput.isEnabled = true }
+    private fun requestAddressSuggestions(queryText: String, debounceMs: Long) {
+        val query = queryText.trim()
+        searchSuggestionsJob?.cancel()
+        if (query.length < 3 || isGuidanceActive || currentOrderId.isNotBlank()) {
+            hideSearchSuggestions()
+            return
+        }
+        searchSuggestionsJob = screenScope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            val places = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                navigationManager.search(query).take(5)
+            }
+            if (searchInput.text.toString().trim() != query ||
+                isGuidanceActive || currentOrderId.isNotBlank()) return@launch
+            if (places.isEmpty()) {
+                hideSearchSuggestions()
+                return@launch
+            }
+            showSearchSuggestions(places)
         }
     }
 
+    private fun showSearchSuggestions(places: List<NativeNavigationManager.Place>) {
+        val panelView = searchSuggestionsPanel ?: return
+        searchSuggestions = places.take(5)
+        panelView.removeAllViews()
+        searchSuggestions.forEachIndexed { index, place ->
+            val row = TextView(this).apply {
+                text = place.label
+                textSize = 14f
+                setTextColor(ink)
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 2
+                setPadding(dp(15), dp(11), dp(15), dp(11))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    searchSuggestionsJob?.cancel()
+                    hideSearchSuggestions()
+                    setSearchTextSilently(place.label)
+                    hideSearchKeyboard()
+                    selectDestination(place)
+                }
+            }
+            panelView.addView(row, LinearLayout.LayoutParams(-1, -2))
+            if (index < searchSuggestions.lastIndex) {
+                panelView.addView(View(this).apply {
+                    setBackgroundColor(Color.rgb(232, 236, 241))
+                }, LinearLayout.LayoutParams(-1, dp(1)))
+            }
+        }
+        panelView.visibility = View.VISIBLE
+    }
+
+    private fun hideSearchSuggestions() {
+        searchSuggestions = emptyList()
+        searchSuggestionsPanel?.visibility = View.GONE
+        searchSuggestionsPanel?.removeAllViews()
+    }
+
+    private fun setSearchTextSilently(value: String) {
+        suppressSearchWatcher = true
+        searchInput.setText(value)
+        searchInput.setSelection(searchInput.text.length)
+        suppressSearchWatcher = false
+        clearSearchButton?.visibility = if (value.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun hideSearchKeyboard() {
+        val inputMethod = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+        inputMethod?.hideSoftInputFromWindow(searchInput.windowToken, 0)
+        searchInput.clearFocus()
+    }
+
+    private fun clearSearchInput() {
+        searchSuggestionsJob?.cancel()
+        hideSearchSuggestions()
+        if (::searchInput.isInitialized) setSearchTextSilently("")
+        hideSearchKeyboard()
+    }
+
+    private fun startVoiceSearch() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Назовите адрес назначения")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        try {
+            startActivityForResult(intent, voiceSearchRequestCode)
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, "Голосовой ввод недоступен на устройстве", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Deprecated("Deprecated by Android; retained for compatibility with the native speech recognizer intent")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != voiceSearchRequestCode || resultCode != RESULT_OK) return
+        val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()?.trim().orEmpty()
+        if (spoken.isBlank()) return
+        setSearchTextSilently(spoken)
+        requestAddressSuggestions(spoken, 0L)
+        hideSearchKeyboard()
+    }
+
+    private fun searchAddress(query: String) {
+        val clean = query.trim()
+        if (clean.length < 3) {
+            Toast.makeText(this, "Введите минимум 3 символа", Toast.LENGTH_SHORT).show()
+            hideSearchSuggestions()
+            return
+        }
+        requestAddressSuggestions(clean, 0L)
+    }
+
     private fun selectDestination(place: NativeNavigationManager.Place) {
+        searchSuggestionsJob?.cancel()
+        hideSearchSuggestions()
+        setSearchTextSilently(place.label)
+        hideSearchKeyboard()
         val target = LatLng(place.lat, place.lon)
         if (navigator != "bake") { launchExternalNavigator(place); return }
         routeDestinationLabel = place.label
@@ -774,6 +908,9 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun clearNavigationRoute() {
+        searchSuggestionsJob?.cancel()
+        hideSearchSuggestions()
+        clearSearchInput()
         navigationVoice?.stop()
         isRoutePreview = false
         isGuidanceActive = false
