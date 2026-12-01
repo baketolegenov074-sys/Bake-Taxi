@@ -94,6 +94,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   LatLng? _passengerLocation;
   bool _locationPermissionReady = false;
   bool _hasCenteredOnLocation = false;
+  Timer? _suggestionDebounce;
+  List<PlaceResult> _addressSuggestions = const [];
+  bool? _activeSuggestionDestination;
+  bool _loadingSuggestions = false;
+  int _suggestionRequestId = 0;
 
   @override
   void initState() {
@@ -129,6 +134,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _stop.dispose();
     _note.dispose();
     _orderRefreshTimer?.cancel();
+    _suggestionDebounce?.cancel();
     _locationSubscription?.cancel();
     super.dispose();
   }
@@ -237,6 +243,181 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     if (matched == tokens.length) score += 25;
     if (candidate.contains(normalizedQuery)) score += 20;
     return score;
+  }
+
+
+  bool _hasExplicitOtherCity(String query) {
+    final value = query.toLowerCase();
+    return RegExp(
+      r'\\b(алматы|астана|нур-султан|караганда|тараз|туркестан|кызылорда|актобе|актау|атырау|костанай|павлодар|семей|усть-каменогорск|кокшетау|петропавловск|уральск|талдыкорган|жезказган|балхаш|шымкент)\\b',
+    ).hasMatch(value) && !value.contains('шымкент');
+  }
+
+  void _onAddressChanged(String query, {required bool destination}) {
+    _suggestionDebounce?.cancel();
+    final requestId = ++_suggestionRequestId;
+    if (query.trim().length < 2) {
+      setState(() {
+        _addressSuggestions = const [];
+        _activeSuggestionDestination = null;
+        _loadingSuggestions = false;
+      });
+      return;
+    }
+    setState(() {
+      _activeSuggestionDestination = destination;
+      _addressSuggestions = const [];
+      _loadingSuggestions = true;
+    });
+    _suggestionDebounce = Timer(const Duration(milliseconds: 350), () async {
+      const headers = {
+        'User-Agent': 'BakeTaxiPassenger/1.0',
+        'Accept': 'application/json',
+      };
+      final center = _shymkent;
+      final localOnly = !_hasExplicitOtherCity(query);
+      try {
+        final params = <String, String>{
+          'q': query.trim(),
+          'limit': '12',
+          'lang': 'ru',
+          'lat': center.latitude.toString(),
+          'lon': center.longitude.toString(),
+          'zoom': '12',
+          if (localOnly) 'bbox': '68.5,41.5,70.8,43.2',
+        };
+        final uri = Uri.https('photon.komoot.io', '/api/', params);
+        final response = await http.get(uri, headers: headers)
+            .timeout(const Duration(seconds: 8));
+        final suggestions = <PlaceResult>[];
+        if (response.statusCode == 200) {
+          final collection = jsonDecode(response.body) as Map<String, dynamic>;
+          final features = collection['features'] as List<dynamic>? ?? const [];
+          for (final raw in features) {
+            if (raw is! Map<String, dynamic>) continue;
+            final geometry = raw['geometry'] as Map<String, dynamic>?;
+            final coordinates = geometry?['coordinates'] as List<dynamic>?;
+            final properties = raw['properties'] as Map<String, dynamic>? ?? {};
+            if (coordinates == null || coordinates.length < 2) continue;
+            final lon = (coordinates[0] as num).toDouble();
+            final lat = (coordinates[1] as num).toDouble();
+            if (!lat.isFinite || !lon.isFinite ||
+                lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+            if (localOnly &&
+                !(lat >= 41.5 && lat <= 43.2 && lon >= 68.5 && lon <= 70.8)) {
+              continue;
+            }
+            final name = properties['name']?.toString();
+            final street = properties['street']?.toString();
+            final house = properties['housenumber']?.toString();
+            final district = properties['district']?.toString() ??
+                properties['locality']?.toString() ??
+                properties['suburb']?.toString();
+            final city = properties['city']?.toString() ??
+                properties['town']?.toString() ??
+                properties['village']?.toString();
+            final parts = <String>[
+              if (name != null && name.isNotEmpty) name,
+              if (street != null && street.isNotEmpty)
+                '$street${house == null || house.isEmpty ? '' : ' $house'}',
+              if (district != null && district.isNotEmpty) district,
+              if (city != null && city.isNotEmpty) city,
+              if (properties['country']?.toString().isNotEmpty ?? false)
+                properties['country'].toString(),
+            ];
+            final title = parts.toSet().join(', ');
+            if (title.isEmpty) continue;
+            if (!suggestions.any((item) =>
+                item.point.latitude == lat && item.point.longitude == lon)) {
+              suggestions.add(PlaceResult(title, LatLng(lat, lon)));
+            }
+          }
+        }
+        if (!mounted || requestId != _suggestionRequestId) return;
+        setState(() {
+          _addressSuggestions = suggestions.take(10).toList(growable: false);
+          _loadingSuggestions = false;
+        });
+      } catch (_) {
+        if (!mounted || requestId != _suggestionRequestId) return;
+        setState(() {
+          _addressSuggestions = const [];
+          _loadingSuggestions = false;
+        });
+      }
+    });
+  }
+
+  Widget _suggestionsPanel({required bool destination}) {
+    if (_activeSuggestionDestination != destination) return const SizedBox.shrink();
+    if (_loadingSuggestions) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Center(child: SizedBox(
+          width: 20, height: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        )),
+      );
+    }
+    if (_addressSuggestions.isEmpty) return const SizedBox.shrink();
+    return Container(
+      constraints: const BoxConstraints(maxHeight: 230),
+      margin: const EdgeInsets.only(bottom: 7, left: 34, right: 4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: const [BoxShadow(
+          color: Color(0x14000000), blurRadius: 8, offset: Offset(0, 3),
+        )],
+      ),
+      child: ListView.separated(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
+        itemCount: _addressSuggestions.length,
+        separatorBuilder: (_, __) => const Divider(height: 1),
+        itemBuilder: (context, index) {
+          final item = _addressSuggestions[index];
+          return InkWell(
+            onTap: () => _selectAddressSuggestion(item, destination: destination),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(destination ? Icons.location_on_outlined : Icons.trip_origin,
+                    size: 19, color: destination
+                        ? const Color(0xFFD83232) : const Color(0xFF159447)),
+                const SizedBox(width: 9),
+                Expanded(child: Text(
+                  item.title,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13, height: 1.25,
+                      fontWeight: FontWeight.w600),
+                )),
+              ]),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _selectAddressSuggestion(PlaceResult result, {required bool destination}) {
+    setState(() {
+      if (destination) {
+        _to.text = result.title;
+        _toPoint = result.point;
+      } else {
+        _from.text = result.title;
+        _fromPoint = result.point;
+      }
+      _addressSuggestions = const [];
+      _activeSuggestionDestination = null;
+      _loadingSuggestions = false;
+    });
+    _suggestionDebounce?.cancel();
+    _map.move(result.point, 15);
+    _buildRoute();
   }
 
   Future<PlaceResult?> _geocode(String query, {bool preferShymkent = false}) async {
@@ -853,6 +1034,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   Widget _addressField({
     required String label, required TextEditingController controller,
     required IconData icon, required Color color, required VoidCallback onSearch,
+    required ValueChanged<String> onChanged,
     Widget? trailing,
   }) => Container(
     margin: const EdgeInsets.symmetric(vertical: 5),
@@ -862,7 +1044,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       Icon(icon, color: color, size: 22), const SizedBox(width: 8),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: color)),
-        TextField(controller: controller, textInputAction: TextInputAction.search, onSubmitted: (_) => onSearch(), minLines: 1, maxLines: 2,
+        TextField(controller: controller, textInputAction: TextInputAction.search, onChanged: onChanged, onSubmitted: (_) => onSearch(), minLines: 1, maxLines: 2,
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
           decoration: const InputDecoration(hintText: 'Улица, дом или место', isDense: true, border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 7))),
       ])),
@@ -1259,16 +1441,19 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                 GestureDetector(onTap: () => _openMapPicker(destination: false), child: _addressField(
                   label: 'Откуда • точка A', controller: _from, icon: Icons.trip_origin_rounded,
                   color: const Color(0xFF159447), onSearch: _searchFrom,
+                  onChanged: (value) => _onAddressChanged(value, destination: false),
                   trailing: IconButton(
                     tooltip: 'Выбрать отправление на карте',
                     onPressed: () => _openMapPicker(destination: false),
                     icon: const Icon(Icons.map_outlined, size: 21),
                   ),
                 )),
+                _suggestionsPanel(destination: false),
                 const Divider(height: 1),
                 GestureDetector(onTap: () => _openMapPicker(destination: true), child: _addressField(
                   label: 'Куда • точка B', controller: _to, icon: Icons.location_on_rounded,
                   color: const Color(0xFFD83232), onSearch: _searchDestination,
+                  onChanged: (value) => _onAddressChanged(value, destination: true),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     IconButton(
                       tooltip: 'Выбрать назначение на карте',
@@ -1284,6 +1469,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                     ),
                   ]),
                 )),
+                _suggestionsPanel(destination: true),
                 if (_addStop) ...[
                   const Divider(height: 1),
                   _addressField(
