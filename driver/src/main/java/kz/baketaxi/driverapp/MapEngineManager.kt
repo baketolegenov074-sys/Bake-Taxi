@@ -126,8 +126,9 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   s.addSource(GeoJsonSource("destination-source"));s.addLayer(CircleLayer("destination-layer","destination-source").withProperties(circleColor(Color.parseColor("#E53935")),circleRadius(9f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   val arrowDrawable=ContextCompat.getDrawable(context,R.drawable.ic_navigation_arrow)
   if(arrowDrawable!=null){
-   val arrowBitmap=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888)
-   val canvas=Canvas(arrowBitmap);arrowDrawable.setBounds(0,0,96,96);arrowDrawable.draw(canvas)
+   val arrowSize=(48f*context.resources.displayMetrics.density).toInt().coerceAtLeast(48)
+   val arrowBitmap=Bitmap.createBitmap(arrowSize,arrowSize,Bitmap.Config.ARGB_8888)
+   val canvas=Canvas(arrowBitmap);arrowDrawable.setBounds(0,0,arrowSize,arrowSize);arrowDrawable.draw(canvas)
    s.addImage("bake-navigation-arrow",arrowBitmap)
    s.addSource(GeoJsonSource("gps-position-source"))
    s.addLayer(SymbolLayer("gps-position-layer","gps-position-source").withProperties(
