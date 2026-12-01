@@ -95,6 +95,7 @@ class MainActivity : Activity(), LocationListener {
     private var roadLocateWorkerRunning = false
     private var pendingRoadLocateFix: Location? = null
     private var lastRoadLocateAttemptAt = 0L
+    private var markerFilterAnchor: Location? = null
     private var navigator = "bake"
     // IDs match JibekServiceType in packages/jibek_shared.
     private val serviceLabels = linkedMapOf(
@@ -1910,10 +1911,21 @@ class MainActivity : Activity(), LocationListener {
                 }
             }
         }
-        mapEngine.updateRealLocation(location)
-        requestValhallaRoadSnap(location)
+        // Marker coordinates are committed only after Valhalla correlation.
+        // At a standstill, ignore GPS jitter under 6 metres and preserve heading.
+        val markerAnchor = markerFilterAnchor
+        val markerMovement = markerAnchor?.distanceTo(location) ?: Float.MAX_VALUE
+        val shouldUpdateMarker = location.speed >= 1.1f || markerAnchor == null || markerMovement >= 6f
+        if (shouldUpdateMarker) {
+            markerFilterAnchor = Location(location)
+            requestValhallaRoadSnap(location)
+        }
         if (selectedRoute != null && followGps && (isGuidanceActive || currentOrderId.isNotBlank())) {
-            mapEngine.follow(LatLng(location.latitude,location.longitude),if(location.hasBearing()&&location.speed>=1.5f)location.bearing.toDouble() else (map?.cameraPosition?.bearing?:0.0))
+            mapEngine.follow(
+                LatLng(location.latitude, location.longitude),
+                if (location.hasBearing() && location.speed >= 1.5f) location.bearing.toDouble()
+                else (map?.cameraPosition?.bearing ?: 0.0)
+            )
         }
         checkOffRouteAndReroute(location)
         pendingOrderTarget?.let { target ->
@@ -1970,9 +1982,8 @@ class MainActivity : Activity(), LocationListener {
     }
 
     /**
-     * Keep only the newest pending GPS fix while a locate request is running.
-     * Raw GPS remains visible during network loss; only a valid current response
-     * is allowed to replace it with Valhalla's correlated road coordinate.
+     * Do not render raw GPS before correlation. Use raw coordinates only when
+     * Valhalla fails, and only if the failed request still belongs to newest fix.
      */
     private fun requestValhallaRoadSnap(location: Location) {
         pendingRoadLocateFix = Location(location)
@@ -1990,12 +2001,20 @@ class MainActivity : Activity(), LocationListener {
                         navigationManager.locateRoad(fix.latitude, fix.longitude)
                     }
                     val latest = lastGpsLocation
-                    if (snapped != null && latest != null &&
-                        latest.elapsedRealtimeNanos == fix.elapsedRealtimeNanos) {
-                        mapEngine.updateRealLocation(fix, snapped)
-                        if (!hasCenteredOnRoadSnap && followGps) {
-                            mapEngine.centerOnGps(LatLng(snapped.latitude, snapped.longitude))
-                            hasCenteredOnRoadSnap = true
+                    if (latest != null && latest.elapsedRealtimeNanos == fix.elapsedRealtimeNanos) {
+                        if (snapped != null) {
+                            mapEngine.updateRealLocation(fix, snapped)
+                            if (!hasCenteredOnGps && followGps) {
+                                mapEngine.centerOnGps(LatLng(snapped.latitude, snapped.longitude))
+                                hasCenteredOnGps = true
+                            }
+                        } else {
+                            // Server/network failure: raw GPS is the explicit fallback.
+                            mapEngine.updateRealLocation(fix)
+                            if (!hasCenteredOnGps && followGps) {
+                                mapEngine.centerOnGps(LatLng(fix.latitude, fix.longitude))
+                                hasCenteredOnGps = true
+                            }
                         }
                     }
                 }
@@ -2018,9 +2037,9 @@ class MainActivity : Activity(), LocationListener {
                 followGps=true
                 lastGpsLocation=Location(last)
                 updateSpeedLimit(last)
-                mapEngine.updateRealLocation(last)
+                markerFilterAnchor = Location(last)
                 requestValhallaRoadSnap(last)
-                mapEngine.centerOnGps(LatLng(last.latitude,last.longitude))
+                mapEngine.centerOnGps(LatLng(last.latitude, last.longitude))
                 hasCenteredOnGps = true
             }
         } catch (_: SecurityException) { }
