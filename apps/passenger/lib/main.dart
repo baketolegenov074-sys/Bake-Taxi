@@ -1336,11 +1336,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     try {
       final order = await repository.getOrder(orderId: id);
       if (!mounted) return;
-      if (order.status == BakeOrderStatus.completed ||
-          order.status == BakeOrderStatus.cancelled) {
+      final wasCancelled = order.status == BakeOrderStatus.cancelled;
+      if (order.status == BakeOrderStatus.completed || wasCancelled) {
         await prefs.remove('jibek_passenger_active_order_id');
       }
-      setState(() => _activeOrder = order);
+      if (wasCancelled) await _saveOrderToHistory(order);
+      setState(() => _activeOrder = wasCancelled ? null : order);
       if (order.status == BakeOrderStatus.searching ||
           order.status == BakeOrderStatus.accepted ||
           order.status == BakeOrderStatus.driverArriving ||
@@ -1368,9 +1369,13 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     try {
       final order = await repository.getOrder(orderId: current.id);
       if (!mounted) return;
-      setState(() => _activeOrder = order);
-      if (order.status == BakeOrderStatus.completed ||
-          order.status == BakeOrderStatus.cancelled) {
+      final wasCancelled = order.status == BakeOrderStatus.cancelled;
+      if (wasCancelled) {
+        setState(() => _activeOrder = null);
+      } else {
+        setState(() => _activeOrder = order);
+      }
+      if (order.status == BakeOrderStatus.completed || wasCancelled) {
         _orderRefreshTimer?.cancel();
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove('jibek_passenger_active_order_id');
@@ -1435,8 +1440,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       await _saveOrderToHistory(cancelled);
       _orderRefreshTimer?.cancel();
       if (mounted) {
-        setState(() => _activeOrder = cancelled);
-        _message('Заказ отменён');
+        setState(() => _activeOrder = null);
+        _message('Заказ отменён. Можно изменить адреса и оформить новый заказ');
       }
     } catch (error) {
       _message('Не удалось отменить заказ: $error');
