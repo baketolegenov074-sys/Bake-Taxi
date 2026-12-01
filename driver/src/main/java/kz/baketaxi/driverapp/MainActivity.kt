@@ -79,6 +79,10 @@ class MainActivity : Activity(), LocationListener {
     private val screenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var repository: NativeSupabaseRepository
     private lateinit var ordersContainer: LinearLayout
+    private lateinit var tabContent: LinearLayout
+    private lateinit var bottomPanel: LinearLayout
+    private lateinit var panelToggle: Button
+    private var panelExpanded = false
     private lateinit var onlineButton: Button
     private val activeServices = linkedSetOf<String>()
     private val navigationManager = NativeNavigationManager(this)
@@ -94,56 +98,6 @@ class MainActivity : Activity(), LocationListener {
     private val orderAlertTone = ToneGenerator(AudioManager.STREAM_ALARM, 85)
     private lateinit var searchInput: EditText
 
-    /**
-     * Import driver preferences saved by the previous Flutter application.
-     * This keeps the online state, service filters and navigator selection
-     * when the APK is replaced by the native Kotlin build.
-     */
-    private fun migrateFlutterDriverPreferences() {
-        val legacy = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
-        val editor = prefs.edit()
-
-        if (!prefs.contains("online")) {
-            val wasOnline = (legacy.all["flutter.bake_driver_online"] as? Boolean)
-                ?: (legacy.all["bake_driver_online"] as? Boolean)
-                ?: false
-            editor.putBoolean("online", wasOnline)
-        }
-
-        if (!prefs.contains("services")) {
-            val rawServices = legacy.all["flutter.bake_driver_services"]
-                ?: legacy.all["bake_driver_services"]
-            val oldNames = when (rawServices) {
-                is Set<*> -> rawServices.mapNotNull { it as? String }
-                is String -> runCatching {
-                    val array = org.json.JSONArray(rawServices)
-                    List(array.length()) { index -> array.optString(index) }
-                }.getOrDefault(emptyList())
-                else -> emptyList()
-            }
-            val mapping = mapOf(
-                "Такси" to "cityTaxi",
-                "Минивэн" to "cityTaxi",
-                "Межгород" to "intercity",
-                "Посылки" to "parcel",
-                "Грузовой" to "freight",
-                "Эвакуатор" to "towTruck",
-                "Шиномонтаж" to "mobileTire"
-            )
-            val migrated = oldNames.mapNotNull { mapping[it] }.toSet()
-            if (migrated.isNotEmpty()) editor.putStringSet("services", migrated)
-        }
-
-        if (!prefs.contains("driver_default_navigator")) {
-            val oldNavigator = (legacy.all["flutter.driver_default_navigator"] as? String)
-                ?: (legacy.all["driver_default_navigator"] as? String)
-            if (!oldNavigator.isNullOrBlank()) {
-                editor.putString("driver_default_navigator", oldNavigator)
-            }
-        }
-        editor.apply()
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = navy
@@ -152,7 +106,6 @@ class MainActivity : Activity(), LocationListener {
         MapLibre.getInstance(applicationContext)
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         repository = NativeSupabaseRepository(this)
-        migrateFlutterDriverPreferences()
         activeServices.addAll(
             (prefs.getStringSet("services", setOf("cityTaxi", "intercity", "parcel", "freight", "towTruck", "mobileTire")) ?: emptySet())
                 .filter { serviceLabels.containsKey(it) }
@@ -172,20 +125,15 @@ class MainActivity : Activity(), LocationListener {
         mapView.onCreate(savedInstanceState)
         root.addView(mapView, FrameLayout.LayoutParams(-1, -1))
         mapEngine = MapEngineManager(this, screenScope)
-        mapEngine.initialize(
-            mapView,
-            onLongPress = { point ->
-                selectDestination(NativeNavigationManager.Place("Точка на карте", point.latitude, point.longitude))
-            },
-            onReady = {
-                map = mapEngine.map
-                map?.uiSettings?.isCompassEnabled = true
-                map?.uiSettings?.isAttributionEnabled = true
-            }
-        )
+        mapEngine.initialize(mapView, onLongPress = { point ->
+            selectDestination(NativeNavigationManager.Place("Точка на карте", point.latitude, point.longitude))
+        }, onReady = {
+            map = mapEngine.map
+            map?.uiSettings?.isCompassEnabled = true
+            map?.uiSettings?.isAttributionEnabled = true
+        })
 
-        // Search stays above the map; route guidance gets its own compact card.
-        val searchBar = LinearLayout(this).apply {
+        val search = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(4), dp(8), dp(4))
@@ -196,16 +144,15 @@ class MainActivity : Activity(), LocationListener {
             hint = "Куда едем? Введите адрес"
             isSingleLine = true
             textSize = 14f
-            setPadding(dp(8), 0, dp(8), 0)
         }
-        searchBar.addView(searchInput, LinearLayout.LayoutParams(0, dp(46), 1f))
-        searchBar.addView(Button(this).apply {
+        search.addView(searchInput, LinearLayout.LayoutParams(0, dp(46), 1f))
+        search.addView(Button(this).apply {
             text = "НАЙТИ"
             setOnClickListener { searchAddress(searchInput.text.toString()) }
         }, LinearLayout.LayoutParams(dp(82), dp(42)))
-        val searchParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
-        searchParams.setMargins(dp(10), dp(10), dp(70), 0)
-        root.addView(searchBar, searchParams)
+        root.addView(search, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
+            setMargins(dp(10), dp(10), dp(70), 0)
+        })
 
         val maneuver = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -215,102 +162,153 @@ class MainActivity : Activity(), LocationListener {
         }
         maneuver.addView(text("BAKE НАВИГАЦИЯ", 11f, gold, true))
         navigationLabel = text("Выберите адрес или точку на карте", 16f, Color.WHITE, true)
-        navigationLabel.setPadding(0, dp(5), 0, 0)
         maneuver.addView(navigationLabel)
-        val maneuverParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
-        maneuverParams.setMargins(dp(10), dp(68), dp(10), 0)
-        root.addView(maneuver, maneuverParams)
+        root.addView(maneuver, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
+            setMargins(dp(10), dp(68), dp(10), 0)
+        })
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(5), dp(5), dp(5), dp(5))
             background = panel(Color.WHITE, 16)
             elevation = dp(6).toFloat()
         }
-        controls.addView(action("＋") {
-            map?.let { it.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn()) }
-        })
-        controls.addView(action("－") {
-            map?.let { it.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut()) }
-        })
+        controls.addView(action("＋") { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn()) })
+        controls.addView(action("－") { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut()) })
         controls.addView(action("◎") { moveToLastLocation() })
-        val controlParams = FrameLayout.LayoutParams(dp(48), -2, Gravity.END or Gravity.CENTER_VERTICAL)
-        controlParams.setMargins(0, 0, dp(10), dp(110))
-        root.addView(controls, controlParams)
+        root.addView(controls, FrameLayout.LayoutParams(dp(48), -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            setMargins(0, 0, dp(10), dp(105))
+        })
 
-        // Persistent compact taxi panel: driver status and orders remain on the main screen.
-        val bottom = LinearLayout(this).apply {
+        bottomPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(12))
+            setPadding(dp(12), dp(10), dp(12), dp(8))
             background = panel(Color.WHITE, 22)
-            elevation = dp(12).toFloat()
+            elevation = dp(16).toFloat()
         }
-        val header = LinearLayout(this).apply {
+        val grabber = View(this).apply { background = panel(Color.LTGRAY, 8) }
+        bottomPanel.addView(grabber, LinearLayout.LayoutParams(dp(42), dp(4)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(8)
+        })
+        val status = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val brandColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        brandColumn.addView(text("BAKE TAXI", 18f, navy, true))
+        val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        labels.addView(text("BAKE TAXI", 17f, navy, true))
         onlineLabel = text("Вы не на линии", 12f, muted, true)
-        brandColumn.addView(onlineLabel)
-        header.addView(brandColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        labels.addView(onlineLabel)
+        status.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
         onlineButton = Button(this).apply {
             text = "ВЫЙТИ НА ЛИНИЮ"
             setTextColor(navy)
             setBackgroundColor(gold)
             setOnClickListener { toggleOnline() }
         }
-        header.addView(onlineButton, LinearLayout.LayoutParams(-2, dp(46)))
-        bottom.addView(header)
-
+        status.addView(onlineButton, LinearLayout.LayoutParams(-2, dp(44)))
+        panelToggle = Button(this).apply {
+            text = "⌃"
+            setOnClickListener { setDriverPanelExpanded(!panelExpanded) }
+        }
+        status.addView(panelToggle, LinearLayout.LayoutParams(dp(44), dp(44)))
+        bottomPanel.addView(status)
         gpsLabel = text("GPS: ожидание координат", 11f, muted, false)
-        gpsLabel.setPadding(0, dp(4), 0, dp(2))
-        bottom.addView(gpsLabel)
+        bottomPanel.addView(gpsLabel)
 
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        actions.addView(Button(this).apply {
-            text = "ЗАКАЗЫ"
-            setOnClickListener { refreshOrders() }
-        }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        actions.addView(Button(this).apply {
-            text = "УСЛУГИ"
-            setOnClickListener { showServicesDialog() }
-        }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        actions.addView(Button(this).apply {
-            text = "ПРОФИЛЬ"
-            setOnClickListener { showDriverSettings() }
-        }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        bottom.addView(actions)
-
-        val navActions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        navActions.addView(Button(this).apply {
-            text = if (navigationLanguage == "kk") "ҚАЗАҚША" else "РУССКИЙ"
-            setOnClickListener { chooseNavigationLanguage(this) }
-        }, LinearLayout.LayoutParams(0, dp(38), 1f))
-        navActions.addView(Button(this).apply {
-            text = "СБРОСИТЬ МАРШРУТ"
-            setOnClickListener { clearNavigationRoute() }
-        }, LinearLayout.LayoutParams(0, dp(38), 1f))
-        bottom.addView(navActions)
-
-        ordersContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        bottom.addView(ordersContainer)
-        val bottomScroll = android.widget.ScrollView(this).apply {
-            isFillViewport = false
-            addView(bottom)
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        }
-        val bottomParams = FrameLayout.LayoutParams(-1, dp(270), Gravity.BOTTOM)
-        bottomParams.setMargins(dp(8), 0, dp(8), dp(8))
-        root.addView(bottomScroll, bottomParams)
+        tabContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        bottomPanel.addView(tabContent)
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun tab(label: String, id: String) = Button(this).apply { text = label; setOnClickListener { selectDriverTab(id) } }
+        tabs.addView(tab("Заказы", "orders"), LinearLayout.LayoutParams(0, dp(46), 1f))
+        tabs.addView(tab("Деньги", "money"), LinearLayout.LayoutParams(0, dp(46), 1f))
+        tabs.addView(tab("♙ Профиль", "profile"), LinearLayout.LayoutParams(0, dp(46), 1f))
+        bottomPanel.addView(tabs)
+        root.addView(bottomPanel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            setMargins(dp(8), 0, dp(8), dp(8))
+        })
         setContentView(root)
+        selectDriverTab("orders")
+        setDriverPanelExpanded(false)
+    }
+
+    private fun setDriverPanelExpanded(expanded: Boolean) {
+        panelExpanded = expanded
+        tabContent.visibility = if (expanded) View.VISIBLE else View.GONE
+        panelToggle.text = if (expanded) "⌄" else "⌃"
+        bottomPanel.layoutParams = (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply {
+            height = if (expanded) dp(430) else dp(142)
+            gravity = Gravity.BOTTOM
+        }
+    }
+
+    private fun selectDriverTab(tab: String) {
+        tabContent.removeAllViews()
+        tabContent.visibility = View.VISIBLE
+        when (tab) {
+            "orders" -> {
+                tabContent.addView(text("ЗАКАЗЫ", 12f, muted, true))
+                ordersContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                tabContent.addView(ordersContainer)
+                if (currentOrderId.isNotBlank()) {
+                    screenScope.launch {
+                        repository.activeDriverOrder()?.let { renderActiveOrder(it) }
+                    }
+                } else if (online) refreshOrders()
+                else ordersContainer.addView(text("Выйдите на линию, чтобы получать заказы", 13f, muted, false))
+                tabContent.addView(Button(this).apply {
+                    text = "ОБНОВИТЬ ЗАКАЗЫ"
+                    setOnClickListener { refreshOrders() }
+                })
+            }
+            "money" -> {
+                tabContent.addView(text("ДЕНЬГИ", 12f, muted, true))
+                tabContent.addView(text("Баланс", 12f, muted, false))
+                tabContent.addView(text("0 ₸", 26f, navy, true))
+                tabContent.addView(text("Заработок и километры будут отображаться после подключения расчётов поездок", 12f, muted, false))
+                tabContent.addView(text("История поездок", 15f, navy, true))
+                tabContent.addView(text("Пока поездок нет", 12f, muted, false))
+            }
+            "profile" -> {
+                tabContent.addView(text("КАБИНЕТ ВОДИТЕЛЯ", 12f, muted, true))
+                val entries = listOf("Регистрация водителя" to "Фамилия, имя, телефон", "Автомобиль" to "Марка, модель, госномер, фото", "Тарифы" to "Эконом · Комфорт · Комфорт+ · Бизнес", "Межгород" to "Настройка междугородних заказов", "Оплата" to "Переводом и другие способы", "История поездок" to "Завершённые поездки и суммы", "Язык и голосовой навигатор" to "Язык приложения и озвучки", "Безопасность" to "Настройки безопасности", "Служба поддержки" to "Связаться с поддержкой")
+                entries.forEach { entry ->
+                    val item = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(9), dp(6), dp(9), dp(6))
+                        background = panel(Color.rgb(246, 248, 251), 10)
+                    }
+                    item.addView(text(entry.first, 13f, navy, true))
+                    item.addView(text(entry.second, 11f, muted, false))
+                    tabContent.addView(item, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+                }
+                tabContent.addView(Button(this).apply { text = "НАСТРОЙКИ НАВИГАТОРА"; setOnClickListener { showNavigatorPicker() } })
+                tabContent.addView(Button(this).apply { text = "ВЫЙТИ ИЗ АККАУНТА"; setOnClickListener { confirmSignOut() } })
+                tabContent.addView(Button(this).apply { text = "УДАЛИТЬ АККАУНТ"; setOnClickListener { confirmAccountDeletion() } })
+            }
+        }
+        setDriverPanelExpanded(true)
+    }
+
+    private fun confirmSignOut() {
+        AlertDialog.Builder(this).setTitle("Выйти из аккаунта?")
+            .setNegativeButton("ОТМЕНА", null)
+            .setPositiveButton("ВЫЙТИ") { _, _ ->
+                screenScope.launch {
+                    runCatching { repository.setPresence(false, emptySet()) }
+                    online = false
+                    polling = false
+                    prefs.edit().putBoolean("online", false).apply()
+                    onlineLabel.text = "Вы не на линии"
+                    onlineButton.text = "ВЫЙТИ НА ЛИНИЮ"
+                }
+            }.show()
+    }
+
+    private fun confirmAccountDeletion() {
+        AlertDialog.Builder(this).setTitle("Удалить аккаунт?")
+            .setMessage("Функция удаления аккаунта ещё не подключена.")
+            .setPositiveButton("ПОНЯТНО", null).show()
     }
 
     private fun searchAddress(query: String) {
@@ -537,7 +535,7 @@ class MainActivity : Activity(), LocationListener {
                 repository.setPresence(next, activeServices)
                 online = next
                 prefs.edit().putBoolean("online", online).apply()
-                onlineLabel.text = if (online) "Вы на линии · поиск заказов" else "Вы не на линии"
+                onlineLabel.text = if (online) "На линии · ждём заказ" else "Вы не на линии"
                 onlineButton.text = if (online) "УЙТИ С ЛИНИИ" else "ВЫЙТИ НА ЛИНИЮ"
                 if (online) { refreshOrders(); startOrderPolling() }
                 else { polling = false; ordersContainer.removeAllViews() }
@@ -708,7 +706,7 @@ class MainActivity : Activity(), LocationListener {
                     if (fix != null) {
                         repository.setPresence(true, activeServices)
                         online = true
-                        onlineLabel.text = "Вы на линии · поиск заказов"
+                        onlineLabel.text = "На линии · ждём заказ"
                         onlineButton.text = "УЙТИ С ЛИНИИ"
                         startOrderPolling()
                         refreshOrders()
