@@ -14,7 +14,8 @@ import java.util.concurrent.TimeUnit
 class NativeNavigationManager(context: Context) {
     private val valhalla = NativeValhallaEngine()
     fun initializeValhalla(): Boolean = valhalla.initialize()
-    fun locateRoad(latitude: Double, longitude: Double): NativeValhallaEngine.RoadSnap? =\n        valhalla.locateRoad(latitude, longitude)
+    fun locateRoad(latitude: Double, longitude: Double): NativeValhallaEngine.RoadSnap? =
+        valhalla.locateRoad(latitude, longitude)
     fun close() = valhalla.close()
     data class Place(val label: String, val lat: Double, val lon: Double)
     data class NavigationStep(
