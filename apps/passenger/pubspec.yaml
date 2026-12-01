@@ -1,4 +1,4 @@
-name: jibek_passenger
+name: bake_passenger
 # Android launcher build fits passenger_icon.png to the full square.
 description: Passenger app for Bake Taxi.
 publish_to: 'none'
@@ -10,8 +10,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  jibek_shared:
-    path: ../../packages/jibek_shared
+  bake_shared:
+    path: ../../packages/bake_shared
   flutter_map: ^8.1.1
   latlong2: ^0.9.1
   geolocator: ^14.0.2
