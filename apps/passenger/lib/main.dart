@@ -392,7 +392,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
 
     if (candidates.isEmpty &&
-        preferShymkent &&
+        centerIsShymkent &&
         _normalizeGeocodeText(cleanedQuery).contains('школа 88')) {
       addCandidate(
         title: 'Школа №88, Шымкент, Казахстан',
