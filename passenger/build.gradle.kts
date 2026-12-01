@@ -1,6 +1,6 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
-    namespace = "kz.jibekzholy.passenger"
+    namespace = "kz.baketaxi.passenger"
     compileSdk = 35
     defaultConfig {
         applicationId = "kz.jibekzholy.passenger"
