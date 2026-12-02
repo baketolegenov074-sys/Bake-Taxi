@@ -1294,6 +1294,64 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
+    private fun cleanOrderAddress(raw: String): String {
+        var value = raw.trim().replace(Regex("\\s+"), " ")
+        val suffix = Regex(
+            ",\\s*(?:Абайский\\s+район|Енбекшинский\\s+район|Аль-Фарабийский\\s+район|" +
+                "Каратауский\\s+район|Туранский\\s+район|Шымкент|г\\.?\\s*Шымкент|Казахстан)(?:\\s*,.*)?$",
+            RegexOption.IGNORE_CASE
+        )
+        while (suffix.containsMatchIn(value)) value = value.replace(suffix, "").trim().trimEnd(',', ' ')
+        return value
+    }
+
+    private fun shortOrderAddress(order: JSONObject, pointKey: String, flatAddressKey: String): String {
+        val flat = order.optString(flatAddressKey).takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+        val nested = order.optJSONObject(pointKey)?.optString("address")
+            ?.takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+        return cleanOrderAddress(flat.ifBlank { nested })
+    }
+
+    private fun orderCoordinates(order: JSONObject, pointKey: String, prefix: String): Pair<Double, Double>? {
+        val point = order.optJSONObject(pointKey) ?: JSONObject()
+        fun number(vararg keys: String): Double? {
+            for (key in keys) {
+                val nested = point.optString(key).toDoubleOrNull()
+                if (nested != null && nested.isFinite()) return nested
+                val flat = order.optString(key).toDoubleOrNull()
+                if (flat != null && flat.isFinite()) return flat
+            }
+            return null
+        }
+        val lat = number("latitude", "lat", "${prefix}_latitude", "${prefix}_lat") ?: return null
+        val lon = number("longitude", "lon", "lng", "${prefix}_longitude", "${prefix}_lon", "${prefix}_lng") ?: return null
+        if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
+        return lat to lon
+    }
+
+    private fun resolveOrderAddressIfMissing(
+        order: JSONObject,
+        pointKey: String,
+        flatAddressKey: String,
+        coordinatePrefix: String,
+        onResolved: (String) -> Unit
+    ) {
+        if (shortOrderAddress(order, pointKey, flatAddressKey).isNotBlank()) return
+        val coordinates = orderCoordinates(order, pointKey, coordinatePrefix) ?: return
+        screenScope.launch {
+            val address = try {
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    navigationManager.reverseGeocode(coordinates.first, coordinates.second)
+                }
+            } catch (_: Exception) {
+                null
+            }
+            address?.let { cleanOrderAddress(it) }
+                ?.takeIf { it.isNotBlank() }
+                ?.let(onResolved)
+        }
+    }
+
     private fun showIncomingOrder(order: JSONObject) {
         if (!online || currentOrderId.isNotBlank() || incomingOrderId.isNotBlank()) return
         val orderId = order.optString("id")
@@ -1303,6 +1361,8 @@ class MainActivity : Activity(), LocationListener {
         incomingOrderPayload = order
         val pickup = order.optJSONObject("pickup") ?: JSONObject()
         val destination = order.optJSONObject("destination") ?: JSONObject()
+        val pickupAddress = shortOrderAddress(order, "pickup", "pickup_address")
+        val destinationAddress = shortOrderAddress(order, "destination", "dropoff_address")
         val price = order.optInt("price_kzt", 0)
 
         val card = LinearLayout(this).apply {
@@ -1312,10 +1372,13 @@ class MainActivity : Activity(), LocationListener {
             elevation = dp(28).toFloat()
         }
         card.addView(text("НОВЫЙ ЗАКАЗ · ${serviceLabel(order.optString("service"))}", 13f, muted, true))
-        card.addView(text(pickup.optString("address", "Адрес подачи не указан"), 17f, navy, true).apply {
+        val pickupAddressLabel = text(pickupAddress.ifBlank { "Адрес подачи не указан" }, 17f, navy, true).apply {
             setPadding(0, dp(10), 0, dp(7))
-        })
-        card.addView(text("↓  ${destination.optString("address", "Адрес назначения не указан")}", 14f, ink, false))
+        }
+        val destinationAddressLabel = text(destinationAddress.ifBlank { "Адрес назначения не указан" }, 14f, ink, false)
+        card.addView(pickupAddressLabel)
+        card.addView(text("↓", 12f, muted, true))
+        card.addView(destinationAddressLabel)
         card.addView(text(if (price > 0) "$price ₸" else "Цена уточняется", 25f, navy, true).apply {
             setPadding(0, dp(12), 0, dp(4))
         })
@@ -1364,6 +1427,12 @@ class MainActivity : Activity(), LocationListener {
             append(". Примите заказ за пятнадцать секунд.")
         }
         navigationVoice?.speak(voiceText)
+        resolveOrderAddressIfMissing(order, "pickup", "pickup_address", "pickup") { address ->
+            if (incomingOrderId == orderId) pickupAddressLabel.text = address
+        }
+        resolveOrderAddressIfMissing(order, "destination", "dropoff_address", "dropoff") { address ->
+            if (incomingOrderId == orderId) destinationAddressLabel.text = "↓  $address"
+        }
         startIncomingOrderCountdown(orderId)
     }
 
@@ -1424,8 +1493,8 @@ class MainActivity : Activity(), LocationListener {
         val pickup = order.optJSONObject("pickup") ?: JSONObject()
         val destination = order.optJSONObject("destination") ?: JSONObject()
         val status = order.optString("status")
-        val pickupAddress = pickup.optString("address", "Адрес подачи не указан")
-        val destinationAddress = destination.optString("address", "Адрес назначения не указан")
+        val pickupAddress = shortOrderAddress(order, "pickup", "pickup_address")
+        val destinationAddress = shortOrderAddress(order, "destination", "dropoff_address")
         val price = order.optInt("price_kzt", 0)
 
         tripInProgress = status == "inProgress"
@@ -1450,9 +1519,21 @@ class MainActivity : Activity(), LocationListener {
             background = panel(Color.rgb(246, 248, 251), 18)
         }
         card.addView(text("АКТИВНЫЙ ЗАКАЗ", 11f, muted, true))
-        card.addView(text(pickupAddress, 13f, navy, true))
-        card.addView(text("↓  $destinationAddress", 12f, ink, false))
+        val pickupAddressLabel = text(pickupAddress.ifBlank { "Адрес подачи не указан" }, 13f, navy, true)
+        val destinationAddressLabel = text("↓  ${destinationAddress.ifBlank { "Адрес назначения не указан" }}", 12f, ink, false)
+        card.addView(pickupAddressLabel)
+        card.addView(destinationAddressLabel)
         if (price > 0) card.addView(text("$price ₸", 17f, navy, true))
+        resolveOrderAddressIfMissing(order, "pickup", "pickup_address", "pickup") { address ->
+            pickupAddressLabel.text = address
+            if (order.optString("status") == "accepted" || order.optString("status") == "driverArriving") {
+                activeOrderAddress.text = if (order.optString("status") == "accepted") "Подача: $address" else "Ожидание клиента · $address"
+            }
+        }
+        resolveOrderAddressIfMissing(order, "destination", "dropoff_address", "dropoff") { address ->
+            destinationAddressLabel.text = "↓  $address"
+            if (order.optString("status") == "inProgress") activeOrderAddress.text = "Назначение: $address"
+        }
         ordersContainer.addView(card)
 
         val next = when (status) {
