@@ -49,8 +49,8 @@ jobs:
               raise SystemExit("Passenger Android Gradle file was not generated")
           source = gradle.read_text(encoding="utf-8")
           source, count = re.subn(
-              r'(applicationId\\s*(?:=\\s*)?")[^"]+(")',
-              r'\\g<1>kz.baketaxi.client\\g<2>',
+              r'(applicationId[ ]*(?:=[ ]*)?")[^"]+(")',
+              lambda match: match.group(1) + 'kz.baketaxi.client' + match.group(2),
               source, count=1)
           if count != 1:
               raise SystemExit("Could not set passenger applicationId")
@@ -71,7 +71,7 @@ jobs:
               if permission not in xml:
                   xml = xml.replace(
                       "<application",
-                      f'<uses-permission android:name="{permission}" />\\n    <application',
+                      f'<uses-permission android:name="{permission}" />' + chr(10) + '    <application',
                       1)
           manifest.write_text(xml, encoding="utf-8")
           print("Passenger package ID and runtime permissions configured.")
