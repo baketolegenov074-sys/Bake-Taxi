@@ -87,7 +87,7 @@ class RouteAddressSelection {
 String _cleanRouteAddressPart(String value) => value
     .replaceAll(
       RegExp(
-        r'\s*,?\s*(Каратауский район|Абайский район|Енбекшинский район|Шымкент|Казахстан)\s*',
+        r'\s*,?\s*(Каратауский район|Абайский район|Енбекшинский район|Аль-Фарабийский район|Туранский район|Шымкент|Казахстан)\s*',
         caseSensitive: false,
       ),
       ' ',
