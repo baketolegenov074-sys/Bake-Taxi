@@ -254,7 +254,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     };
     corrections.forEach((wrong, right) {
       final pattern = RegExp(
-        '(^|[^0-9a-zа-яё])${RegExp.escape(wrong)}(?=$|[^0-9a-zа-яё])',
+        '(^|[^0-9a-zа-яё])${RegExp.escape(wrong)}(?=\$|[^0-9a-zа-яё])',
         caseSensitive: false,
       );
       value = value.replaceAllMapped(
