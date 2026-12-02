@@ -80,10 +80,13 @@ class PlaceResult {
 
 // Verified Shymkent POIs/aliases; Nominatim resolves the remaining streets and houses.
 const _shymkentLandmarks = <({List<String> aliases, String title, LatLng point, String subtitle})>[
-  (aliases: ['аэропорт', 'аэропорт шымкент', 'аэровокзал', 'shymkent airport', 'аэропорт шымкента'], title: 'Аэропорт Шымкент', point: LatLng(42.36505, 69.47549), subtitle: 'Международный аэропорт'),
+  (aliases: ['аэропорт', 'аэропорт шымкент', 'аэровокзал', 'shymkent airport', 'аэропорт шымкента', 'международный аэропорт шымкента'], title: 'Международный аэропорт Шымкента', point: LatLng(42.36505, 69.47549), subtitle: 'Международный аэропорт'),
   (aliases: ['жд вокзал', 'ж д вокзал', 'железнодорожный вокзал', 'вокзал шымкент', 'шымкент темиржол'], title: 'Железнодорожный вокзал', point: LatLng(42.29871, 69.61030), subtitle: 'Ж/д станция Шымкент'),
-  (aliases: ['мега', 'мега планет', 'mega planet', 'мега центр', 'трц мега', 'мега планет шымкент'], title: 'Mega Planet', point: LatLng(42.31940, 69.59599), subtitle: 'ТРЦ, проспект Тауке хана'),
+  (aliases: ['мега', 'мега планет', 'mega planet', 'мега центр', 'трц мега', 'мега планет шымкент'], title: 'Мега Планет', point: LatLng(42.31940, 69.59599), subtitle: 'ТРЦ, проспект Тауке хана'),
+  (aliases: ['шымкент плаза', 'shymkent plaza', 'плаза', 'трц плаза'], title: 'Шымкент Плаза', point: LatLng(42.31460, 69.58793), subtitle: 'Площадь Аль-Фараби, 3/1'),
+  (aliases: ['кырги', 'қырғы', 'кыргы базар', 'рынок кырги', 'qyrgy bazar'], title: 'Рынок Кырги', point: LatLng(42.30974, 69.60372), subtitle: 'Аль-Фарабийский район'),
   (aliases: ['нурсат', 'нурсәт', 'нурсат микрорайон', 'микрорайон нурсат', 'нурсат шымкент'], title: 'Микрорайон Нурсат', point: LatLng(42.361726, 69.628786), subtitle: 'Шымкент'),
+  (aliases: ['коксай', 'кок сай', 'коксай-1', 'коксай 1', 'коксай-2', 'коксай 2', 'коксай-3', 'коксай 3'], title: 'Микрорайон Коксай', point: LatLng(42.294123, 69.610155), subtitle: 'Шымкент'),
   (aliases: ['шымкент сити', 'shymkent city', 'шымсити'], title: 'Шымкент Сити', point: LatLng(42.40136, 69.62316), subtitle: 'Микрорайон Шымкент Сити'),
   (aliases: ['фиркан', 'firkan', 'фиркан city'], title: 'Фиркан city', point: LatLng(42.30462, 69.64740), subtitle: 'Торговый центр'),
   (aliases: ['шымкент', 'центр шымкента', 'центр города'], title: 'Шымкент', point: LatLng(42.31470, 69.58830), subtitle: 'Центр города'),
@@ -228,8 +231,75 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     );
   }
 
+  String _correctAddressTypos(String input) {
+    var value = input.toLowerCase().replaceAll('ё', 'е');
+    const corrections = <String, String>{
+      'айрапорт': 'аэропорт',
+      'аерапорт': 'аэропорт',
+      'аеропорт': 'аэропорт',
+      'эропорт': 'аэропорт',
+      'вакзал': 'вокзал',
+      'вагзал': 'вокзал',
+      'воксал': 'вокзал',
+      'балниса': 'больница',
+      'балница': 'больница',
+      'больниса': 'больница',
+      'автосон': 'авто цон',
+      'автоцон': 'авто цон',
+      'коксай': 'коксай',
+      'музтау': 'мустау',
+      'шымкен': 'шымкент',
+      'чимкент': 'шымкент',
+    };
+    corrections.forEach((wrong, right) {
+      value = value.replaceAll(RegExp(RegExp.escape(wrong), caseSensitive: false), right);
+    });
+    value = value.replaceAll(RegExp(r'авто\s+цон', caseSensitive: false), 'Авто ЦОН');
+    value = value.replaceAll(RegExp(r'кок\s+сай', caseSensitive: false), 'Коксай');
+    return value;
+  }
+
+  int _addressEditDistance(String a, String b) {
+    if (a == b) return 0;
+    if (a.isEmpty) return b.length;
+    if (b.isEmpty) return a.length;
+    var previous = List<int>.generate(b.length + 1, (index) => index);
+    for (var i = 1; i <= a.length; i++) {
+      final current = List<int>.filled(b.length + 1, 0);
+      current[0] = i;
+      for (var j = 1; j <= b.length; j++) {
+        final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+        current[j] = math.min(
+          math.min(current[j - 1] + 1, previous[j] + 1),
+          previous[j - 1] + cost,
+        );
+      }
+      previous = current;
+    }
+    return previous[b.length];
+  }
+
+  bool _matchesLandmarkFuzzy(String query, String alias) {
+    final queryWords = query.split(' ').where((word) => word.length >= 3);
+    final aliasWords = alias.split(' ').where((word) => word.length >= 3);
+    for (final queryWord in queryWords) {
+      for (final aliasWord in aliasWords) {
+        if (aliasWord.startsWith(queryWord) ||
+            (queryWord.length >= 3 &&
+                aliasWord.length >= 3 &&
+                aliasWord.substring(0, 3) == queryWord.substring(0, 3))) {
+          return true;
+        }
+        final length = math.max(queryWord.length, aliasWord.length);
+        final similarity = 1 - (_addressEditDistance(queryWord, aliasWord) / length);
+        if (similarity >= 0.70) return true;
+      }
+    }
+    return false;
+  }
+
   String _normalizeGeocodeText(String value) {
-    var text = value.toLowerCase().replaceAll('ё', 'е');
+    var text = _correctAddressTypos(value).toLowerCase().replaceAll('ё', 'е');
     const kazakhToRussian = <String, String>{
       'ә': 'а', 'ғ': 'г', 'қ': 'к', 'ң': 'н',
       'ө': 'о', 'ұ': 'у', 'ү': 'у', 'һ': 'х', 'і': 'и',
@@ -336,7 +406,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   }
 
   String _normalizeShymkentQuery(String input) {
-    var value = input.toLowerCase().replaceAll('ё', 'е').trim();
+    var value = _correctAddressTypos(input).toLowerCase().replaceAll('ё', 'е').trim();
     value = value.replaceAll(RegExp(r'авто\s*цон'), 'автоцон');
     value = value.replaceAll('музтау', 'мустау');
     value = value.replaceAll(RegExp(r'кок[\s-]+сай'), 'коксай');
@@ -347,17 +417,33 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   }
 
   Future<List<PlaceResult>> _fetchAddressSuggestions(String query) async {
-    final searchText = _normalizeShymkentQuery(query.trim());
+    final correctedQuery = _correctAddressTypos(query.trim());
+    final searchText = _normalizeShymkentQuery(correctedQuery);
     if (searchText.length < 2) return const [];
+    final origin = _passengerLocation ?? _shymkent;
     final localMatches = _shymkentLandmarks.where((place) =>
       place.aliases.any((alias) {
         final normalizedAlias = _normalizeShymkentQuery(alias);
         return normalizedAlias.startsWith(searchText) ||
-            (searchText.length >= 4 && normalizedAlias.contains(searchText));
+            normalizedAlias.contains(searchText) ||
+            _matchesLandmarkFuzzy(searchText, normalizedAlias);
       })
     ).map((place) => PlaceResult(
       place.title, place.point, subtitle: place.subtitle,
-    )).toList(growable: false);
+    )).where((place) =>
+      const Distance().as(LengthUnit.Kilometer, origin, place.point) <= 250.0
+    ).toList(growable: true);
+
+    // Corrected landmark misspellings are served locally without waiting for geocoding.
+    if (correctedQuery.toLowerCase() != query.trim().toLowerCase() &&
+        localMatches.isNotEmpty) {
+      localMatches.sort((a, b) => const Distance().as(
+        LengthUnit.Kilometer, origin, a.point,
+      ).compareTo(const Distance().as(
+        LengthUnit.Kilometer, origin, b.point,
+      )));
+      return localMatches;
+    }
 
     const headers = {
       'User-Agent': 'BakeTaxiPassenger/1.0 (address search)',
@@ -498,9 +584,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       try {
         final uri = Uri.https('photon.komoot.io', '/api/', {
           'q': text,
-          'lat': '42.3417',
-          'lon': '69.5901',
-          'limit': '8',
+          'lat': origin.latitude.toString(),
+          'lon': origin.longitude.toString(),
+          'countrycode': 'KZ',
+          'limit': '12',
         });
         final response = await http.get(uri, headers: headers)
             .timeout(const Duration(seconds: 8));
@@ -578,7 +665,18 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     if (results.isEmpty) {
       results.addAll(await photonSearch(searchText));
     }
-    return unique([...localMatches, ...results]).toList(growable: false);
+    final ranked = unique([...localMatches, ...results]).where((place) {
+      final distanceKm = const Distance().as(
+        LengthUnit.Kilometer, origin, place.point,
+      );
+      return distanceKm <= 250.0;
+    }).toList(growable: true);
+    ranked.sort((a, b) => const Distance().as(
+      LengthUnit.Kilometer, origin, a.point,
+    ).compareTo(const Distance().as(
+      LengthUnit.Kilometer, origin, b.point,
+    )));
+    return ranked;
   }
 
       Future<PlaceResult?> _geocode(String query, {bool preferShymkent = false}) async {
