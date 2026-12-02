@@ -252,7 +252,14 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       'чимкент': 'шымкент',
     };
     corrections.forEach((wrong, right) {
-      value = value.replaceAll(RegExp(RegExp.escape(wrong), caseSensitive: false), right);
+      final pattern = RegExp(
+        '(^|[^0-9a-zа-яё])${RegExp.escape(wrong)}(?=$|[^0-9a-zа-яё])',
+        caseSensitive: false,
+      );
+      value = value.replaceAllMapped(
+        pattern,
+        (match) => '${match.group(1) ?? ''}$right',
+      );
     });
     value = value.replaceAll(RegExp(r'авто\s+цон', caseSensitive: false), 'Авто ЦОН');
     value = value.replaceAll(RegExp(r'кок\s+сай', caseSensitive: false), 'Коксай');
