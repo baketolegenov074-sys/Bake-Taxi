@@ -325,169 +325,194 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   }
 
   Future<List<PlaceResult>> _fetchAddressSuggestions(String query) async {
+    final searchText = _normalizeShymkentQuery(query.trim());
+    if (searchText.length < 2) return const [];
+
     const headers = {
       'User-Agent': 'BakeTaxiPassenger/1.0 (address search)',
       'Accept': 'application/json',
     };
-    final cleanedQuery = _normalizeShymkentQuery(query);
-    if (cleanedQuery.length < 2) return const [];
-    const center = LatLng(42.3417, 69.5901);
-    const cityBounds = '69.35,42.15,69.85,42.50';
 
-    Future<List<PlaceResult>> fetchBoth(String searchQuery) async {
-      Future<List<PlaceResult>> photon() async {
-        try {
-          final uri = Uri.https('photon.komoot.io', '/api/', {
-            'q': searchQuery, 'lat': center.latitude.toString(),
-            'lon': center.longitude.toString(), 'bbox': cityBounds, 'limit': '6',
-          });
-          final response = await http.get(uri, headers: headers)
-              .timeout(const Duration(seconds: 7));
-          if (response.statusCode != 200) return const [];
-          final collection = jsonDecode(response.body) as Map<String, dynamic>;
-          final features = collection['features'] as List<dynamic>? ?? const [];
-          final found = <PlaceResult>[];
-          for (final raw in features) {
-            if (raw is! Map<String, dynamic>) continue;
-            final geometry = raw['geometry'] as Map<String, dynamic>?;
-            final coordinates = geometry?['coordinates'] as List<dynamic>?;
-            final properties = raw['properties'] as Map<String, dynamic>? ?? {};
-            if (coordinates == null || coordinates.length < 2) continue;
-            final lon = (coordinates[0] as num).toDouble();
-            final lat = (coordinates[1] as num).toDouble();
-            if (!lat.isFinite || !lon.isFinite ||
-                lat < 42.15 || lat > 42.50 || lon < 69.35 || lon > 69.85) continue;
-            final name = _cleanRouteAddressPart(properties['name']?.toString() ?? '');
-            final street = _cleanRouteAddressPart(properties['street']?.toString() ?? '');
-            final house = properties['housenumber']?.toString().trim() ?? '';
-            final district = _cleanRouteAddressPart(
-              properties['district']?.toString() ??
-                  properties['locality']?.toString() ??
-                  properties['suburb']?.toString() ?? '',
-            );
-            final streetLine = [street, house].where((part) => part.isNotEmpty).join(', ');
-            final displayName = _cleanRouteAddressPart(
-              properties['display_name']?.toString() ?? '',
-            );
-            final title = name.isNotEmpty
-                ? name
-                : (streetLine.isNotEmpty
-                    ? streetLine
-                    : (district.isNotEmpty ? district : displayName));
-            final subtitle = name.isNotEmpty
-                ? (streetLine.isNotEmpty ? streetLine : district)
-                : (district.isNotEmpty && district != title ? district : '');
-            if (title.trim().isNotEmpty) {
-              found.add(PlaceResult(title.trim(), LatLng(lat, lon),
-                  subtitle: subtitle == title ? '' : subtitle));
-            }
-          }
-          return found;
-        } catch (_) {
-          return const [];
+    List<PlaceResult> parsePhoton(dynamic payload) {
+      final output = <PlaceResult>[];
+      if (payload is! Map<String, dynamic>) return output;
+      final features = payload['features'];
+      if (features is! List) return output;
+
+      for (final item in features) {
+        if (item is! Map<String, dynamic>) continue;
+        final properties = item['properties'] is Map<String, dynamic>
+            ? item['properties'] as Map<String, dynamic>
+            : <String, dynamic>{};
+        final geometry = item['geometry'] is Map<String, dynamic>
+            ? item['geometry'] as Map<String, dynamic>
+            : <String, dynamic>{};
+        final coordinates = geometry['coordinates'];
+        if (coordinates is! List || coordinates.length < 2 ||
+            coordinates[0] is! num || coordinates[1] is! num) continue;
+
+        final lon = (coordinates[0] as num).toDouble();
+        final lat = (coordinates[1] as num).toDouble();
+        if (!lat.isFinite || !lon.isFinite ||
+            lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+
+        final name = _cleanRouteAddressPart(properties['name']?.toString() ?? '');
+        final street = _cleanRouteAddressPart(properties['street']?.toString() ?? '');
+        final house = properties['housenumber']?.toString().trim() ?? '';
+        final district = _cleanRouteAddressPart(properties['district']?.toString() ??
+            properties['locality']?.toString() ??
+            properties['suburb']?.toString() ?? '');
+        final displayName = _cleanRouteAddressPart(
+            properties['display_name']?.toString() ?? '');
+        final streetWithHouse = [street, house]
+            .where((part) => part.isNotEmpty).join(', ');
+        final title = name.isNotEmpty
+            ? name
+            : (streetWithHouse.isNotEmpty
+                ? streetWithHouse
+                : (district.isNotEmpty ? district : displayName));
+        final subtitle = district.isNotEmpty && district != title
+            ? district
+            : (streetWithHouse.isNotEmpty && streetWithHouse != title
+                ? streetWithHouse : 'Шымкент');
+
+        if (title.trim().isNotEmpty) {
+          output.add(PlaceResult(
+            title.trim(),
+            LatLng(lat, lon),
+            subtitle: subtitle.trim().isEmpty ? 'Шымкент' : subtitle.trim(),
+          ));
         }
       }
-
-      Future<List<PlaceResult>> nominatim() async {
-        try {
-          final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-            'q': '$searchQuery, Шымкент', 'format': 'jsonv2',
-            'addressdetails': '1', 'limit': '6',
-          });
-          final response = await http.get(uri, headers: headers)
-              .timeout(const Duration(seconds: 8));
-          if (response.statusCode != 200) return const [];
-          final results = jsonDecode(response.body) as List<dynamic>;
-          final found = <PlaceResult>[];
-          for (final raw in results) {
-            if (raw is! Map<String, dynamic>) continue;
-            final lat = double.tryParse(raw['lat']?.toString() ?? '');
-            final lon = double.tryParse(raw['lon']?.toString() ?? '');
-            if (lat == null || lon == null || !lat.isFinite || !lon.isFinite ||
-                lat < 42.15 || lat > 42.50 || lon < 69.35 || lon > 69.85) continue;
-            final address = raw['address'] as Map<String, dynamic>? ?? {};
-            String addressValue(List<String> keys) {
-              for (final key in keys) {
-                final value = address[key]?.toString().trim() ?? '';
-                if (value.isNotEmpty) return _cleanRouteAddressPart(value);
-              }
-              return '';
-            }
-            final name = _cleanRouteAddressPart(raw['name']?.toString() ??
-                addressValue(['amenity', 'shop', 'office', 'building']));
-            final displayName = _cleanRouteAddressPart(
-              raw['display_name']?.toString() ?? '',
-            );
-            final road = addressValue([
-              'road', 'pedestrian', 'residential', 'living_street', 'service',
-              'unclassified', 'tertiary', 'secondary', 'primary',
-            ]);
-            final house = address['house_number']?.toString().trim() ?? '';
-            final district = addressValue([
-              'suburb', 'city_district', 'quarter', 'neighbourhood',
-            ]);
-            final streetLine = [road, house].where((part) => part.isNotEmpty).join(', ');
-            final title = name.isNotEmpty
-                ? name
-                : (streetLine.isNotEmpty
-                    ? streetLine
-                    : (district.isNotEmpty ? district : displayName));
-            final subtitle = name.isNotEmpty
-                ? (streetLine.isNotEmpty ? streetLine : district)
-                : (district.isNotEmpty && district != title ? district : '');
-            if (title.trim().isNotEmpty) {
-              found.add(PlaceResult(title.trim(), LatLng(lat, lon),
-                  subtitle: subtitle == title ? '' : subtitle));
-            }
-          }
-          return found;
-        } catch (_) {
-          return const [];
-        }
-      }
-
-      final responses = await Future.wait([photon(), nominatim()]);
-      return [...responses[0], ...responses[1]];
+      return output;
     }
 
-    List<PlaceResult> mergeUnique(Iterable<PlaceResult> values) {
+    List<PlaceResult> parseNominatim(dynamic payload) {
+      final output = <PlaceResult>[];
+      if (payload is! List) return output;
+
+      for (final item in payload) {
+        if (item is! Map<String, dynamic>) continue;
+        final lat = double.tryParse(item['lat']?.toString() ?? '');
+        final lon = double.tryParse(item['lon']?.toString() ?? '');
+        if (lat == null || lon == null || !lat.isFinite || !lon.isFinite ||
+            lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+
+        final address = item['address'] is Map<String, dynamic>
+            ? item['address'] as Map<String, dynamic>
+            : <String, dynamic>{};
+        String firstAddressValue(List<String> keys) {
+          for (final key in keys) {
+            final value = _cleanRouteAddressPart(address[key]?.toString() ?? '');
+            if (value.isNotEmpty) return value;
+          }
+          return '';
+        }
+
+        final name = _cleanRouteAddressPart(item['name']?.toString() ?? '');
+        final road = firstAddressValue([
+          'road', 'pedestrian', 'residential', 'living_street',
+          'service', 'unclassified', 'tertiary', 'secondary', 'primary',
+        ]);
+        final house = address['house_number']?.toString().trim() ?? '';
+        final district = firstAddressValue([
+          'suburb', 'city_district', 'quarter', 'neighbourhood',
+        ]);
+        final displayName = _cleanRouteAddressPart(
+            item['display_name']?.toString() ?? '');
+        final streetWithHouse = [road, house]
+            .where((part) => part.isNotEmpty).join(', ');
+        final title = name.isNotEmpty
+            ? name
+            : (streetWithHouse.isNotEmpty
+                ? streetWithHouse
+                : (district.isNotEmpty ? district : displayName));
+        final subtitle = district.isNotEmpty && district != title
+            ? district
+            : (road.isNotEmpty && road != title ? road : 'Шымкент');
+
+        if (title.trim().isNotEmpty) {
+          output.add(PlaceResult(
+            title.trim(),
+            LatLng(lat, lon),
+            subtitle: subtitle.trim().isEmpty ? 'Шымкент' : subtitle.trim(),
+          ));
+        }
+      }
+      return output;
+    }
+
+    Future<List<PlaceResult>> photonSearch(String text) async {
+      try {
+        final uri = Uri.https('photon.komoot.io', '/api/', {
+          'q': text,
+          'lat': '42.3417',
+          'lon': '69.5901',
+          'limit': '8',
+        });
+        final response = await http.get(uri, headers: headers)
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode != 200) return const [];
+        return parsePhoton(jsonDecode(response.body));
+      } catch (e) {
+        debugPrint('Photon address search failed: $e');
+        return const [];
+      }
+    }
+
+    Future<List<PlaceResult>> nominatimSearch(String text) async {
+      try {
+        final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+          'q': text + ' Шымкент',
+          'format': 'jsonv2',
+          'addressdetails': '1',
+          'limit': '6',
+        });
+        final response = await http.get(uri, headers: headers)
+            .timeout(const Duration(seconds: 10));
+        if (response.statusCode != 200) return const [];
+        return parseNominatim(jsonDecode(response.body));
+      } catch (e) {
+        debugPrint('Nominatim address search failed: $e');
+        return const [];
+      }
+    }
+
+    List<PlaceResult> unique(Iterable<PlaceResult> values) {
       final result = <PlaceResult>[];
       final seen = <String>{};
       for (final place in values) {
-        final key = '\${place.point.latitude.toStringAsFixed(4)}:\${place.point.longitude.toStringAsFixed(4)}';
+        final key = place.point.latitude.toStringAsFixed(5) + ':' +
+            place.point.longitude.toStringAsFixed(5);
         if (seen.add(key)) result.add(place);
       }
       return result;
     }
 
-    final directMatches = mergeUnique(await fetchBoth(cleanedQuery));
-    if (directMatches.isNotEmpty) return directMatches.take(12).toList(growable: false);
-    final words = cleanedQuery.split(RegExp(r'\s+'))
-        .where((word) => word.trim().length >= 2).toList();
-    if (words.length < 2) return const [];
-    final fragments = <String>[];
-    void addFragment(String value) {
-      final normalized = value.trim().replaceAll(RegExp(r'\s+'), ' ');
-      if (normalized.isNotEmpty &&
-          normalized.toLowerCase() != cleanedQuery.toLowerCase() &&
-          !fragments.contains(normalized)) fragments.add(normalized);
+    // Сначала Photon; Nominatim — резервный источник для пустого и многословного запроса.
+    final photonResults = await photonSearch(searchText);
+    var results = <PlaceResult>[...photonResults];
+    final words = searchText.split(RegExp(r'\s+'))
+        .where((word) => word.trim().isNotEmpty).toList();
+
+    if (photonResults.isEmpty || words.length > 1) {
+      final nominatimResults = await nominatimSearch(searchText);
+      results.addAll(nominatimResults);
     }
-    for (var i = 0; i < words.length - 1; i++) {
-      addFragment('\${words[i]} \${words[i + 1]}');
+
+    // Если оба геокодера не нашли фразу, пробуем первое слово.
+    if (results.isEmpty && words.length > 1) {
+      final firstWord = words.first;
+      results.addAll(await photonSearch(firstWord));
+      if (results.isEmpty) {
+        results.addAll(await nominatimSearch(firstWord));
+      }
     }
-    for (final word in words) {
-      addFragment(word);
-    }
-    final fragmentResults = <PlaceResult>[];
-    for (var i = 0; i < fragments.length && i < 4; i++) {
-      if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 1100));
-      fragmentResults.addAll(await fetchBoth(fragments[i]));
-      if (fragmentResults.length >= 12) break;
-    }
-    return mergeUnique(fragmentResults).take(12).toList(growable: false);
+
+    return unique(results).take(12).toList(growable: false);
   }
 
-    Future<PlaceResult?> _geocode(String query, {bool preferShymkent = false}) async {
+      Future<PlaceResult?> _geocode(String query, {bool preferShymkent = false}) async {
     const headers = {
       'User-Agent': 'BakeTaxiPassenger/1.0',
       'Accept': 'application/json',
@@ -2166,7 +2191,9 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
     final title = place.title.trim().isNotEmpty
         ? place.title.trim()
         : (place.subtitle.trim().isNotEmpty ? place.subtitle.trim() : 'Адрес без названия');
-    final subtitle = place.subtitle.trim() == title ? '' : place.subtitle.trim();
+    final subtitle = place.subtitle.trim().isNotEmpty && place.subtitle.trim() != title
+        ? place.subtitle.trim()
+        : 'Шымкент';
     final origin = widget.passengerLocation();
     final distanceKm = origin == null
         ? null
@@ -2184,7 +2211,7 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
               Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 16, color: Color(0xFF172B3A),
                       fontWeight: FontWeight.w700)),
-              if (subtitle.isNotEmpty) ...[
+              ...[
                 const SizedBox(height: 3),
                 Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12, color: Color(0xFF8994A1),
@@ -2284,7 +2311,7 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
                     ? Center(
                         child: Text(
                           hasQuery
-                              ? 'Подсказки не найдены'
+                              ? 'Ничего не найдено'
                               : 'Начните вводить адрес',
                           style: const TextStyle(
                             fontSize: 14,
