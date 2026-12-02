@@ -660,12 +660,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       }
       if (includeServiceCenters) {
         selectors.add(
-          'nwr["name"~"ЦОН|ХҚКО|ХҚКО|Халык|Халық|Арнайы ХҚКО",i]'
+          'nwr["name"~"ЦОН|ХҚКО|ХККО|Халык|Халық|Арнайы ХҚКО",i]'
           '($south,$west,$north,$east);',
         );
       }
 
-      final query = '[out:json][timeout:20];(\${selectors.join()});out center tags;';
+      final query = '[out:json][timeout:20];(${selectors.join()});out center tags;';
       try {
         final response = await http.post(
           Uri.https('overpass-api.de', '/api/interpreter'),
