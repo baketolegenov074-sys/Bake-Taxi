@@ -48,15 +48,15 @@ String _shortNominatimAddress(Map<String, dynamic> data) {
     return null;
   }
 
-  final streetOrArea = firstValue([
+  final streetOrArea = _cleanRouteAddressPart(firstValue([
     'road',
     'suburb',
     'neighbourhood',
     'quarter',
     'residential',
-  ]);
+  ]) ?? '');
   final house = address['house_number']?.toString().trim();
-  final name = data['name']?.toString().trim();
+  final name = _cleanRouteAddressPart(data['name']?.toString() ?? '');
 
   if (streetOrArea != null) {
     if (house != null && house.isNotEmpty) {
