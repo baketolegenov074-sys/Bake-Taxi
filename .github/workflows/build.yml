@@ -4,10 +4,6 @@ on:
   push:
     branches:
       - flutter-migration
-    paths-ignore:
-      - '.github/workflows/analyze-passenger.yml'
-      - '.github/workflows/build.yml'
-      - '.github/workflows/build-passenger.yml'
     tags:
       - 'v*'
   pull_request:
