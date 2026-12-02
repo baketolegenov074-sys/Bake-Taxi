@@ -318,10 +318,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
 
   String _normalizeShymkentQuery(String input) {
     var value = input.toLowerCase().replaceAll('ё', 'е').trim();
+    value = value.replaceAll(RegExp(r'авто\s*цон'), 'автоцон');
     value = value.replaceAll('музтау', 'мустау');
-    value = value.replaceAll(RegExp(r'кок\s+сай'), 'коксай');
-    value = value.replaceAll('цон', 'ЦОН');
-    return value.replaceAll(RegExp(r'\s+'), ' ').trim();
+    value = value.replaceAll(RegExp(r'кок[\s-]+сай'), 'коксай');
+    value = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return value;
   }
 
   Future<List<PlaceResult>> _fetchAddressSuggestions(String query) async {
@@ -463,13 +464,17 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     Future<List<PlaceResult>> nominatimSearch(String text) async {
       try {
         final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-          'q': text + ' Шымкент',
+          'q': '$text, Шымкент, Казахстан',
           'format': 'jsonv2',
+          'limit': '12',
+          'countrycodes': 'kz',
+          'viewbox': '69.35,42.50,69.85,42.15',
+          'bounded': '1',
           'addressdetails': '1',
-          'limit': '6',
+          'accept-language': 'ru',
         });
         final response = await http.get(uri, headers: headers)
-            .timeout(const Duration(seconds: 10));
+            .timeout(const Duration(seconds: 12));
         if (response.statusCode != 200) return const [];
         return parseNominatim(jsonDecode(response.body));
       } catch (e) {
@@ -489,26 +494,37 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       return result;
     }
 
-    // Сначала Photon; Nominatim — резервный источник для пустого и многословного запроса.
-    final photonResults = await photonSearch(searchText);
-    var results = <PlaceResult>[...photonResults];
-    final words = searchText.split(RegExp(r'\s+'))
-        .where((word) => word.trim().isNotEmpty).toList();
-
-    if (photonResults.isEmpty || words.length > 1) {
-      final nominatimResults = await nominatimSearch(searchText);
-      results.addAll(nominatimResults);
-    }
-
-    // Если оба геокодера не нашли фразу, пробуем первое слово.
-    if (results.isEmpty && words.length > 1) {
-      final firstWord = words.first;
-      results.addAll(await photonSearch(firstWord));
-      if (results.isEmpty) {
-        results.addAll(await nominatimSearch(firstWord));
+    // Nominatim is the primary text geocoder for Shymkent.
+    // Search the complete phrase first; only then try meaningful word parts.
+    final fullPhraseResults = await nominatimSearch(searchText);
+    var results = <PlaceResult>[...fullPhraseResults];
+    if (results.isEmpty) {
+      final words = searchText
+          .split(RegExp(r'[\s,]+'))
+          .map((word) => word.trim())
+          .where((word) => word.length >= 2)
+          .toList(growable: false);
+      final partQueries = <String>[];
+      for (var i = 0; i < words.length; i++) {
+        final part = words[i];
+        if (!partQueries.contains(part)) partQueries.add(part);
+        if (i + 1 < words.length) {
+          final pair = '${words[i]} ${words[i + 1]}';
+          if (!partQueries.contains(pair)) partQueries.add(pair);
+        }
+      }
+      final partialGroups = await Future.wait(
+        partQueries.take(6).map(nominatimSearch),
+      );
+      for (final group in partialGroups) {
+        results.addAll(group);
       }
     }
 
+    // Photon is a secondary fallback, not a blocker for Nominatim results.
+    if (results.isEmpty) {
+      results.addAll(await photonSearch(searchText));
+    }
     return unique(results).take(12).toList(growable: false);
   }
 
