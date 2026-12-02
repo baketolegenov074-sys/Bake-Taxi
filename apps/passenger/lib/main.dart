@@ -340,6 +340,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     value = value.replaceAll(RegExp(r'авто\s*цон'), 'автоцон');
     value = value.replaceAll('музтау', 'мустау');
     value = value.replaceAll(RegExp(r'кок[\s-]+сай'), 'коксай');
+    value = value.replaceAllMapped(RegExp(r'коксай[\s-]*([123])'),
+        (match) => 'коксай-${match.group(1)}');
     value = value.replaceAll(RegExp(r'\s+'), ' ').trim();
     return value;
   }
