@@ -669,9 +669,14 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       }
     }
 
-    // Photon is a secondary fallback, not a blocker for Nominatim results.
-    if (results.isEmpty) {
+    // Photon supplements Nominatim for shopping-centre names, which may be
+    // missing from Nominatim's index (for example, Mega Luxe).
+    if (results.isEmpty || searchText.contains('мега') || searchText.contains('mega')) {
       results.addAll(await photonSearch(searchText));
+      if (searchText.contains('мега') || searchText.contains('mega')) {
+        results.addAll(await photonSearch('мегалюкс'));
+        results.addAll(await photonSearch('mega luxe'));
+      }
     }
     final ranked = unique([...localMatches, ...results]).where((place) {
       final distanceKm = const Distance().as(
