@@ -979,7 +979,11 @@ class MainActivity : Activity(), LocationListener {
         followControl?.text = "◎"
         followControl?.contentDescription = "Моё местоположение GPS"
         val location = lastGpsLocation ?: return
-        mapEngine.updateCourseUp(location, online || isGuidanceActive || currentOrderId.isNotBlank(), lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
+        if (online || isGuidanceActive || currentOrderId.isNotBlank()) {
+            mapEngine.updateCourseUp(location, true, lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
+        } else {
+            mapEngine.centerOnGps(LatLng(location.latitude, location.longitude))
+        }
     }
 
     private fun showRoute(route: NativeNavigationManager.RouteResult) {
@@ -2386,8 +2390,8 @@ class MainActivity : Activity(), LocationListener {
             markerFilterAnchor = Location(location)
             requestValhallaRoadSnap(location)
         }
-        if (followGps && (online || isGuidanceActive || currentOrderId.isNotBlank())) {
-            mapEngine.updateCourseUp(location, true, lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
+        if (isGuidanceActive || currentOrderId.isNotBlank() || (online && followGps)) {
+            mapEngine.updateCourseUp(location, followGps, lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
         }
         checkOffRouteAndReroute(location)
         pendingOrderTarget?.let { target ->
@@ -2402,7 +2406,11 @@ class MainActivity : Activity(), LocationListener {
             }
         }
         if (!hasCenteredOnGps && followGps) {
-            mapEngine.centerOnGps(LatLng(location.latitude, location.longitude))
+            if (online || isGuidanceActive || currentOrderId.isNotBlank()) {
+                mapEngine.updateCourseUp(location, true, lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
+            } else {
+                mapEngine.centerOnGps(LatLng(location.latitude, location.longitude))
+            }
             hasCenteredOnGps = true
         }
     }
@@ -2476,7 +2484,11 @@ class MainActivity : Activity(), LocationListener {
                             }
                             mapEngine.updateRealLocation(fix, snapped)
                             if (!hasCenteredOnGps && followGps) {
-                                mapEngine.centerOnGps(LatLng(snapped.latitude, snapped.longitude))
+                                if (online || isGuidanceActive || currentOrderId.isNotBlank()) {
+                                    mapEngine.updateCourseUp(fix, true, LatLng(snapped.latitude, snapped.longitude))
+                                } else {
+                                    mapEngine.centerOnGps(LatLng(snapped.latitude, snapped.longitude))
+                                }
                                 hasCenteredOnGps = true
                             }
                         } else {
@@ -2484,7 +2496,11 @@ class MainActivity : Activity(), LocationListener {
                             lastRoadSnappedLocation = null
                             mapEngine.updateRealLocation(fix)
                             if (!hasCenteredOnGps && followGps) {
-                                mapEngine.centerOnGps(LatLng(fix.latitude, fix.longitude))
+                                if (online || isGuidanceActive || currentOrderId.isNotBlank()) {
+                                    mapEngine.updateCourseUp(fix, true)
+                                } else {
+                                    mapEngine.centerOnGps(LatLng(fix.latitude, fix.longitude))
+                                }
                                 hasCenteredOnGps = true
                             }
                         }
