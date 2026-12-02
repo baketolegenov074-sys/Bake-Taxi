@@ -100,6 +100,8 @@ class MainActivity : Activity(), LocationListener {
     private var driverServiceStarted = false
     private var followControl: TextView? = null
     private var locationReceiverRegistered = false
+    private var notificationPermissionRequested = false
+    private val notificationPermissionCode = 702
     private var hasCenteredOnGps = false
     private var hasCenteredOnRoadSnap = false
     private var roadLocateWorkerRunning = false
@@ -958,6 +960,13 @@ class MainActivity : Activity(), LocationListener {
         val active = online || isGuidanceActive || currentOrderId.isNotBlank()
         if (active) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                !notificationPermissionRequested &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionRequested = true
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), notificationPermissionCode)
+            }
             if (locationUpdatesStarted) {
                 locationManager?.removeUpdates(this)
                 locationUpdatesStarted = false
