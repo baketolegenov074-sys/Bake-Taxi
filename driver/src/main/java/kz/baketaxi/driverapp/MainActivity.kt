@@ -980,7 +980,7 @@ class MainActivity : Activity(), LocationListener {
         followControl?.contentDescription = "Моё местоположение GPS"
         val location = lastGpsLocation ?: return
         if (online || isGuidanceActive || currentOrderId.isNotBlank()) {
-            mapEngine.updateCourseUp(location, true, lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
+            mapEngine.updateCourseUp(location, true, lastRoadSnappedLocation?.takeIf { System.currentTimeMillis() - it.time <= 2_000L }?.let { LatLng(it.latitude, it.longitude) })
         } else {
             mapEngine.centerOnGps(LatLng(location.latitude, location.longitude))
         }
@@ -1029,7 +1029,7 @@ class MainActivity : Activity(), LocationListener {
         updateTripChrome()
         val currentGps = lastGpsLocation
         if (currentGps != null && (isGuidanceActive || currentOrderId.isNotBlank())) {
-            mapEngine.updateCourseUp(currentGps, followGps, lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
+            mapEngine.updateCourseUp(currentGps, followGps, lastRoadSnappedLocation?.takeIf { System.currentTimeMillis() - it.time <= 2_000L }?.let { LatLng(it.latitude, it.longitude) })
         } else {
             mapEngine.cameraTo(points.first(), 15.5)
         }
@@ -1042,7 +1042,7 @@ class MainActivity : Activity(), LocationListener {
         navigationCard.visibility = View.VISIBLE
         updateTripChrome()
         lastGpsLocation?.let { location ->
-            mapEngine.updateCourseUp(location, followGps, lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
+            mapEngine.updateCourseUp(location, followGps, lastRoadSnappedLocation?.takeIf { System.currentTimeMillis() - it.time <= 2_000L }?.let { LatLng(it.latitude, it.longitude) })
             updateNavigationGuidance(location)
         }
     }
@@ -2391,7 +2391,7 @@ class MainActivity : Activity(), LocationListener {
             requestValhallaRoadSnap(location)
         }
         if (isGuidanceActive || currentOrderId.isNotBlank() || (online && followGps)) {
-            mapEngine.updateCourseUp(location, followGps, lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
+            mapEngine.updateCourseUp(location, followGps, lastRoadSnappedLocation?.takeIf { System.currentTimeMillis() - it.time <= 2_000L }?.let { LatLng(it.latitude, it.longitude) })
         }
         checkOffRouteAndReroute(location)
         pendingOrderTarget?.let { target ->
@@ -2407,7 +2407,7 @@ class MainActivity : Activity(), LocationListener {
         }
         if (!hasCenteredOnGps && followGps) {
             if (online || isGuidanceActive || currentOrderId.isNotBlank()) {
-                mapEngine.updateCourseUp(location, true, lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
+                mapEngine.updateCourseUp(location, true, lastRoadSnappedLocation?.takeIf { System.currentTimeMillis() - it.time <= 2_000L }?.let { LatLng(it.latitude, it.longitude) })
             } else {
                 mapEngine.centerOnGps(LatLng(location.latitude, location.longitude))
             }
