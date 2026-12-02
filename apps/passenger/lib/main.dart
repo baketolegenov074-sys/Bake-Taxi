@@ -641,6 +641,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       return result;
     }
 
+    // Queried from OpenStreetMap Overpass; results are ranked with passenger GPS.
     Future<List<PlaceResult>> shymkentDirectorySearch({
       required bool includeSchools,
       required bool includeServiceCenters,
