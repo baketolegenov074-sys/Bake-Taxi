@@ -221,17 +221,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   }
 
   String _normalizeGeocodeText(String value) {
-    var text = value.toLowerCase().replaceAll('ё', 'е');
-    const corrections = <String, String>{
-      'айрапорт': 'аэропорт', 'аирапорт': 'аэропорт',
-      'вакзал': 'вокзал', 'балниса': 'больница',
-      'автосон': 'автоцон', 'чимкент': 'шымкент',
-      'музтау': 'мустау',
-    };
-    corrections.forEach((wrong, right) {
-      text = text.replaceAll(RegExp(r'\b' + RegExp.escape(wrong) + r'\b'), right);
-    });
-    text = text.replaceAll(RegExp(r'\\bкок[\\s-]+сай\\b'), 'коксай');
+    var text = value.toLowerCase().replaceAll('ё', 'е')
+        .replaceAll('айрапорт', 'аэропорт')
+        .replaceAll(RegExp(r'кок[\s-]+сай'), 'коксай');
     const kazakhToRussian = <String, String>{
       'ә': 'а', 'ғ': 'г', 'қ': 'к', 'ң': 'н',
       'ө': 'о', 'ұ': 'у', 'ү': 'у', 'һ': 'х', 'і': 'и',
@@ -339,41 +331,36 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
 
   String _normalizeShymkentQuery(String input) {
     var value = input.toLowerCase().replaceAll('ё', 'е').trim();
-    const corrections = <String, String>{
-      'айрапорт': 'аэропорт', 'аирапорт': 'аэропорт',
-      'вакзал': 'вокзал', 'балниса': 'больница',
-      'автосон': 'автоцон', 'чимкент': 'шымкент',
-      'музтау': 'мустау',
-    };
-    corrections.forEach((wrong, right) {
-      value = value.replaceAll(wrong, right);
-    });
+    value = value.replaceAll('айрапорт', 'аэропорт');
     value = value.replaceAll(RegExp(r'авто\s*цон'), 'автоцон');
+    value = value.replaceAll('музтау', 'мустау');
     value = value.replaceAll(RegExp(r'кок[\s-]+сай'), 'коксай');
     value = value.replaceAll(RegExp(r'\s+'), ' ').trim();
     return value;
   }
 
   double _distanceFromPassengerKm(LatLng point) => const Distance().as(
-        LengthUnit.Kilometer, _passengerLocation ?? _shymkent, point,
+        LengthUnit.Kilometer,
+        _passengerLocation ?? _shymkent,
+        point,
       );
 
   bool _withinPassengerSearchRadius(LatLng point) =>
-      _distanceFromPassengerKm(point) <= 250.0;
+      _distanceFromPassengerKm(point) <= 250;
 
   Future<List<PlaceResult>> _fetchAddressSuggestions(String query) async {
     final searchText = _normalizeShymkentQuery(query.trim());
     if (searchText.length < 2) return const [];
     final localMatches = _shymkentLandmarks.where((place) =>
-      _withinPassengerSearchRadius(place.point) &&
       place.aliases.any((alias) {
         final normalizedAlias = _normalizeShymkentQuery(alias);
         return normalizedAlias.startsWith(searchText) ||
             (searchText.length >= 4 && normalizedAlias.contains(searchText));
       })
-    ).map((place) => PlaceResult(
-      place.title, place.point, subtitle: place.subtitle,
-    )).toList(growable: false);
+    ).where((place) => _withinPassengerSearchRadius(place.point))
+      .map((place) => PlaceResult(
+        place.title, place.point, subtitle: place.subtitle,
+      )).toList(growable: false);
 
     const headers = {
       'User-Agent': 'BakeTaxiPassenger/1.0 (address search)',
@@ -391,6 +378,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         final properties = item['properties'] is Map<String, dynamic>
             ? item['properties'] as Map<String, dynamic>
             : <String, dynamic>{};
+        if (properties['countrycode']?.toString().toLowerCase() != 'kz') continue;
         final geometry = item['geometry'] is Map<String, dynamic>
             ? item['geometry'] as Map<String, dynamic>
             : <String, dynamic>{};
@@ -401,8 +389,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         final lon = (coordinates[0] as num).toDouble();
         final lat = (coordinates[1] as num).toDouble();
         if (!lat.isFinite || !lon.isFinite ||
-            lat < -90 || lat > 90 || lon < -180 || lon > 180 ||
-            !_withinPassengerSearchRadius(LatLng(lat, lon))) continue;
+            lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
 
         final name = _cleanRouteAddressPart(properties['name']?.toString() ?? '');
         final street = _cleanRouteAddressPart(properties['street']?.toString() ?? '');
@@ -424,7 +411,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             : (streetWithHouse.isNotEmpty && streetWithHouse != title
                 ? streetWithHouse : 'Шымкент');
 
-        if (title.trim().isNotEmpty) {
+        if (title.trim().isNotEmpty && _withinPassengerSearchRadius(LatLng(lat, lon))) {
           output.add(PlaceResult(
             title.trim(),
             LatLng(lat, lon),
@@ -444,8 +431,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         final lat = double.tryParse(item['lat']?.toString() ?? '');
         final lon = double.tryParse(item['lon']?.toString() ?? '');
         if (lat == null || lon == null || !lat.isFinite || !lon.isFinite ||
-            lat < -90 || lat > 90 || lon < -180 || lon > 180 ||
-            !_withinPassengerSearchRadius(LatLng(lat, lon))) continue;
+            lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
 
         final address = item['address'] is Map<String, dynamic>
             ? item['address'] as Map<String, dynamic>
@@ -480,7 +466,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             ? district
             : (road.isNotEmpty && road != title ? road : 'Шымкент');
 
-        if (title.trim().isNotEmpty) {
+        if (title.trim().isNotEmpty && _withinPassengerSearchRadius(LatLng(lat, lon))) {
           output.add(PlaceResult(
             title.trim(),
             LatLng(lat, lon),
@@ -493,14 +479,13 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
 
     Future<List<PlaceResult>> photonSearch(String text) async {
       try {
-        final center = _passengerLocation ?? _shymkent;
         final uri = Uri.https('photon.komoot.io', '/api/', {
           'q': text,
-          'lat': center.latitude.toString(),
-          'lon': center.longitude.toString(),
-          'zoom': '8',
+          'lat': (_passengerLocation ?? _shymkent).latitude.toString(),
+          'lon': (_passengerLocation ?? _shymkent).longitude.toString(),
+          'limit': '12',
+          'lang': 'ru',
           'countrycode': 'KZ',
-          'limit': '20',
         });
         final response = await http.get(uri, headers: headers)
             .timeout(const Duration(seconds: 8));
@@ -517,10 +502,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
           'q': '$text, Казахстан',
           'format': 'jsonv2',
-          'limit': '20',
+          'limit': '12',
           'countrycodes': 'kz',
           'addressdetails': '1',
-          'accept-language': 'ru,kk',
+          'accept-language': 'ru',
         });
         final response = await http.get(uri, headers: headers)
             .timeout(const Duration(seconds: 12));
@@ -574,12 +559,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     if (results.isEmpty) {
       results.addAll(await photonSearch(searchText));
     }
-    final ranked = unique([...localMatches, ...results])
+    final filtered = unique([...localMatches, ...results])
         .where((place) => _withinPassengerSearchRadius(place.point))
         .toList();
-    ranked.sort((a, b) => _distanceFromPassengerKm(a.point)
-        .compareTo(_distanceFromPassengerKm(b.point)));
-    return ranked.take(12).toList(growable: false);
+    filtered.sort((a, b) =>
+        _distanceFromPassengerKm(a.point).compareTo(_distanceFromPassengerKm(b.point)));
+    return filtered.take(12).toList(growable: false);
   }
 
       Future<PlaceResult?> _geocode(String query, {bool preferShymkent = false}) async {
@@ -591,8 +576,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     if (cleanedQuery.isEmpty) return null;
 
     final variants = _geocodeQueryVariants(cleanedQuery);
-    // Short/ambiguous place names belong to Shymkent by default.
-    // Search outside the city only when the user explicitly names another city.
+    // Search Kazakhstan around the passenger's GPS location (Shymkent fallback).
     final searchCenter = _passengerLocation ?? _shymkent;
     final candidates = <({PlaceResult place, int score, String identity})>[];
 
@@ -607,7 +591,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           longitude < -180 || longitude > 180 || score <= 0) {
         return;
       }
-      if (!_withinPassengerSearchRadius(LatLng(latitude, longitude))) return;
+      final point = LatLng(latitude, longitude);
+      if (const Distance().as(LengthUnit.Kilometer, searchCenter, point) > 250) {
+        return;
+      }
       final identity = '${latitude.toStringAsFixed(5)}:${longitude.toStringAsFixed(5)}';
       final existing = candidates.indexWhere((item) => item.identity == identity);
       final place = PlaceResult(title, LatLng(latitude, longitude));
@@ -648,6 +635,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         final geometry = rawFeature['geometry'] as Map<String, dynamic>?;
         final coordinates = geometry?['coordinates'] as List<dynamic>?;
         final properties = rawFeature['properties'] as Map<String, dynamic>? ?? {};
+        if (properties['countrycode']?.toString().toLowerCase() != 'kz') continue;
         if (coordinates == null || coordinates.length < 2) continue;
         final longitude = (coordinates[0] as num).toDouble();
         final latitude = (coordinates[1] as num).toDouble();
@@ -694,10 +682,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     );
     if (bestPhotonScore < 45) {
       try {
+        final nominatimQuery = '$cleanedQuery, Казахстан';
         final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-          'q': '$cleanedQuery, Казахстан',
+          'q': nominatimQuery,
           'format': 'jsonv2',
-          'limit': '20',
+          'limit': '12',
           'countrycodes': 'kz',
           'accept-language': 'ru,kk',
           'addressdetails': '1',
@@ -735,8 +724,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
 
     if (candidates.isEmpty &&
-        _normalizeGeocodeText(cleanedQuery).contains('школа 88') &&
-        _withinPassengerSearchRadius(const LatLng(42.3885, 69.5752))) {
+        _normalizeGeocodeText(cleanedQuery).contains('школа 88')) {
       addCandidate(
         title: 'Школа №88, Шымкент, Казахстан',
         latitude: 42.3885,
@@ -746,11 +734,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
 
     if (candidates.isEmpty) return null;
-    candidates.sort((a, b) {
-      final distance = _distanceFromPassengerKm(a.place.point)
-          .compareTo(_distanceFromPassengerKm(b.place.point));
-      return distance != 0 ? distance : b.score.compareTo(a.score);
-    });
+    candidates.sort((a, b) => b.score.compareTo(a.score));
     return candidates.first.place;
   }
 
