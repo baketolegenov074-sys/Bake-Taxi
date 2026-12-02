@@ -316,12 +316,20 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     ).hasMatch(value) && !value.contains('шымкент');
   }
 
+  String _normalizeShymkentQuery(String input) {
+    var value = input.toLowerCase().replaceAll('ё', 'е').trim();
+    value = value.replaceAll(RegExp(r'\bмузтау\b'), 'мустау');
+    value = value.replaceAll(RegExp(r'\bкок\s+сай\b'), 'коксай');
+    value = value.replaceAll(RegExp(r'\bцон\b'), 'ЦОН');
+    return value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
   Future<List<PlaceResult>> _fetchAddressSuggestions(String query) async {
     const headers = {
       'User-Agent': 'BakeTaxiPassenger/1.0 (address search)',
       'Accept': 'application/json',
     };
-    final cleanedQuery = query.trim();
+    final cleanedQuery = _normalizeShymkentQuery(query);
     if (cleanedQuery.length < 2) return const [];
     const center = LatLng(42.3417, 69.5901);
     const cityBounds = '69.35,42.15,69.85,42.50';
@@ -358,10 +366,19 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                   properties['suburb']?.toString() ?? '',
             );
             final streetLine = [street, house].where((part) => part.isNotEmpty).join(', ');
-            final title = name.isNotEmpty ? name : (streetLine.isNotEmpty ? streetLine : district);
-            final subtitle = name.isNotEmpty ? streetLine : district;
-            if (title.isNotEmpty) {
-              found.add(PlaceResult(title, LatLng(lat, lon),
+            final displayName = _cleanRouteAddressPart(
+              properties['display_name']?.toString() ?? '',
+            );
+            final title = name.isNotEmpty
+                ? name
+                : (streetLine.isNotEmpty
+                    ? streetLine
+                    : (district.isNotEmpty ? district : displayName));
+            final subtitle = name.isNotEmpty
+                ? (streetLine.isNotEmpty ? streetLine : district)
+                : (district.isNotEmpty && district != title ? district : '');
+            if (title.trim().isNotEmpty) {
+              found.add(PlaceResult(title.trim(), LatLng(lat, lon),
                   subtitle: subtitle == title ? '' : subtitle));
             }
           }
@@ -398,6 +415,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             }
             final name = _cleanRouteAddressPart(raw['name']?.toString() ??
                 addressValue(['amenity', 'shop', 'office', 'building']));
+            final displayName = _cleanRouteAddressPart(
+              raw['display_name']?.toString() ?? '',
+            );
             final road = addressValue([
               'road', 'pedestrian', 'residential', 'living_street', 'service',
               'unclassified', 'tertiary', 'secondary', 'primary',
@@ -407,10 +427,16 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
               'suburb', 'city_district', 'quarter', 'neighbourhood',
             ]);
             final streetLine = [road, house].where((part) => part.isNotEmpty).join(', ');
-            final title = name.isNotEmpty ? name : (streetLine.isNotEmpty ? streetLine : district);
-            final subtitle = name.isNotEmpty ? streetLine : district;
-            if (title.isNotEmpty) {
-              found.add(PlaceResult(title, LatLng(lat, lon),
+            final title = name.isNotEmpty
+                ? name
+                : (streetLine.isNotEmpty
+                    ? streetLine
+                    : (district.isNotEmpty ? district : displayName));
+            final subtitle = name.isNotEmpty
+                ? (streetLine.isNotEmpty ? streetLine : district)
+                : (district.isNotEmpty && district != title ? district : '');
+            if (title.trim().isNotEmpty) {
+              found.add(PlaceResult(title.trim(), LatLng(lat, lon),
                   subtitle: subtitle == title ? '' : subtitle));
             }
           }
@@ -2137,6 +2163,10 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
   }
 
   Widget _suggestionTile(PlaceResult place, {bool recent = false}) {
+    final title = place.title.trim().isNotEmpty
+        ? place.title.trim()
+        : (place.subtitle.trim().isNotEmpty ? place.subtitle.trim() : 'Адрес без названия');
+    final subtitle = place.subtitle.trim() == title ? '' : place.subtitle.trim();
     final origin = widget.passengerLocation();
     final distanceKm = origin == null
         ? null
@@ -2151,12 +2181,12 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
           const SizedBox(width: 13),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(place.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 16, color: Color(0xFF172B3A),
                       fontWeight: FontWeight.w700)),
-              if (place.subtitle.trim().isNotEmpty) ...[
+              if (subtitle.isNotEmpty) ...[
                 const SizedBox(height: 3),
-                Text(place.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12, color: Color(0xFF8994A1),
                         fontWeight: FontWeight.w500)),
               ],
@@ -2166,7 +2196,7 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
             const SizedBox(width: 8),
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Text('\${distanceKm.toStringAsFixed(1)} км',
+              child: Text('${distanceKm.toStringAsFixed(1)} км',
                   style: const TextStyle(fontSize: 12, color: Color(0xFF7A8795),
                       fontWeight: FontWeight.w600)),
             ),
