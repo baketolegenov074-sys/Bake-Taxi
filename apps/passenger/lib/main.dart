@@ -78,7 +78,7 @@ class PlaceResult {
   final String subtitle;
 }
 
-// Verified fixed Shymkent POIs and their common aliases; other addresses use Nominatim.
+// Verified Shymkent POIs/aliases; Nominatim resolves the remaining streets and houses.
 const _shymkentLandmarks = <({List<String> aliases, String title, LatLng point, String subtitle})>[
   (aliases: ['аэропорт', 'аэропорт шымкент', 'аэровокзал', 'shymkent airport', 'аэропорт шымкента'], title: 'Аэропорт Шымкент', point: LatLng(42.36505, 69.47549), subtitle: 'Международный аэропорт'),
   (aliases: ['жд вокзал', 'ж д вокзал', 'железнодорожный вокзал', 'вокзал шымкент', 'шымкент темиржол'], title: 'Железнодорожный вокзал', point: LatLng(42.29871, 69.61030), subtitle: 'Ж/д станция Шымкент'),
