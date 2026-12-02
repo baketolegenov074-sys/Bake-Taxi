@@ -578,7 +578,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     if (results.isEmpty) {
       results.addAll(await photonSearch(searchText));
     }
-    return unique([...localMatches, ...results]).take(12).toList(growable: false);
+    return unique([...localMatches, ...results]).toList(growable: false);
   }
 
       Future<PlaceResult?> _geocode(String query, {bool preferShymkent = false}) async {
