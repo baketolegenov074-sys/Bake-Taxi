@@ -74,8 +74,8 @@ jobs:
               source = path.read_text(encoding="utf-8")
               updated = source
               updated, kotlin_count = re.subn(
-                  r'(org\\.jetbrains\\.kotlin\\.android["\\']?\\s*\\)?\\s+version\\s+["\\'])[^"\\']+(["\\'])',
-                  r'\\g<1>2.2.0\\g<2>',
+                  r'(org\.jetbrains\.kotlin\.android["\']?\s*\)?\s+version\s+["\'])[^"\']+(["\'])',
+                  r'\g<1>2.2.0\g<2>',
                   updated,
                   count=1,
               )
