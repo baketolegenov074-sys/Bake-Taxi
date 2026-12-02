@@ -37,6 +37,40 @@ class BakePassengerApp extends StatelessWidget {
       );
 }
 
+
+String _shortNominatimAddress(Map<String, dynamic> data) {
+  final address = data['address'] as Map<String, dynamic>? ?? const {};
+  String? firstValue(List<String> keys) {
+    for (final key in keys) {
+      final value = address[key]?.toString().trim();
+      if (value != null && value.isNotEmpty) return value;
+    }
+    return null;
+  }
+
+  final streetOrArea = firstValue([
+    'road',
+    'suburb',
+    'neighbourhood',
+    'quarter',
+    'residential',
+  ]);
+  final house = address['house_number']?.toString().trim();
+  final hasHouse = house != null && house.isNotEmpty;
+  final name = data['name']?.toString().trim();
+  final hasName = name != null && name.isNotEmpty;
+
+  if (streetOrArea != null) {
+    final shortAddress = hasHouse ? '$streetOrArea, $house' : streetOrArea;
+    if (!hasHouse && hasName && name != streetOrArea) {
+      return '$name, $shortAddress';
+    }
+    return shortAddress;
+  }
+  if (hasName) return name;
+  return 'Точка на карте';
+}
+
 class PlaceResult {
   const PlaceResult(this.title, this.point);
   final String title;
@@ -831,61 +865,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       'User-Agent': 'BakeTaxiPassenger/1.0',
       'Accept': 'application/json',
     };
-    final inShymkent = point.longitude >= 68.5 &&
-        point.longitude <= 70.8 &&
-        point.latitude >= 41.5 &&
-        point.latitude <= 43.2;
-
-    if (inShymkent) {
-      try {
-        final uri = Uri.https('photon.komoot.io', '/reverse/', {
-          'lat': point.latitude.toString(),
-          'lon': point.longitude.toString(),
-          'lang': 'ru',
-        });
-        final response = await http.get(uri, headers: headers)
-            .timeout(const Duration(seconds: 7));
-        if (response.statusCode == 200) {
-          final data = jsonDecode(response.body) as Map<String, dynamic>;
-          final features = data['features'] as List<dynamic>? ?? [];
-          if (features.isNotEmpty) {
-            final properties =
-                (features.first as Map<String, dynamic>)['properties']
-                    as Map<String, dynamic>? ?? {};
-            final name = properties['name']?.toString();
-            final street = properties['street']?.toString();
-            final house = properties['housenumber']?.toString();
-            final district = properties['district']?.toString() ??
-                properties['locality']?.toString();
-            final parts = <String>[
-              if (name != null && name.isNotEmpty) name,
-              if (street != null && street.isNotEmpty && street != name)
-                street,
-              if (house != null && house.isNotEmpty) 'дом $house',
-              if (district != null && district.isNotEmpty) district,
-              'Шымкент',
-              'Казахстан',
-            ];
-            // Не принимаем название района/города за полный адрес:
-            // при отсутствии улицы или номера дома используем Nominatim.
-            if (street != null &&
-                street.trim().isNotEmpty &&
-                house != null &&
-                house.toString().trim().isNotEmpty) {
-              return parts.toSet().toList().join(', ');
-            }
-          }
-        }
-      } catch (_) {
-        // Use Nominatim if Photon is unavailable.
-      }
-    }
-
     try {
       final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
+        'format': 'jsonv2',
         'lat': point.latitude.toString(),
         'lon': point.longitude.toString(),
-        'format': 'jsonv2',
         'zoom': '18',
         'addressdetails': '1',
         'accept-language': 'ru',
@@ -894,35 +878,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           .timeout(const Duration(seconds: 12));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final address = data['address'] as Map<String, dynamic>? ?? {};
-        final road = address['road'] ?? address['pedestrian'] ??
-            address['residential'] ?? address['living_street'] ??
-            address['service'] ?? address['unclassified'] ??
-            address['tertiary'] ?? address['secondary'] ??
-            address['primary'] ?? address['footway'] ??
-            address['path'] ?? address['cycleway'];
-        final house = address['house_number'];
-        final district = address['suburb'] ?? address['city_district'] ??
-            address['borough'] ?? address['quarter'] ??
-            address['neighbourhood'];
-        final city = address['city'] ?? address['town'] ??
-            address['village'] ?? address['municipality'];
-        final parts = <String>[
-          if (road != null) road.toString(),
-          if (house != null) 'дом $house',
-          if (district != null) district.toString(),
-          if (city != null) city.toString(),
-          'Казахстан',
-        ];
-        final full = parts.toSet().toList().join(', ');
-        if (road != null || city != null) return full;
-        final displayName = data['display_name']?.toString();
-        if (displayName != null && displayName.isNotEmpty) return displayName;
+        final shortAddress = _shortNominatimAddress(data);
+        if (shortAddress != 'Точка на карте') return shortAddress;
       }
     } catch (_) {
-      // Keep coordinates as a fallback.
+      // Keep coordinates as a fallback when reverse geocoding is unavailable.
     }
-
     return 'Моё местоположение • '
         '${point.latitude.toStringAsFixed(6)}, '
         '${point.longitude.toStringAsFixed(6)}';
@@ -1981,111 +1942,33 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
     setState(() {
       _selected = point;
       _resolving = true;
-      _address = 'Определяем полный адрес…';
+      _address = 'Определяем адрес…';
     });
-    var resolvedAddress = 'Адрес не определён • '
-        + point.latitude.toStringAsFixed(6) + ', '
-        + point.longitude.toStringAsFixed(6);
+    var resolvedAddress = 'Точка на карте • '
+        '${point.latitude.toStringAsFixed(6)}, '
+        '${point.longitude.toStringAsFixed(6)}';
     try {
-      var photonResolved = false;
-      final inShymkent = point.longitude >= 68.5 &&
-          point.longitude <= 70.8 &&
-          point.latitude >= 41.5 &&
-          point.latitude <= 43.2;
-      if (inShymkent) {
-        try {
-          final photonUri = Uri.https('photon.komoot.io', '/reverse/', {
-            'lat': point.latitude.toString(),
-            'lon': point.longitude.toString(),
-            'lang': 'ru',
-          });
-          final photonResponse = await http.get(photonUri, headers: {
-            'User-Agent': 'BakeTaxiPassenger/1.0',
-            'Accept': 'application/json',
-          }).timeout(const Duration(seconds: 7));
-          if (photonResponse.statusCode == 200) {
-            final collection = jsonDecode(photonResponse.body) as Map<String, dynamic>;
-            final features = collection['features'] as List<dynamic>? ?? [];
-            if (features.isNotEmpty) {
-              final feature = features.first as Map<String, dynamic>;
-              final properties = feature['properties'] as Map<String, dynamic>? ?? {};
-              final name = properties['name']?.toString();
-              final street = properties['street']?.toString();
-              final house = properties['housenumber']?.toString();
-              final district = properties['district']?.toString() ??
-                  properties['locality']?.toString();
-              final streetLine = [
-                if (street != null && street.isNotEmpty) street,
-                if (house != null && house.isNotEmpty) house,
-              ].join(' ');
-              // A nearby POI or city name is not a street address.
-              // Let Nominatim resolve the actual road/house when Photon
-              // cannot provide street-level details.
-              // Prefer a house-level address. If Photon only knows the
-              // street, let Nominatim try to resolve the building number.
-              if (streetLine.isNotEmpty &&
-                  house != null &&
-                  house.trim().isNotEmpty) {
-                final parts = <String>[
-                  if (name != null && name.isNotEmpty && name != streetLine) name,
-                  streetLine,
-                  if (district != null && district.isNotEmpty) district,
-                  'Шымкент',
-                  'Казахстан',
-                ];
-                resolvedAddress = parts.toSet().toList().join(', ');
-                photonResolved = true;
-              }
-            }
-          }
-        } catch (_) {
-          // Photon fallback: use Nominatim below.
+      final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
+        'format': 'jsonv2',
+        'lat': point.latitude.toString(),
+        'lon': point.longitude.toString(),
+        'zoom': '18',
+        'addressdetails': '1',
+        'accept-language': 'ru',
+      });
+      final response = await http.get(uri, headers: {
+        'User-Agent': 'BakeTaxiPassenger/1.0',
+        'Accept': 'application/json',
+      }).timeout(const Duration(seconds: 12));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final shortAddress = _shortNominatimAddress(data);
+        if (shortAddress != 'Точка на карте') {
+          resolvedAddress = shortAddress;
         }
       }
-
-      // Photon is preferred for Shymkent; Nominatim remains the fallback
-      // and handles reverse geocoding outside the city.
-      if (!photonResolved) {
-        final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
-          'lat': point.latitude.toString(),
-          'lon': point.longitude.toString(),
-          'format': 'jsonv2',
-          'zoom': '18',
-          'addressdetails': '1',
-          'accept-language': 'ru',
-        });
-        final response = await http.get(uri, headers: {
-          'User-Agent': 'BakeTaxiPassenger/1.0',
-          'Accept': 'application/json',
-        }).timeout(const Duration(seconds: 12));
-        if (response.statusCode != 200) throw Exception('Address service error');
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final a = data['address'] as Map<String, dynamic>? ?? {};
-        final road = a['road'] ?? a['pedestrian'] ?? a['residential'] ??
-            a['living_street'] ?? a['service'] ?? a['unclassified'] ??
-            a['tertiary'] ?? a['secondary'] ?? a['primary'] ??
-            a['footway'] ?? a['path'] ?? a['cycleway'];
-        final house = a['house_number'];
-        final district = a['suburb'] ?? a['city_district'] ?? a['borough'] ??
-            a['quarter'] ?? a['neighbourhood'];
-        final city = a['city'] ?? a['town'] ?? a['village'] ??
-            a['municipality'] ?? 'Шымкент';
-        final displayName = data['display_name']?.toString();
-        final full = [
-          if (road != null) road.toString(),
-          if (house != null) 'дом ' + house.toString(),
-          if (district != null) district.toString(),
-          city.toString(),
-          'Казахстан',
-        ].join(', ');
-        resolvedAddress = road == null
-            ? ((displayName != null && displayName.isNotEmpty)
-                ? displayName
-                : full)
-            : full;
-      }
     } catch (_) {
-      // Keep the selected coordinates as a usable destination if reverse lookup fails.
+      // Coordinates remain available if Nominatim is temporarily unavailable.
     } finally {
       if (mounted && requestId == _reverseRequestId) {
         setState(() {
@@ -2095,6 +1978,7 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
       }
     }
   }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
