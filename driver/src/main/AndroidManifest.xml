@@ -4,12 +4,19 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <application
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:label="BAKE Taxi"
         android:icon="@drawable/ic_launcher_driver"
         android:roundIcon="@drawable/ic_launcher_driver"
         android:usesCleartextTraffic="false">
+        <service
+            android:name=".DriverForegroundService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="location" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
