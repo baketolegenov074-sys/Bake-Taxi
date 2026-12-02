@@ -56,18 +56,18 @@ String _shortNominatimAddress(Map<String, dynamic> data) {
     'residential',
   ]);
   final house = address['house_number']?.toString().trim();
-  final hasHouse = house != null && house.isNotEmpty;
   final name = data['name']?.toString().trim();
-  final hasName = name != null && name.isNotEmpty;
 
   if (streetOrArea != null) {
-    final shortAddress = hasHouse ? '$streetOrArea, $house' : streetOrArea;
-    if (!hasHouse && hasName && name != streetOrArea) {
-      return '$name, $shortAddress';
+    if (house != null && house.isNotEmpty) {
+      return '$streetOrArea, $house';
     }
-    return shortAddress;
+    if (name != null && name.isNotEmpty && name != streetOrArea) {
+      return '$name, $streetOrArea';
+    }
+    return streetOrArea;
   }
-  if (hasName) return name;
+  if (name != null && name.isNotEmpty) return name;
   return 'Точка на карте';
 }
 
