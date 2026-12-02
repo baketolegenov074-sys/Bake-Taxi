@@ -4,6 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.speech.RecognizerIntent
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.EditorInfo
@@ -94,6 +97,9 @@ class MainActivity : Activity(), LocationListener {
     private var presenceSynced = false
     private var polling = false
     private var locationUpdatesStarted = false
+    private var driverServiceStarted = false
+    private var followControl: TextView? = null
+    private var locationReceiverRegistered = false
     private var hasCenteredOnGps = false
     private var hasCenteredOnRoadSnap = false
     private var roadLocateWorkerRunning = false
@@ -128,6 +134,21 @@ class MainActivity : Activity(), LocationListener {
     private var selectedDriverTab = "orders"
     private val activeServices = linkedSetOf<String>()
     private val navigationManager = NativeNavigationManager(this)
+    private val driverLocationReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != DriverForegroundService.ACTION_LOCATION) return
+            val location = Location("bake-driver-foreground").apply {
+                latitude = intent.getDoubleExtra("latitude", Double.NaN)
+                longitude = intent.getDoubleExtra("longitude", Double.NaN)
+                accuracy = intent.getFloatExtra("accuracy", 999f)
+                speed = intent.getFloatExtra("speed", 0f)
+                time = intent.getLongExtra("time", System.currentTimeMillis())
+                setElapsedRealtimeNanos(intent.getLongExtra("elapsedRealtimeNanos", android.os.SystemClock.elapsedRealtimeNanos()))
+                if (intent.getBooleanExtra("hasBearing", false)) bearing = intent.getFloatExtra("bearing", 0f)
+            }
+            if (location.latitude.isFinite() && location.longitude.isFinite()) onLocationChanged(location)
+        }
+    }
     private var lastGpsLocation: Location? = null
     // Only road-correlated coordinates are published to the passenger's order.
     private var lastRoadSnappedLocation: Location? = null
@@ -190,6 +211,8 @@ class MainActivity : Activity(), LocationListener {
         navigationLanguage = prefs.getString("navigation_voice_language", "ru") ?: "ru"
         navigationVoice = NativeNavigationVoice(this, navigationLanguage)
         buildScreen(savedInstanceState)
+        ContextCompat.registerReceiver(this, driverLocationReceiver, IntentFilter(DriverForegroundService.ACTION_LOCATION), ContextCompat.RECEIVER_NOT_EXPORTED)
+        locationReceiverRegistered = true
         screenScope.launch(Dispatchers.IO) { runCatching { navigationManager.initializeValhalla() } }
         requestLocationPermission()
         restoreDriverSession()
@@ -213,7 +236,11 @@ class MainActivity : Activity(), LocationListener {
             map?.uiSettings?.isCompassEnabled = false
             map?.uiSettings?.isAttributionEnabled = true
             map?.addOnCameraMoveStartedListener { reason ->
-                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) followGps = false
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                    followGps = false
+                    followControl?.text = "➤"
+                    followControl?.contentDescription = "Вернуться к стрелке и ведению по ходу движения"
+                }
             }
             map?.addOnCameraMoveListener { compassControl?.rotation = -((map?.cameraPosition?.bearing ?: 0.0).toFloat()) }
             if (!hasCenteredOnGps) {
@@ -400,7 +427,8 @@ class MainActivity : Activity(), LocationListener {
         fun roundControl(symbol:String,description:String,callback:()->Unit):TextView = mapControl(symbol,description,callback).apply { minWidth=dp(48);minHeight=dp(48);background=panel(Color.WHITE,24);elevation=dp(6).toFloat();setPadding(0,0,0,0) }
         controls.addView(roundControl("+","Увеличить карту"){followGps=false;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn())},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
         controls.addView(roundControl("−","Уменьшить карту"){followGps=false;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut())},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
-        controls.addView(roundControl("◎","Моё местоположение GPS"){moveToLastLocation()},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
+        followControl = roundControl("◎","Моё местоположение GPS"){resumeCourseUp()}
+        controls.addView(followControl,LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
         compassControl=roundControl("🧭","Компас: север") { followGps=false;val c=map?.cameraPosition?:return@roundControl;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(c.target).zoom(c.zoom).tilt(c.tilt).bearing(0.0).build()),350) }
         controls.addView(compassControl,LinearLayout.LayoutParams(dp(48),dp(48)))
         clearRouteButton = roundControl("×","Сбросить маршрут"){ clearNavigationRoute() }.apply { visibility = View.GONE }
@@ -923,6 +951,35 @@ class MainActivity : Activity(), LocationListener {
         routePreviewAction.text = if (isGuidanceActive) "ЗАВЕРШИТЬ МАРШРУТ" else "ПОЕХАТЬ"
         updateOnlineButton()
         clearRouteButton?.visibility = if (selectedRoute != null) View.VISIBLE else View.GONE
+        syncDriverForegroundService()
+    }
+
+    private fun syncDriverForegroundService() {
+        val active = online || isGuidanceActive || currentOrderId.isNotBlank()
+        if (active) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (!driverServiceStarted) {
+                ContextCompat.startForegroundService(
+                    this,
+                    Intent(this, DriverForegroundService::class.java).setAction(DriverForegroundService.ACTION_START)
+                )
+                driverServiceStarted = true
+            }
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (driverServiceStarted) {
+                stopService(Intent(this, DriverForegroundService::class.java))
+                driverServiceStarted = false
+            }
+        }
+    }
+
+    private fun resumeCourseUp() {
+        followGps = true
+        followControl?.text = "◎"
+        followControl?.contentDescription = "Моё местоположение GPS"
+        val location = lastGpsLocation ?: return
+        mapEngine.updateCourseUp(location, online || isGuidanceActive || currentOrderId.isNotBlank())
     }
 
     private fun showRoute(route: NativeNavigationManager.RouteResult) {
@@ -968,10 +1025,7 @@ class MainActivity : Activity(), LocationListener {
         updateTripChrome()
         val currentGps = lastGpsLocation
         if (currentGps != null && (isGuidanceActive || currentOrderId.isNotBlank())) {
-            mapEngine.follow(
-                LatLng(currentGps.latitude, currentGps.longitude),
-                if (currentGps.hasBearing()) currentGps.bearing.toDouble() else mapbox.cameraPosition.bearing
-            )
+            mapEngine.updateCourseUp(currentGps, followGps)
         } else {
             mapEngine.cameraTo(points.first(), 15.5)
         }
@@ -984,10 +1038,7 @@ class MainActivity : Activity(), LocationListener {
         navigationCard.visibility = View.VISIBLE
         updateTripChrome()
         lastGpsLocation?.let { location ->
-            mapEngine.follow(
-                LatLng(location.latitude, location.longitude),
-                if (location.hasBearing()) location.bearing.toDouble() else (map?.cameraPosition?.bearing ?: 0.0)
-            )
+            mapEngine.updateCourseUp(location, followGps)
             updateNavigationGuidance(location)
         }
     }
@@ -2285,7 +2336,7 @@ class MainActivity : Activity(), LocationListener {
                 gpsLabel.text = "Ожидание спутников GPS"
                 return
             }
-            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, this)
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 500L, 0f, this)
             manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { cached ->
                 if (cached.hasAccuracy() && cached.accuracy <= 35f &&
                     System.currentTimeMillis() - cached.time <= 30_000L) onLocationChanged(cached)
@@ -2335,12 +2386,8 @@ class MainActivity : Activity(), LocationListener {
             markerFilterAnchor = Location(location)
             requestValhallaRoadSnap(location)
         }
-        if (selectedRoute != null && followGps && (isGuidanceActive || currentOrderId.isNotBlank())) {
-            mapEngine.follow(
-                LatLng(location.latitude, location.longitude),
-                if (location.hasBearing() && location.speed >= 1.5f) location.bearing.toDouble()
-                else (map?.cameraPosition?.bearing ?: 0.0)
-            )
+        if (followGps && (online || isGuidanceActive || currentOrderId.isNotBlank())) {
+            mapEngine.updateCourseUp(location, true)
         }
         checkOffRouteAndReroute(location)
         pendingOrderTarget?.let { target ->
@@ -2477,9 +2524,9 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onStart() { super.onStart(); mapView.onStart(); if (hasLocationPermission()) startLocationUpdates() }
     override fun onResume() { super.onResume(); mapView.onResume() }
-    override fun onPause() { mapView.onPause(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; super.onPause() }
+    override fun onPause() { mapView.onPause(); if (!(online || isGuidanceActive || currentOrderId.isNotBlank())) { locationManager?.removeUpdates(this); locationUpdatesStarted = false }; super.onPause() }
     override fun onStop() { mapView.onStop(); super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
-    override fun onDestroy() { polling = false; stopDriverLocationUpload(); dismissIncomingOrder(false); navigationVoice?.release(); navigationVoice = null; navigationManager.close(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; orderAlertTone.release(); mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { polling = false; stopDriverLocationUpload(); dismissIncomingOrder(false); navigationVoice?.release(); navigationVoice = null; navigationManager.close(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; if (locationReceiverRegistered) unregisterReceiver(driverLocationReceiver); if (!(online || isGuidanceActive || currentOrderId.isNotBlank())) stopService(Intent(this, DriverForegroundService::class.java)); orderAlertTone.release(); mapView.onDestroy(); super.onDestroy() }
 }
