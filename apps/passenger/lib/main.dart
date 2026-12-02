@@ -3241,26 +3241,6 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
   }
 
-  Future<void> _searchFrom() async {
-    final query = _from.text.trim();
-    if (query.isEmpty) return _findMe();
-    setState(() => _searching = true);
-    try {
-      final result = await _geocode(query, preferShymkent: true);
-      if (result == null) {
-        _message('Адрес отправления не найден');
-        return;
-      }
-      setState(() => _fromPoint = result.point);
-      _map.move(result.point, 15);
-      await _buildRoute();
-    } catch (error) {
-      _message('Ошибка поиска адреса: $error');
-    } finally {
-      if (mounted) setState(() => _searching = false);
-    }
-  }
-
   Future<void> _searchDestination() async {
     final requestId = _routeRequestId;
     final query = _to.text.trim();
