@@ -318,9 +318,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
 
   String _normalizeShymkentQuery(String input) {
     var value = input.toLowerCase().replaceAll('ё', 'е').trim();
-    value = value.replaceAll(RegExp(r'\bмузтау\b'), 'мустау');
-    value = value.replaceAll(RegExp(r'\bкок\s+сай\b'), 'коксай');
-    value = value.replaceAll(RegExp(r'\bцон\b'), 'ЦОН');
+    value = value.replaceAll('музтау', 'мустау');
+    value = value.replaceAll(RegExp(r'кок\s+сай'), 'коксай');
+    value = value.replaceAll('цон', 'ЦОН');
     return value.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
