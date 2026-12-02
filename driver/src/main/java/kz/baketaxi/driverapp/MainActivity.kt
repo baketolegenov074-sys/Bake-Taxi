@@ -1420,9 +1420,9 @@ class MainActivity : Activity(), LocationListener {
         orderAlertTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 1800)
         val voiceText = buildString {
             append("Новый заказ. Подача: ")
-            append(pickup.optString("address", "адрес не указан"))
+            append(pickupAddress.ifBlank { "адрес не указан" })
             append(". Назначение: ")
-            append(destination.optString("address", "адрес не указан"))
+            append(destinationAddress.ifBlank { "адрес не указан" })
             if (price > 0) append(". Сумма: $price тенге")
             append(". Примите заказ за пятнадцать секунд.")
         }
@@ -1431,7 +1431,7 @@ class MainActivity : Activity(), LocationListener {
             if (incomingOrderId == orderId) pickupAddressLabel.text = address
         }
         resolveOrderAddressIfMissing(order, "destination", "dropoff_address", "dropoff") { address ->
-            if (incomingOrderId == orderId) destinationAddressLabel.text = "↓  $address"
+            if (incomingOrderId == orderId) destinationAddressLabel.text = address
         }
         startIncomingOrderCountdown(orderId)
     }
