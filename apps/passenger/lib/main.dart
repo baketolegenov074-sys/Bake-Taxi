@@ -87,14 +87,14 @@ class RouteAddressSelection {
 String _cleanRouteAddressPart(String value) => value
     .replaceAll(
       RegExp(
-        r'\\s*,?\\s*(Каратауский район|Абайский район|Енбекшинский район|Аль-Фарабийский район|Туранский район|Шымкент|Казахстан)\\s*',
+        r'\s*,?\s*(Каратауский район|Абайский район|Енбекшинский район|Аль-Фарабийский район|Туранский район|Шымкент|Казахстан)\s*',
         caseSensitive: false,
       ),
       ' ',
     )
-    .replaceAll(RegExp(r'\\s*,\\s*'), ', ')
-    .replaceAll(RegExp(r'\\s+'), ' ')
-    .replaceAll(RegExp(r'^,|,), '')
+    .replaceAll(RegExp(r'\s*,\s*'), ', ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .replaceAll(RegExp(r'^,|,$'), '')
     .trim();
 
 class PassengerMapPage extends StatefulWidget {
