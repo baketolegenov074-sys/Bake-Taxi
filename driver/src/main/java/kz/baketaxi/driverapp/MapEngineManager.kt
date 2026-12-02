@@ -251,13 +251,16 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    val distance=kotlin.math.hypot(ax+t*dx,ay+t*dy)
    if(distance<bestDistance){bestDistance=distance;bestIndex=i;bestT=t}
   }
-  if(bestDistance>25.0) return
   val a=activeRoutePoints[bestIndex];val b=activeRoutePoints[bestIndex+1]
-  val first=Point.fromLngLat(
+  val projection=Point.fromLngLat(
    a.longitude()+(b.longitude()-a.longitude())*bestT,
    a.latitude()+(b.latitude()-a.latitude())*bestT
   )
-  val remaining=ArrayList<Point>();remaining.add(first)
+  // Start at the exact current marker point; if off-route, retain a short connector
+  // to the nearest forward route segment until the reroute completes.
+  val remaining=ArrayList<Point>()
+  remaining.add(Point.fromLngLat(longitude,latitude))
+  if(bestDistance>1.0) remaining.add(projection)
   for(i in bestIndex+1 until activeRoutePoints.size) remaining.add(activeRoutePoints[i])
   if(remaining.size<2) remaining.add(activeRoutePoints.last())
   map?.getStyle{style->style.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(LineString.fromLngLats(remaining))}
