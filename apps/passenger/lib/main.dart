@@ -229,7 +229,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       'музтау': 'мустау',
     };
     corrections.forEach((wrong, right) {
-      text = text.replaceAll(RegExp('\\\\b${RegExp.escape(wrong)}\\\\b'), right);
+      text = text.replaceAll(RegExp(r'\b' + RegExp.escape(wrong) + r'\b'), right);
     });
     text = text.replaceAll(RegExp(r'\\bкок[\\s-]+сай\\b'), 'коксай');
     const kazakhToRussian = <String, String>{
