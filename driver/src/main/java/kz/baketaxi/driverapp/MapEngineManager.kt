@@ -42,8 +42,11 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  private val http=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
  private var lastPoiLoad=0L
  private var markerAnimator: ValueAnimator? = null
+ private var cameraAnimator: ValueAnimator? = null
  private var displayedGps: LatLng? = null
  private var displayedBearing: Float = 0f
+ private var smoothBearing: Float? = null
+ private var activeRoutePoints: List<Point> = emptyList()
  private var styleReady: Boolean = false
 
  private var pendingGpsCamera: LatLng? = null
@@ -98,9 +101,9 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   }
   markerAnimator?.cancel()
   val startBearing=displayedBearing
-  var bearingDelta=((normalizedBearing-startBearing+540f)%360f)-180f
+  val bearingDelta=((normalizedBearing-startBearing+540f)%360f)-180f
   val animator=ValueAnimator.ofFloat(0f,1f).apply {
-   duration=400L
+   duration=600L
    interpolator=LinearInterpolator()
    addUpdateListener { animation ->
     val fraction=animation.animatedValue as Float
@@ -141,6 +144,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))}
  }
  fun setRoute(points:List<Point>){
+  activeRoutePoints=points.toList()
   map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
  }
  fun setRouteAlternatives(
@@ -150,6 +154,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  ){
   map?.getStyle { style ->
    val main=routes.getOrNull(selectedIndex).orEmpty()
+   activeRoutePoints=main.toList()
    val mainSource=style.getSourceAs<GeoJsonSource>("route-source")
    if(main.size<2) {
     mainSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
@@ -178,7 +183,118 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  }
  fun setDestination(p:LatLng?){map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("destination-source");if(p==null)src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(p.longitude,p.latitude)))}}
  fun cameraTo(p:LatLng,zoom:Double=14.5){map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(zoom).tilt(0.0).bearing(0.0).build()),500)}
- fun follow(p:LatLng,bearing:Double){map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(18.0).tilt(48.0).bearing(bearing).build()),700)}
+ fun follow(p:LatLng,bearing:Double){
+  val location=android.location.Location("course-up").apply { latitude=p.latitude; longitude=p.longitude; speed=2f; setBearing(bearing.toFloat()) }
+  updateCourseUp(location,true)
+ }
+ 
+ /** Course-Up: the vehicle glyph stays screen-up; the map rotates underneath it. */
+ fun updateCourseUp(location:android.location.Location,enabled:Boolean){
+  if(!enabled) return
+  val routeBearing=routeBearingNear(location.latitude,location.longitude)
+  val candidate=when {
+   location.speed < 1.5f -> null
+   routeBearing != null -> routeBearing
+   location.hasBearing() -> location.bearing
+   else -> null
+  }
+  if(candidate!=null && candidate.isFinite()){
+   val normalized=((candidate%360f)+360f)%360f
+   val previous=smoothBearing
+   smoothBearing=if(previous==null) normalized else {
+    val delta=((normalized-previous+540f)%360f)-180f
+    ((previous+delta*0.38f)%360f+360f)%360f
+   }
+  }
+  val bearing=smoothBearing ?: map?.cameraPosition?.bearing?.toFloat() ?: 0f
+  trimRouteBehind(location.latitude,location.longitude)
+  val ahead=destinationPoint(location.latitude,location.longitude,bearing.toDouble(),65.0)
+  animateCourseCamera(ahead,bearing.toDouble())
+ }
+ 
+ private fun routeBearingNear(latitude:Double,longitude:Double):Float?{
+  if(activeRoutePoints.size<2) return null
+  val cosLat=kotlin.math.cos(Math.toRadians(latitude)).coerceAtLeast(0.01)
+  var bestDistance=Double.MAX_VALUE
+  var bestBearing:Float?=null
+  for(i in 0 until activeRoutePoints.lastIndex){
+   val a=activeRoutePoints[i];val b=activeRoutePoints[i+1]
+   val ax=(a.longitude()-longitude)*111320.0*cosLat
+   val ay=(a.latitude()-latitude)*110540.0
+   val bx=(b.longitude()-longitude)*111320.0*cosLat
+   val by=(b.latitude()-latitude)*110540.0
+   val dx=bx-ax;val dy=by-ay;val den=dx*dx+dy*dy
+   val t=if(den<=0.0001)0.0 else (-(ax*dx+ay*dy)/den).coerceIn(0.0,1.0)
+   val px=ax+t*dx;val py=ay+t*dy
+   val distance=kotlin.math.hypot(px,py)
+   if(distance<bestDistance){
+    bestDistance=distance
+    bestBearing=((Math.toDegrees(kotlin.math.atan2(dx,dy))+360.0)%360.0).toFloat()
+   }
+  }
+  return bestBearing?.takeIf{bestDistance<=25.0}
+ }
+ 
+ private fun trimRouteBehind(latitude:Double,longitude:Double){
+  if(activeRoutePoints.size<2) return
+  val cosLat=kotlin.math.cos(Math.toRadians(latitude)).coerceAtLeast(0.01)
+  var bestDistance=Double.MAX_VALUE;var bestIndex=0;var bestT=0.0
+  for(i in 0 until activeRoutePoints.lastIndex){
+   val a=activeRoutePoints[i];val b=activeRoutePoints[i+1]
+   val ax=(a.longitude()-longitude)*111320.0*cosLat
+   val ay=(a.latitude()-latitude)*110540.0
+   val bx=(b.longitude()-longitude)*111320.0*cosLat
+   val by=(b.latitude()-latitude)*110540.0
+   val dx=bx-ax;val dy=by-ay;val den=dx*dx+dy*dy
+   val t=if(den<=0.0001)0.0 else (-(ax*dx+ay*dy)/den).coerceIn(0.0,1.0)
+   val distance=kotlin.math.hypot(ax+t*dx,ay+t*dy)
+   if(distance<bestDistance){bestDistance=distance;bestIndex=i;bestT=t}
+  }
+  if(bestDistance>25.0) return
+  val a=activeRoutePoints[bestIndex];val b=activeRoutePoints[bestIndex+1]
+  val first=Point.fromLngLat(
+   a.longitude()+(b.longitude()-a.longitude())*bestT,
+   a.latitude()+(b.latitude()-a.latitude())*bestT
+  )
+  val remaining=ArrayList<Point>();remaining.add(first)
+  for(i in bestIndex+1 until activeRoutePoints.size) remaining.add(activeRoutePoints[i])
+  if(remaining.size<2) remaining.add(activeRoutePoints.last())
+  map?.getStyle{style->style.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(LineString.fromLngLats(remaining))}
+ }
+ 
+ private fun destinationPoint(latitude:Double,longitude:Double,bearing:Double,distanceMeters:Double):LatLng{
+  val angular=distanceMeters/6371000.0
+  val heading=Math.toRadians(bearing)
+  val lat1=Math.toRadians(latitude);val lon1=Math.toRadians(longitude)
+  val lat2=kotlin.math.asin(kotlin.math.sin(lat1)*kotlin.math.cos(angular)+kotlin.math.cos(lat1)*kotlin.math.sin(angular)*kotlin.math.cos(heading))
+  val lon2=lon1+kotlin.math.atan2(kotlin.math.sin(heading)*kotlin.math.sin(angular)*kotlin.math.cos(lat1),kotlin.math.cos(angular)-kotlin.math.sin(lat1)*kotlin.math.sin(lat2))
+  return LatLng(Math.toDegrees(lat2),Math.toDegrees(lon2))
+ }
+ 
+ private fun animateCourseCamera(target:LatLng,bearing:Double){
+  val m=map?:return
+  val start=m.cameraPosition
+  val startTarget=start.target?:target
+  val startBearing=start.bearing.toFloat()
+  val endBearing=((bearing%360.0)+360.0)%360.0
+  val delta=((endBearing-startBearing+540.0)%360.0)-180.0
+  cameraAnimator?.cancel()
+  cameraAnimator=ValueAnimator.ofFloat(0f,1f).apply{
+   duration=600L
+   interpolator=LinearInterpolator()
+   addUpdateListener{anim->
+    val f=anim.animatedValue as Float
+    val pos=LatLng(
+     startTarget.latitude+(target.latitude-startTarget.latitude)*f,
+     startTarget.longitude+(target.longitude-startTarget.longitude)*f
+    )
+    val nextBearing=((startBearing+delta*f+360f)%360f).toDouble()
+    m.moveCamera(CameraUpdateFactory.newCameraPosition(
+     CameraPosition.Builder().target(pos).zoom(18.0).tilt(45.0).bearing(nextBearing).build()
+    ))
+   }
+  }.also{it.start()}
+ }
  fun loadLogo(image:ImageView){scope.launch(Dispatchers.IO){try{
   val bytes=http.newCall(Request.Builder().url("https://www.maptoolkit.org/assets/maptoolkit-attribution.png").header("User-Agent","BAKE-Navigator/1.0").build()).execute().use{if(!it.isSuccessful)return@launch;it.body?.bytes()?:return@launch}
   val bitmap=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)?:return@launch
@@ -211,8 +327,8 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    s.addImage("bake-navigation-arrow",arrowBitmap)
    s.addSource(GeoJsonSource("gps-position-source"))
    val gpsArrowLayer = SymbolLayer("gps-position-layer","gps-position-source").withProperties(
-    iconImage("bake-navigation-arrow"),iconSize(1.0f),iconRotate(Expression.get("bearing")),
-    iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),iconAnchor(Property.ICON_ANCHOR_CENTER),
+    iconImage("bake-navigation-arrow"),iconSize(1.0f),iconRotate(0f),
+    iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_VIEWPORT),iconAnchor(Property.ICON_ANCHOR_CENTER),
     iconAllowOverlap(true),iconIgnorePlacement(true)
    )
    if (s.getLayer("building-3d") != null) s.addLayerBelow(gpsArrowLayer, "building-3d")
