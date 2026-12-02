@@ -31,7 +31,7 @@ jobs:
           cache: true
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -52,6 +52,49 @@ jobs:
       - name: Generate Android v2 project for passenger
         working-directory: apps/passenger
         run: flutter create --platforms=android --org kz.baketaxi --project-name bake_passenger .
+
+      - name: Align generated Kotlin plugin with Android dependencies
+        working-directory: apps/passenger
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          candidates = [
+              pathlib.Path("android/settings.gradle"),
+              pathlib.Path("android/settings.gradle.kts"),
+              pathlib.Path("android/build.gradle"),
+              pathlib.Path("android/build.gradle.kts"),
+          ]
+          changed = []
+          for path in candidates:
+              if not path.is_file():
+                  continue
+              source = path.read_text(encoding="utf-8")
+              updated = source
+              updated = re.sub(
+                  r'(org\\.jetbrains\\.kotlin\\.android["\\']?\\s+version\\s+["\\'])[^"\\']+',
+                  r'\\g<1>2.2.0',
+                  updated,
+              )
+              updated = re.sub(
+                  r'(ext\\.kotlin_version\\s*=\\s*["\\'])[^"\\']+',
+                  r'\\g<1>2.2.0',
+                  updated,
+              )
+              updated = re.sub(
+                  r'(kotlin_version\\s*=\\s*["\\'])[^"\\']+',
+                  r'\\g<1>2.2.0',
+                  updated,
+              )
+              if updated != source:
+                  path.write_text(updated, encoding="utf-8")
+                  changed.append(str(path))
+          if not changed:
+              raise SystemExit("Could not locate generated Kotlin Gradle plugin version")
+          print("Kotlin Gradle plugin aligned to 2.2.0 in: " + ", ".join(changed))
+          PY
 
       - name: Configure passenger Android identity and permissions
         working-directory: apps/passenger
