@@ -958,7 +958,7 @@ class MainActivity : Activity(), LocationListener {
         val active = online || isGuidanceActive || currentOrderId.isNotBlank()
         if (active) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            if (!driverServiceStarted) {
+            if (hasLocationPermission() && !driverServiceStarted) {
                 ContextCompat.startForegroundService(
                     this,
                     Intent(this, DriverForegroundService::class.java).setAction(DriverForegroundService.ACTION_START)
@@ -979,7 +979,7 @@ class MainActivity : Activity(), LocationListener {
         followControl?.text = "◎"
         followControl?.contentDescription = "Моё местоположение GPS"
         val location = lastGpsLocation ?: return
-        mapEngine.updateCourseUp(location, online || isGuidanceActive || currentOrderId.isNotBlank())
+        mapEngine.updateCourseUp(location, online || isGuidanceActive || currentOrderId.isNotBlank(), lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
     }
 
     private fun showRoute(route: NativeNavigationManager.RouteResult) {
@@ -1025,7 +1025,7 @@ class MainActivity : Activity(), LocationListener {
         updateTripChrome()
         val currentGps = lastGpsLocation
         if (currentGps != null && (isGuidanceActive || currentOrderId.isNotBlank())) {
-            mapEngine.updateCourseUp(currentGps, followGps)
+            mapEngine.updateCourseUp(currentGps, followGps, lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
         } else {
             mapEngine.cameraTo(points.first(), 15.5)
         }
@@ -1038,7 +1038,7 @@ class MainActivity : Activity(), LocationListener {
         navigationCard.visibility = View.VISIBLE
         updateTripChrome()
         lastGpsLocation?.let { location ->
-            mapEngine.updateCourseUp(location, followGps)
+            mapEngine.updateCourseUp(location, followGps, lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
             updateNavigationGuidance(location)
         }
     }
@@ -2387,7 +2387,7 @@ class MainActivity : Activity(), LocationListener {
             requestValhallaRoadSnap(location)
         }
         if (followGps && (online || isGuidanceActive || currentOrderId.isNotBlank())) {
-            mapEngine.updateCourseUp(location, true)
+            mapEngine.updateCourseUp(location, true, lastRoadSnappedLocation?.let { LatLng(it.latitude, it.longitude) })
         }
         checkOffRouteAndReroute(location)
         pendingOrderTarget?.let { target ->
@@ -2519,7 +2519,10 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == permissionCode && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) startLocationUpdates()
+        if (requestCode == permissionCode && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
+            startLocationUpdates()
+            syncDriverForegroundService()
+        }
     }
 
     override fun onStart() { super.onStart(); mapView.onStart(); if (hasLocationPermission()) startLocationUpdates() }
