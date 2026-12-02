@@ -6,6 +6,9 @@ on:
       - flutter-migration
     paths-ignore:
       - '.github/workflows/analyze-passenger.yml'
+      - 'apps/passenger/**'
+      - '.github/workflows/build.yml'
+      - '.github/workflows/build-passenger.yml'
     tags:
       - 'v*'
   pull_request:
