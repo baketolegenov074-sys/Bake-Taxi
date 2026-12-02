@@ -2214,7 +2214,7 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
               ...[
                 const SizedBox(height: 3),
                 Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF8994A1),
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF8994A1),
                         fontWeight: FontWeight.w500)),
               ],
             ]),
