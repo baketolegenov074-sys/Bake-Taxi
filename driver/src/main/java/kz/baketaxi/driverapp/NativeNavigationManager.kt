@@ -69,6 +69,20 @@ class NativeNavigationManager(context: Context) {
         return isShymkentText(locality)
     }
 
+    private fun addressValue(address: JSONObject, vararg keys: String): String =
+        keys.firstNotNullOfOrNull { key ->
+            address.optString(key).takeIf { it.isNotBlank() && it != "null" }
+        }.orEmpty()
+
+    private fun shortAddress(address: JSONObject, fallback: String = ""): String {
+        val road = addressValue(address, "road", "street")
+        val locality = addressValue(address, "suburb", "neighbourhood", "quarter", "residential")
+        val house = addressValue(address, "house_number")
+        val base = road.ifBlank { locality }.ifBlank { fallback }
+        if (base.isBlank()) return house
+        return if (house.isNotBlank() && !base.endsWith(house)) "$base, $house" else base
+    }
+
     private fun nominatimAddressText(item: JSONObject): String {
         val address = item.optJSONObject("address") ?: JSONObject()
         return listOf(
@@ -77,6 +91,29 @@ class NativeNavigationManager(context: Context) {
             address.optString("county"), address.optString("state"),
             address.optString("state_district"), item.optString("display_name")
         ).filter { it.isNotBlank() && it != "null" }.joinToString(" ")
+    }
+
+    /** Returns a compact street/house label; never exposes Nominatim display_name. */
+    fun reverseGeocode(latitude: Double, longitude: Double): String? {
+        if (!latitude.isFinite() || !longitude.isFinite() ||
+            latitude !in -90.0..90.0 || longitude !in -180.0..180.0
+        ) return null
+        val url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2" +
+            "&lat=$latitude&lon=$longitude&zoom=18&addressdetails=1"
+        return http.newCall(
+            Request.Builder().url(url)
+                .header("User-Agent", "BAKETaxiDriver/1.0")
+                .header("Accept", "application/json")
+                .header("Accept-Language", "ru")
+                .build()
+        ).execute().use { response ->
+            if (!response.isSuccessful) throw java.io.IOException("Nominatim reverse HTTP " + response.code)
+            val body = response.body?.string() ?: throw java.io.IOException("Пустой ответ Nominatim reverse")
+            val item = JSONObject(body)
+            val address = item.optJSONObject("address") ?: JSONObject()
+            shortAddress(address)
+                .takeIf { it.isNotBlank() }
+        }
     }
 
     /**
@@ -140,12 +177,18 @@ class NativeNavigationManager(context: Context) {
                     if (!lat.isFinite() || !lon.isFinite() || !insideShymkentBox(lat, lon)) continue
                     val props = feature.optJSONObject("properties") ?: JSONObject()
                     if (!photonIsShymkent(props)) continue
-                    val labelParts = listOf(
-                        props.optString("name"), props.optString("street"),
-                        props.optString("housenumber"), props.optString("district"),
-                        props.optString("city"), props.optString("state")
-                    ).filter { it.isNotBlank() && it != "null" }.distinct()
-                    add(Place(labelParts.joinToString(", ").ifBlank { query }, lat, lon))
+                    val street = addressValue(props, "street").ifBlank {
+                        addressValue(props, "name")
+                    }
+                    val house = addressValue(props, "housenumber", "house_number")
+                    val locality = addressValue(props, "district", "suburb", "locality")
+                    val label = when {
+                        street.isNotBlank() && house.isNotBlank() -> "$street, $house"
+                        street.isNotBlank() -> street
+                        locality.isNotBlank() -> locality
+                        else -> query
+                    }
+                    add(Place(label, lat, lon))
                 }
             }
         }
@@ -172,7 +215,8 @@ class NativeNavigationManager(context: Context) {
                     val lon = item.optString("lon").toDoubleOrNull() ?: continue
                     if (!lat.isFinite() || !lon.isFinite() || !insideShymkentBox(lat, lon)) continue
                     if (!isShymkentText(nominatimAddressText(item))) continue
-                    val label = item.optString("display_name").takeIf { it.isNotBlank() } ?: query
+                    val address = item.optJSONObject("address") ?: JSONObject()
+                    val label = shortAddress(address).ifBlank { query }
                     add(Place(label, lat, lon))
                 }
             }
@@ -204,7 +248,7 @@ class NativeNavigationManager(context: Context) {
                         address.optString("state_district"), item.optString("display_name")
                     ).joinToString(" ")
                     if (!isTurkestanRegionText(region) || isShymkentText(region)) continue
-                    val label = item.optString("display_name").takeIf { it.isNotBlank() } ?: query
+                    val label = shortAddress(address).ifBlank { query }
                     add(Place(label, lat, lon))
                 }
             }
