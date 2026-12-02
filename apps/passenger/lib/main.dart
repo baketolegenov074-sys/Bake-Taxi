@@ -78,6 +78,17 @@ class PlaceResult {
   final String subtitle;
 }
 
+// Verified fixed Shymkent POIs. Remaining user-entered names are resolved by Nominatim.
+const _shymkentLandmarks = <({List<String> aliases, String title, LatLng point, String subtitle})>[
+  (aliases: ['аэропорт', 'аэропорт шымкент', 'аэровокзал', 'shymkent airport'], title: 'Аэропорт Шымкент', point: LatLng(42.36505, 69.47549), subtitle: 'Международный аэропорт'),
+  (aliases: ['жд вокзал', 'ж д вокзал', 'железнодорожный вокзал', 'вокзал шымкент'], title: 'Железнодорожный вокзал', point: LatLng(42.29871, 69.61030), subtitle: 'Ж/д станция Шымкент'),
+  (aliases: ['мега', 'мега планет', 'mega planet', 'мега центр'], title: 'Mega Planet', point: LatLng(42.31940, 69.59599), subtitle: 'ТРЦ, проспект Тауке хана'),
+  (aliases: ['нурсат', 'нурсәт', 'нурсат микрорайон', 'микрорайон нурсат'], title: 'Микрорайон Нурсат', point: LatLng(42.361726, 69.628786), subtitle: 'Шымкент'),
+  (aliases: ['шымкент сити', 'shymkent city', 'шымсити'], title: 'Шымкент Сити', point: LatLng(42.40136, 69.62316), subtitle: 'Микрорайон Шымкент Сити'),
+  (aliases: ['фиркан', 'firkan', 'фиркан city'], title: 'Фиркан city', point: LatLng(42.30462, 69.64740), subtitle: 'Торговый центр'),
+  (aliases: ['шымкент', 'центр шымкента', 'центр города'], title: 'Шымкент', point: LatLng(42.31470, 69.58830), subtitle: 'Центр города'),
+];
+
 class RouteAddressSelection {
   const RouteAddressSelection({required this.destination, required this.place});
   final bool destination;
@@ -328,6 +339,15 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   Future<List<PlaceResult>> _fetchAddressSuggestions(String query) async {
     final searchText = _normalizeShymkentQuery(query.trim());
     if (searchText.length < 2) return const [];
+    final localMatches = _shymkentLandmarks.where((place) =>
+      place.aliases.any((alias) {
+        final normalizedAlias = _normalizeShymkentQuery(alias);
+        return normalizedAlias.startsWith(searchText) ||
+            (searchText.length >= 4 && normalizedAlias.contains(searchText));
+      })
+    ).map((place) => PlaceResult(
+      place.title, place.point, subtitle: place.subtitle,
+    )).toList(growable: false);
 
     const headers = {
       'User-Agent': 'BakeTaxiPassenger/1.0 (address search)',
@@ -525,7 +545,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     if (results.isEmpty) {
       results.addAll(await photonSearch(searchText));
     }
-    return unique(results).take(12).toList(growable: false);
+    return unique([...localMatches, ...results]).take(12).toList(growable: false);
   }
 
       Future<PlaceResult?> _geocode(String query, {bool preferShymkent = false}) async {
