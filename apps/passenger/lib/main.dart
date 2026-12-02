@@ -532,21 +532,19 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           .map((word) => word.trim())
           .where((word) => word.length >= 2)
           .toList(growable: false);
-      final partQueries = <String>[];
-      for (var i = 0; i < words.length; i++) {
-        final part = words[i];
-        if (!partQueries.contains(part)) partQueries.add(part);
-        if (i + 1 < words.length) {
-          final pair = '${words[i]} ${words[i + 1]}';
-          if (!partQueries.contains(pair)) partQueries.add(pair);
+      final partQueries = <String>[...words];
+      for (var i = 0; i + 1 < words.length; i++) {
+        final pair = '${words[i]} ${words[i + 1]}';
+        if (pair != searchText && !partQueries.contains(pair)) {
+          partQueries.add(pair);
         }
       }
-      // Public Nominatim policy: keep requests sequential and at least
-      // one second apart instead of firing parallel geocoding requests.
-      for (final part in partQueries.take(4)) {
-        if (results.isNotEmpty) break;
-        results.addAll(await nominatimSearch(part));
-        if (results.isEmpty) {
+      // Query every meaningful word and merge results. Keep requests
+      // sequential to respect the public Nominatim one-request/second policy.
+      final queries = partQueries.take(5).toList(growable: false);
+      for (var i = 0; i < queries.length; i++) {
+        results.addAll(await nominatimSearch(queries[i]));
+        if (i + 1 < queries.length) {
           await Future<void>.delayed(const Duration(milliseconds: 1100));
         }
       }
