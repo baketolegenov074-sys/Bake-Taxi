@@ -958,6 +958,10 @@ class MainActivity : Activity(), LocationListener {
         val active = online || isGuidanceActive || currentOrderId.isNotBlank()
         if (active) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (locationUpdatesStarted) {
+                locationManager?.removeUpdates(this)
+                locationUpdatesStarted = false
+            }
             if (hasLocationPermission() && !driverServiceStarted) {
                 ContextCompat.startForegroundService(
                     this,
@@ -971,6 +975,7 @@ class MainActivity : Activity(), LocationListener {
                 stopService(Intent(this, DriverForegroundService::class.java))
                 driverServiceStarted = false
             }
+            if (!locationUpdatesStarted && hasLocationPermission()) startLocationUpdates()
         }
     }
 
@@ -2330,6 +2335,10 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun startLocationUpdates() {
+        if (online || isGuidanceActive || currentOrderId.isNotBlank()) {
+            syncDriverForegroundService()
+            return
+        }
         if (locationUpdatesStarted) return
         try {
             val manager = locationManager ?: return
