@@ -30,6 +30,14 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Get passenger dependencies
+        working-directory: apps/passenger
+        run: flutter pub get
+
+      - name: Analyze passenger app
+        working-directory: apps/passenger
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
+
       - name: Generate Android v2 project for passenger
         working-directory: apps/passenger
         run: flutter create --platforms=android --org kz.baketaxi --project-name bake_passenger .
@@ -111,14 +119,6 @@ jobs:
                   target.unlink()
           print("Passenger launcher icon prepared.")
           PY
-
-      - name: Get passenger dependencies
-        working-directory: apps/passenger
-        run: flutter pub get
-
-      - name: Analyze passenger app
-        working-directory: apps/passenger
-        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
 
       - name: Build ClientTaxi.apk
         working-directory: apps/passenger
