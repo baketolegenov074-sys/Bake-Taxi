@@ -533,11 +533,14 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           if (!partQueries.contains(pair)) partQueries.add(pair);
         }
       }
-      final partialGroups = await Future.wait(
-        partQueries.take(6).map(nominatimSearch),
-      );
-      for (final group in partialGroups) {
-        results.addAll(group);
+      // Public Nominatim policy: keep requests sequential and at least
+      // one second apart instead of firing parallel geocoding requests.
+      for (final part in partQueries.take(4)) {
+        if (results.isNotEmpty) break;
+        results.addAll(await nominatimSearch(part));
+        if (results.isEmpty) {
+          await Future<void>.delayed(const Duration(milliseconds: 1100));
+        }
       }
     }
 
