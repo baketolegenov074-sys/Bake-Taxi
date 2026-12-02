@@ -53,50 +53,6 @@ jobs:
         working-directory: apps/passenger
         run: flutter create --platforms=android --org kz.baketaxi --project-name bake_passenger .
 
-      - name: Align generated Kotlin plugin with Android dependencies
-        working-directory: apps/passenger
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import pathlib
-          import re
-
-          candidates = [
-              pathlib.Path("android/settings.gradle"),
-              pathlib.Path("android/settings.gradle.kts"),
-              pathlib.Path("android/build.gradle"),
-              pathlib.Path("android/build.gradle.kts"),
-          ]
-          changed = []
-          for path in candidates:
-              if not path.is_file():
-                  continue
-              source = path.read_text(encoding="utf-8")
-              updated = source
-              updated, kotlin_count = re.subn(
-                  r'(org\.jetbrains\.kotlin\.android["\']?\s*\)?\s+version\s+["\'])[^"\']+(["\'])',
-                  r'\g<1>2.2.0\g<2>',
-                  updated,
-                  count=1,
-              )
-              updated = re.sub(
-                  r'(ext\.kotlin_version\s*=\s*["\'])[^"\']+',
-                  lambda match: match.group(1) + "2.2.0",
-                  updated,
-              )
-              updated = re.sub(
-                  r'(kotlin_version\s*=\s*["\'])[^"\']+',
-                  lambda match: match.group(1) + "2.2.0",
-                  updated,
-              )
-              if updated != source:
-                  path.write_text(updated, encoding="utf-8")
-                  changed.append(str(path))
-          if not changed or kotlin_count != 1:
-              raise SystemExit("Could not locate generated Kotlin Gradle plugin version in settings.gradle")
-          print("Kotlin Gradle plugin aligned to 2.2.0 in: " + ", ".join(changed))
-          PY
-
       - name: Configure passenger Android identity and permissions
         working-directory: apps/passenger
         shell: bash
