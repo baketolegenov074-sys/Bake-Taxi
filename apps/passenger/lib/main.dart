@@ -393,6 +393,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         final district = _cleanRouteAddressPart(properties['district']?.toString() ??
             properties['locality']?.toString() ??
             properties['suburb']?.toString() ?? '');
+        final city = _cleanRouteAddressPart(properties['city']?.toString() ??
+            properties['town']?.toString() ??
+            properties['village']?.toString() ??
+            properties['county']?.toString() ?? '');
+        final countryCode = properties['countrycode']?.toString().toUpperCase();
+        if (countryCode != 'KZ') continue;
         final displayName = _cleanRouteAddressPart(
             properties['display_name']?.toString() ?? '');
         final streetWithHouse = [street, house]
@@ -402,16 +408,22 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             : (streetWithHouse.isNotEmpty
                 ? streetWithHouse
                 : (district.isNotEmpty ? district : displayName));
-        final subtitle = district.isNotEmpty && district != title
+        final point = LatLng(lat, lon);
+        final detail = district.isNotEmpty && district != title
             ? district
             : (streetWithHouse.isNotEmpty && streetWithHouse != title
-                ? streetWithHouse : 'Шымкент');
+                ? streetWithHouse : '');
+        final isIntercity = const Distance().as(
+              LengthUnit.Kilometer, _shymkent, point) > 35.0;
+        final subtitle = isIntercity && city.isNotEmpty
+            ? 'г. $city${detail.isNotEmpty ? ' • $detail' : ''}'
+            : (detail.isNotEmpty ? detail : 'Шымкент');
 
         if (title.trim().isNotEmpty) {
           output.add(PlaceResult(
             title.trim(),
-            LatLng(lat, lon),
-            subtitle: subtitle.trim().isEmpty ? 'Шымкент' : subtitle.trim(),
+            point,
+            subtitle: subtitle.trim(),
           ));
         }
       }
@@ -449,6 +461,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         final district = firstAddressValue([
           'suburb', 'city_district', 'quarter', 'neighbourhood',
         ]);
+        final city = firstAddressValue([
+          'city', 'town', 'village', 'municipality', 'hamlet', 'county',
+        ]);
         final displayName = _cleanRouteAddressPart(
             item['display_name']?.toString() ?? '');
         final streetWithHouse = [road, house]
@@ -458,15 +473,21 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             : (streetWithHouse.isNotEmpty
                 ? streetWithHouse
                 : (district.isNotEmpty ? district : displayName));
-        final subtitle = district.isNotEmpty && district != title
+        final point = LatLng(lat, lon);
+        final detail = district.isNotEmpty && district != title
             ? district
-            : (road.isNotEmpty && road != title ? road : 'Шымкент');
+            : (road.isNotEmpty && road != title ? road : '');
+        final isIntercity = const Distance().as(
+              LengthUnit.Kilometer, _shymkent, point) > 35.0;
+        final subtitle = isIntercity && city.isNotEmpty
+            ? 'г. $city${detail.isNotEmpty ? ' • $detail' : ''}'
+            : (detail.isNotEmpty ? detail : 'Шымкент');
 
         if (title.trim().isNotEmpty) {
           output.add(PlaceResult(
             title.trim(),
-            LatLng(lat, lon),
-            subtitle: subtitle.trim().isEmpty ? 'Шымкент' : subtitle.trim(),
+            point,
+            subtitle: subtitle.trim(),
           ));
         }
       }
@@ -494,12 +515,13 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     Future<List<PlaceResult>> nominatimSearch(String text) async {
       try {
         final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-          'q': '$text, Шымкент, Казахстан',
+          'q': '$text, Казахстан',
           'format': 'jsonv2',
           'limit': '12',
           'countrycodes': 'kz',
+          // Shymkent is a search bias, not a hard boundary: intercity
+          // destinations throughout Kazakhstan must remain discoverable.
           'viewbox': '69.35,42.50,69.85,42.15',
-          'bounded': '1',
           'addressdetails': '1',
           'accept-language': 'ru',
         });
@@ -2099,8 +2121,22 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
       try {
         final values = await widget.searchSuggestions(query);
         if (!mounted || requestId != _requestId) return;
+        final origin = widget.passengerLocation() ??
+            const LatLng(42.3154, 69.5869);
+        final results = values.where((item) {
+          final distanceKm = const Distance().as(
+            LengthUnit.Kilometer, origin, item.point);
+          return distanceKm <= 250.0;
+        }).toList(growable: true);
+        results.sort((a, b) {
+          final distanceA = const Distance().as(
+            LengthUnit.Kilometer, origin, a.point);
+          final distanceB = const Distance().as(
+            LengthUnit.Kilometer, origin, b.point);
+          return distanceA.compareTo(distanceB);
+        });
         setState(() {
-          _suggestions = values;
+          _suggestions = results.take(12).toList(growable: false);
           _loading = false;
         });
       } catch (_) {
@@ -2241,10 +2277,10 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
     final subtitle = place.subtitle.trim().isNotEmpty && place.subtitle.trim() != title
         ? place.subtitle.trim()
         : 'Шымкент';
-    final origin = widget.passengerLocation();
-    final distanceKm = origin == null
-        ? null
-        : const Distance().as(LengthUnit.Kilometer, origin, place.point);
+    final origin = widget.passengerLocation() ??
+        const LatLng(42.3154, 69.5869);
+    final distanceKm = const Distance().as(
+        LengthUnit.Kilometer, origin, place.point);
     return InkWell(
       onTap: () => _select(place),
       child: Padding(
