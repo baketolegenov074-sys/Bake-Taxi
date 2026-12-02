@@ -72,10 +72,30 @@ String _shortNominatimAddress(Map<String, dynamic> data) {
 }
 
 class PlaceResult {
-  const PlaceResult(this.title, this.point);
+  const PlaceResult(this.title, this.point, {this.subtitle = ''});
   final String title;
   final LatLng point;
+  final String subtitle;
 }
+
+class RouteAddressSelection {
+  const RouteAddressSelection({required this.destination, required this.place});
+  final bool destination;
+  final PlaceResult place;
+}
+
+String _cleanRouteAddressPart(String value) => value
+    .replaceAll(
+      RegExp(
+        r'\\s*,?\\s*(Каратауский район|Абайский район|Енбекшинский район|Аль-Фарабийский район|Туранский район|Шымкент|Казахстан)\\s*',
+        caseSensitive: false,
+      ),
+      ' ',
+    )
+    .replaceAll(RegExp(r'\\s*,\\s*'), ', ')
+    .replaceAll(RegExp(r'\\s+'), ' ')
+    .replaceAll(RegExp(r'^,|,$'), '')
+    .trim();
 
 class PassengerMapPage extends StatefulWidget {
   const PassengerMapPage({
@@ -134,11 +154,6 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   LatLng? _passengerLocation;
   bool _locationPermissionReady = false;
   bool _hasCenteredOnLocation = false;
-  Timer? _suggestionDebounce;
-  List<PlaceResult> _addressSuggestions = const [];
-  bool? _activeSuggestionDestination;
-  bool _loadingSuggestions = false;
-  int _suggestionRequestId = 0;
   int _routeRequestId = 0;
   int _tripResetGeneration = 0;
 
@@ -183,7 +198,6 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _note.dispose();
     _orderRefreshTimer?.cancel();
     _driverMarkerController.dispose();
-    _suggestionDebounce?.cancel();
     _locationSubscription?.cancel();
     super.dispose();
   }
@@ -302,230 +316,140 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     ).hasMatch(value) && !value.contains('шымкент');
   }
 
-  void _onAddressChanged(String query, {required bool destination}) {
-    _suggestionDebounce?.cancel();
-    final requestId = ++_suggestionRequestId;
-    if (query.trim().length < 2) {
-      setState(() {
-        _addressSuggestions = const [];
-        _activeSuggestionDestination = null;
-        _loadingSuggestions = false;
-      });
-      return;
-    }
-    setState(() {
-      _activeSuggestionDestination = destination;
-      _addressSuggestions = const [];
-      _loadingSuggestions = true;
-    });
-    _suggestionDebounce = Timer(const Duration(milliseconds: 350), () async {
-      const headers = {
-        'User-Agent': 'BakeTaxiPassenger/1.0',
-        'Accept': 'application/json',
+  Future<List<PlaceResult>> _fetchAddressSuggestions(String query) async {
+    const headers = {
+      'User-Agent': 'BakeTaxiPassenger/1.0',
+      'Accept': 'application/json',
+    };
+    final cleanedQuery = query.trim();
+    if (cleanedQuery.length < 2) return const [];
+    final center = _shymkent;
+    final localOnly = !_hasExplicitOtherCity(cleanedQuery);
+    final suggestions = <PlaceResult>[];
+    try {
+      final params = <String, String>{
+        'q': cleanedQuery,
+        'limit': '20',
+        'lang': 'ru',
+        'lat': center.latitude.toString(),
+        'lon': center.longitude.toString(),
+        'zoom': '14',
+        'location_bias_scale': '0.1',
+        if (localOnly) 'countrycode': 'KZ',
+        if (localOnly) 'bbox': '68.5,41.5,70.8,43.2',
       };
-      final center = _shymkent;
-      final localOnly = !_hasExplicitOtherCity(query);
-      try {
-        final params = <String, String>{
-          'q': query.trim(),
-          'limit': '20',
-          'lang': 'ru',
-          'lat': center.latitude.toString(),
-          'lon': center.longitude.toString(),
-          'zoom': '14',
-          'location_bias_scale': '0.1',
-          if (localOnly) 'countrycode': 'KZ',
-          if (localOnly) 'bbox': '68.5,41.5,70.8,43.2',
-        };
-        final uri = Uri.https('photon.komoot.io', '/api/', params);
-        final response = await http.get(uri, headers: headers)
-            .timeout(const Duration(seconds: 8));
-        final suggestions = <PlaceResult>[];
-        if (response.statusCode == 200) {
-          final collection = jsonDecode(response.body) as Map<String, dynamic>;
-          final features = collection['features'] as List<dynamic>? ?? const [];
-          for (final raw in features) {
-            if (raw is! Map<String, dynamic>) continue;
-            final geometry = raw['geometry'] as Map<String, dynamic>?;
-            final coordinates = geometry?['coordinates'] as List<dynamic>?;
-            final properties = raw['properties'] as Map<String, dynamic>? ?? {};
-            if (coordinates == null || coordinates.length < 2) continue;
-            final lon = (coordinates[0] as num).toDouble();
-            final lat = (coordinates[1] as num).toDouble();
-            if (!lat.isFinite || !lon.isFinite ||
-                lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
-            if (localOnly &&
-                !(lat >= 41.5 && lat <= 43.2 && lon >= 68.5 && lon <= 70.8)) {
-              continue;
-            }
-            final name = properties['name']?.toString();
-            final street = properties['street']?.toString();
-            final house = properties['housenumber']?.toString();
-            final district = properties['district']?.toString() ??
+      final uri = Uri.https('photon.komoot.io', '/api/', params);
+      final response = await http.get(uri, headers: headers)
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 200) {
+        final collection = jsonDecode(response.body) as Map<String, dynamic>;
+        final features = collection['features'] as List<dynamic>? ?? const [];
+        for (final raw in features) {
+          if (raw is! Map<String, dynamic>) continue;
+          final geometry = raw['geometry'] as Map<String, dynamic>?;
+          final coordinates = geometry?['coordinates'] as List<dynamic>?;
+          final properties = raw['properties'] as Map<String, dynamic>? ?? {};
+          if (coordinates == null || coordinates.length < 2) continue;
+          final lon = (coordinates[0] as num).toDouble();
+          final lat = (coordinates[1] as num).toDouble();
+          if (!lat.isFinite || !lon.isFinite ||
+              lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+          if (localOnly &&
+              !(lat >= 41.5 && lat <= 43.2 && lon >= 68.5 && lon <= 70.8)) continue;
+          final name = _cleanRouteAddressPart(properties['name']?.toString() ?? '');
+          final street = _cleanRouteAddressPart(properties['street']?.toString() ?? '');
+          final house = properties['housenumber']?.toString().trim() ?? '';
+          final district = _cleanRouteAddressPart(
+            properties['district']?.toString() ??
                 properties['locality']?.toString() ??
-                properties['suburb']?.toString();
-            final city = properties['city']?.toString() ??
-                properties['town']?.toString() ??
-                properties['village']?.toString();
-            final parts = <String>[
-              if (name != null && name.isNotEmpty) name,
-              if (street != null && street.isNotEmpty)
-                '$street${house == null || house.isEmpty ? '' : ' $house'}',
-              if (district != null && district.isNotEmpty) district,
-              if (city != null && city.isNotEmpty) city,
-              if (properties['country']?.toString().isNotEmpty ?? false)
-                properties['country'].toString(),
-            ];
-            final title = parts.toSet().join(', ');
-            if (title.isEmpty) continue;
-            if (!suggestions.any((item) =>
-                item.point.latitude == lat && item.point.longitude == lon)) {
-              suggestions.add(PlaceResult(title, LatLng(lat, lon)));
-            }
-          }
-        }
-        // Supplement short Photon lists with Nominatim address matches.
-        if (suggestions.length < 6) {
-          try {
-            final nominatimParams = <String, String>{
-              'q': query.trim(),
-              'format': 'jsonv2',
-              'limit': '10',
-              'addressdetails': '1',
-              'accept-language': 'ru,kk',
-              if (localOnly) 'countrycodes': 'kz',
-              if (localOnly) 'viewbox': '68.5,43.2,70.8,41.5',
-              if (localOnly) 'bounded': '1',
-            };
-            final nominatimUri = Uri.https('nominatim.openstreetmap.org', '/search', nominatimParams);
-            final nominatimResponse = await http.get(nominatimUri, headers: headers)
-                .timeout(const Duration(seconds: 9));
-            if (nominatimResponse.statusCode == 200) {
-              final results = jsonDecode(nominatimResponse.body) as List<dynamic>;
-              for (final raw in results) {
-                if (raw is! Map<String, dynamic>) continue;
-                final lat = double.tryParse(raw['lat']?.toString() ?? '');
-                final lon = double.tryParse(raw['lon']?.toString() ?? '');
-                if (lat == null || lon == null || !lat.isFinite || !lon.isFinite) continue;
-                if (localOnly && !(lat >= 41.5 && lat <= 43.2 && lon >= 68.5 && lon <= 70.8)) continue;
-                final address = raw['address'] as Map<String, dynamic>? ?? {};
-                final road = address['road'] ?? address['pedestrian'] ?? address['residential'] ??
-                    address['living_street'] ?? address['service'] ?? address['unclassified'] ??
-                    address['tertiary'] ?? address['secondary'] ?? address['primary'];
-                final house = address['house_number'];
-                final locality = address['suburb'] ?? address['city_district'] ??
-                    address['quarter'] ?? address['neighbourhood'];
-                final city = address['city'] ?? address['town'] ?? address['village'] ?? address['municipality'];
-                final display = raw['display_name']?.toString();
-                final title = <String>[
-                  if (raw['name'] != null && raw['name'].toString().trim().isNotEmpty) raw['name'].toString(),
-                  if (road != null) road.toString() + (house == null ? '' : ' ' + house.toString()),
-                  if (locality != null) locality.toString(),
-                  if (city != null) city.toString(),
-                  if (address['country'] != null) address['country'].toString(),
-                ].toSet().join(', ');
-                final resolvedTitle = title.isNotEmpty ? title : (display ?? query.trim());
-                final duplicate = suggestions.any((item) =>
-                    item.point.latitude.toStringAsFixed(4) == lat.toStringAsFixed(4) &&
-                    item.point.longitude.toStringAsFixed(4) == lon.toStringAsFixed(4));
-                if (!duplicate) suggestions.add(PlaceResult(resolvedTitle, LatLng(lat, lon)));
-              }
-            }
-          } catch (_) {
-            // Keep Photon results if Nominatim is unavailable.
-          }
-        }
-        if (!mounted || requestId != _suggestionRequestId) return;
-        setState(() {
-          _addressSuggestions = suggestions.take(12).toList(growable: false);
-          _loadingSuggestions = false;
-        });
-      } catch (_) {
-        if (!mounted || requestId != _suggestionRequestId) return;
-        setState(() {
-          _addressSuggestions = const [];
-          _loadingSuggestions = false;
-        });
-      }
-    });
-  }
-
-  Widget _suggestionsPanel({required bool destination}) {
-    if (_activeSuggestionDestination != destination) return const SizedBox.shrink();
-    if (_loadingSuggestions) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 12),
-        child: Center(child: SizedBox(
-          width: 20, height: 20,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        )),
-      );
-    }
-    if (_addressSuggestions.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.fromLTRB(42, 8, 8, 10),
-        child: Text('Адреса не найдены. Продолжайте ввод или проверьте написание.',
-            style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
-      );
-    }
-    return Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.40),
-      margin: const EdgeInsets.only(bottom: 7, left: 34, right: 4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: const [BoxShadow(
-          color: Color(0x14000000), blurRadius: 8, offset: Offset(0, 3),
-        )],
-      ),
-      child: ListView.separated(
-        shrinkWrap: true,
-        padding: EdgeInsets.zero,
-        itemCount: _addressSuggestions.length,
-        separatorBuilder: (_, __) => const Divider(height: 1),
-        itemBuilder: (context, index) {
-          final item = _addressSuggestions[index];
-          return InkWell(
-            onTap: () => _selectAddressSuggestion(item, destination: destination),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Icon(destination ? Icons.location_on_outlined : Icons.trip_origin,
-                    size: 19, color: destination
-                        ? const Color(0xFFD83232) : const Color(0xFF159447)),
-                const SizedBox(width: 9),
-                Expanded(child: Text(
-                  item.title,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13, height: 1.25,
-                      fontWeight: FontWeight.w600),
-                )),
-              ]),
-            ),
+                properties['suburb']?.toString() ?? '',
           );
-        },
-      ),
-    );
-  }
-
-  void _selectAddressSuggestion(PlaceResult result, {required bool destination}) {
-    setState(() {
-      if (destination) {
-        _to.text = result.title;
-        _toPoint = result.point;
-      } else {
-        _from.text = result.title;
-        _fromPoint = result.point;
+          final streetLine = [street, house].where((part) => part.isNotEmpty).join(', ');
+          final title = name.isNotEmpty ? name : (streetLine.isNotEmpty ? streetLine : district);
+          final subtitle = name.isNotEmpty ? streetLine : district;
+          if (title.isEmpty) continue;
+          if (!suggestions.any((item) =>
+              item.point.latitude.toStringAsFixed(5) == lat.toStringAsFixed(5) &&
+              item.point.longitude.toStringAsFixed(5) == lon.toStringAsFixed(5))) {
+            suggestions.add(PlaceResult(
+              title,
+              LatLng(lat, lon),
+              subtitle: subtitle == title ? '' : subtitle,
+            ));
+          }
+        }
       }
-      _addressSuggestions = const [];
-      _activeSuggestionDestination = null;
-      _loadingSuggestions = false;
-    });
-    _suggestionDebounce?.cancel();
-    _map.move(result.point, 15);
-    _buildRoute();
+    } catch (_) {
+      // Nominatim below remains a fallback when Photon is unavailable.
+    }
+
+    if (suggestions.length < 6) {
+      try {
+        final nominatimParams = <String, String>{
+          'q': cleanedQuery,
+          'format': 'jsonv2',
+          'limit': '10',
+          'addressdetails': '1',
+          'accept-language': 'ru,kk',
+          if (localOnly) 'countrycodes': 'kz',
+          if (localOnly) 'viewbox': '68.5,43.2,70.8,41.5',
+          if (localOnly) 'bounded': '1',
+        };
+        final uri = Uri.https('nominatim.openstreetmap.org', '/search', nominatimParams);
+        final response = await http.get(uri, headers: headers)
+            .timeout(const Duration(seconds: 9));
+        if (response.statusCode == 200) {
+          final results = jsonDecode(response.body) as List<dynamic>;
+          for (final raw in results) {
+            if (raw is! Map<String, dynamic>) continue;
+            final lat = double.tryParse(raw['lat']?.toString() ?? '');
+            final lon = double.tryParse(raw['lon']?.toString() ?? '');
+            if (lat == null || lon == null || !lat.isFinite || !lon.isFinite) continue;
+            if (localOnly &&
+                !(lat >= 41.5 && lat <= 43.2 && lon >= 68.5 && lon <= 70.8)) continue;
+            final address = raw['address'] as Map<String, dynamic>? ?? {};
+            final road = _cleanRouteAddressPart(
+              address['road']?.toString() ??
+                  address['pedestrian']?.toString() ??
+                  address['residential']?.toString() ??
+                  address['living_street']?.toString() ??
+                  address['service']?.toString() ??
+                  address['unclassified']?.toString() ??
+                  address['tertiary']?.toString() ??
+                  address['secondary']?.toString() ??
+                  address['primary']?.toString() ?? '',
+            );
+            final house = address['house_number']?.toString().trim() ?? '';
+            final locality = _cleanRouteAddressPart(
+              address['suburb']?.toString() ??
+                  address['city_district']?.toString() ??
+                  address['quarter']?.toString() ??
+                  address['neighbourhood']?.toString() ?? '',
+            );
+            final name = _cleanRouteAddressPart(raw['name']?.toString() ?? '');
+            final streetLine = [road, house].where((part) => part.isNotEmpty).join(', ');
+            final title = name.isNotEmpty
+                ? name
+                : (streetLine.isNotEmpty ? streetLine : locality);
+            final subtitle = name.isNotEmpty ? streetLine : locality;
+            if (title.isEmpty) continue;
+            final duplicate = suggestions.any((item) =>
+                item.point.latitude.toStringAsFixed(4) == lat.toStringAsFixed(4) &&
+                item.point.longitude.toStringAsFixed(4) == lon.toStringAsFixed(4));
+            if (!duplicate) {
+              suggestions.add(PlaceResult(
+                title,
+                LatLng(lat, lon),
+                subtitle: subtitle == title ? '' : subtitle,
+              ));
+            }
+          }
+        }
+      } catch (_) {
+        // Keep Photon matches if Nominatim is unavailable.
+      }
+    }
+    return suggestions.take(12).toList(growable: false);
   }
 
   Future<PlaceResult?> _geocode(String query, {bool preferShymkent = false}) async {
@@ -910,13 +834,13 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
   }
 
-  Future<void> _openMapPicker({required bool destination}) async {
+  Future<PlaceResult?> _pickMapPoint(bool destination) async {
     final gpsPoint = await _getCurrentPassengerPoint();
-    if (!mounted) return;
+    if (!mounted) return null;
     final initial = destination
         ? (_toPoint ?? _fromPoint ?? gpsPoint ?? _shymkent)
         : (_fromPoint ?? gpsPoint ?? _shymkent);
-    final result = await Navigator.of(context).push<PlaceResult>(
+    return Navigator.of(context).push<PlaceResult>(
       MaterialPageRoute(
         fullscreenDialog: true,
         builder: (_) => MapPointPickerPage(
@@ -925,10 +849,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         ),
       ),
     );
-    if (result == null || !mounted) return;
+  }
 
-    _suggestionDebounce?.cancel();
-    ++_suggestionRequestId;
+  Future<void> _openMapPicker({required bool destination}) async {
+    final result = await _pickMapPoint(destination);
+    if (result == null || !mounted) return;
     final controller = destination ? _to : _from;
     setState(() {
       if (destination) {
@@ -940,13 +865,48 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         text: result.title,
         selection: TextSelection.collapsed(offset: result.title.length),
       );
-      _addressSuggestions = const [];
-      _activeSuggestionDestination = null;
-      _loadingSuggestions = false;
     });
     _map.move(result.point, 16);
     await _buildRoute();
   }
+
+  Future<void> _openRouteAddressEditor({required bool destination}) async {
+    final result = await Navigator.of(context).push<RouteAddressSelection>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => RouteAddressPage(
+          initialFrom: _from.text,
+          initialTo: _to.text,
+          initialDestination: destination,
+          searchSuggestions: _fetchAddressSuggestions,
+          pickOnMap: _pickMapPoint,
+          getMyLocation: () async {
+            final point = await _getCurrentPassengerPoint();
+            if (point == null) return null;
+            final address = await _reverseGeocodePoint(point);
+            return PlaceResult(address, point);
+          },
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    final place = result.place;
+    final controller = result.destination ? _to : _from;
+    setState(() {
+      controller.value = TextEditingValue(
+        text: place.title,
+        selection: TextSelection.collapsed(offset: place.title.length),
+      );
+      if (result.destination) {
+        _toPoint = place.point;
+      } else {
+        _fromPoint = place.point;
+      }
+    });
+    _map.move(place.point, 16);
+    await _buildRoute();
+  }
+
 
   Future<void> _buildRoute() async {
     final requestId = ++_routeRequestId;
@@ -1140,6 +1100,66 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       if (mounted) setState(() => _sending = false);
     }
   }
+
+  Widget _routeAddressButton({
+    required String label,
+    required String value,
+    required bool destination,
+    Widget? trailing,
+  }) => Material(
+        color: const Color(0xFFF5F7FA),
+        borderRadius: BorderRadius.circular(15),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(15),
+          onTap: () => _openRouteAddressEditor(destination: destination),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 58),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Row(children: [
+              Icon(
+                destination ? Icons.location_on_rounded : Icons.trip_origin_rounded,
+                color: destination
+                    ? const Color(0xFFD83232)
+                    : const Color(0xFF159447),
+                size: 22,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(label, style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF64748B),
+                      fontWeight: FontWeight.w700,
+                    )),
+                    const SizedBox(height: 2),
+                    Text(
+                      value.trim().isEmpty
+                          ? (destination ? 'Куда поедем?' : 'Моё местоположение')
+                          : value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        color: Color(0xFF172B3A),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (trailing != null) trailing,
+              const Icon(Icons.chevron_right_rounded, color: Color(0xFF64748B)),
+            ]),
+          ),
+        ),
+      );
 
   Widget _addressField({
     required String label, required TextEditingController controller,
@@ -1462,8 +1482,6 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
 
   Future<void> _resetTripToFreshState() async {
     final resetGeneration = ++_tripResetGeneration;
-    _suggestionDebounce?.cancel();
-    ++_suggestionRequestId;
     ++_routeRequestId;
     _driverMarkerController.stop();
 
@@ -1481,9 +1499,6 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         _duration = '';
         _routeDistanceMeters = 0;
         _searching = false;
-        _addressSuggestions = const [];
-        _activeSuggestionDestination = null;
-        _loadingSuggestions = false;
         _driverMarkerFrom = null;
         _driverMarkerTo = null;
         if (lastKnownPoint != null) {
@@ -1699,61 +1714,25 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
                   ),
                 ),
                 const SizedBox(height: 5),
-                _addressField(
-                  label: 'Откуда • точка A', controller: _from, icon: Icons.trip_origin_rounded,
-                  color: const Color(0xFF159447), onSearch: _searchFrom,
-                  onChanged: (value) => _onAddressChanged(value, destination: false),
-                  trailing: IconButton(
-                    tooltip: 'Выбрать отправление на карте',
-                    onPressed: () => _openMapPicker(destination: false),
-                    icon: const Icon(Icons.map_outlined, size: 21),
-                  ),
+                _routeAddressButton(
+                  label: 'Откуда',
+                  value: _from.text,
+                  destination: false,
                 ),
-                _suggestionsPanel(destination: false),
-                const Divider(height: 1),
-                _addressField(
-                  label: 'Куда • точка B', controller: _to, icon: Icons.location_on_rounded,
-                  color: const Color(0xFFD83232), onSearch: _searchDestination,
-                  onChanged: (value) => _onAddressChanged(value, destination: true),
-                  hintText: 'Куда едем?',
-                  trailing: Column(mainAxisSize: MainAxisSize.min, children: [
-                    if (_toPoint != null)
-                      SizedBox(
-                        width: 34,
-                        height: 32,
-                        child: IconButton(
+                const SizedBox(height: 8),
+                _routeAddressButton(
+                  label: 'Куда',
+                  value: _to.text,
+                  destination: true,
+                  trailing: _toPoint == null
+                      ? null
+                      : IconButton(
                           tooltip: 'Очистить маршрут',
-                          padding: EdgeInsets.zero,
-                          visualDensity: VisualDensity.compact,
                           onPressed: _resetTripToFreshState,
                           icon: const Icon(Icons.close_rounded, size: 19),
                         ),
-                      ),
-                    SizedBox(
-                      width: 34,
-                      height: 32,
-                      child: IconButton(
-                        tooltip: 'Выбрать назначение на карте',
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => _openMapPicker(destination: true),
-                        icon: const Icon(Icons.map_outlined, size: 20),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 34,
-                      height: 32,
-                      child: IconButton(
-                        tooltip: 'Добавить остановку',
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => setState(() => _addStop = !_addStop),
-                        icon: Icon(_addStop ? Icons.remove_circle_outline : Icons.add_circle_outline, size: 19),
-                      ),
-                    ),
-                  ]),
                 ),
-                _suggestionsPanel(destination: true),
+                const SizedBox(height: 5),
                 if (_addStop) ...[
                   const Divider(height: 1),
                   _addressField(
@@ -1895,6 +1874,432 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           }),
         ),
       );
+}
+
+class RouteAddressPage extends StatefulWidget {
+  const RouteAddressPage({
+    super.key,
+    required this.initialFrom,
+    required this.initialTo,
+    required this.initialDestination,
+    required this.searchSuggestions,
+    required this.pickOnMap,
+    required this.getMyLocation,
+  });
+
+  final String initialFrom;
+  final String initialTo;
+  final bool initialDestination;
+  final Future<List<PlaceResult>> Function(String query) searchSuggestions;
+  final Future<PlaceResult?> Function(bool destination) pickOnMap;
+  final Future<PlaceResult?> Function() getMyLocation;
+
+  @override
+  State<RouteAddressPage> createState() => _RouteAddressPageState();
+}
+
+class _RouteAddressPageState extends State<RouteAddressPage> {
+  late final TextEditingController _from;
+  late final TextEditingController _to;
+  late final FocusNode _fromFocus;
+  late final FocusNode _toFocus;
+  Timer? _debounce;
+  bool _activeDestination = true;
+  bool _loading = false;
+  int _requestId = 0;
+  List<PlaceResult> _suggestions = const [];
+  List<PlaceResult> _recent = const [];
+
+  TextEditingController get _activeController =>
+      _activeDestination ? _to : _from;
+
+  @override
+  void initState() {
+    super.initState();
+    _from = TextEditingController(text: widget.initialFrom);
+    _to = TextEditingController(text: widget.initialTo);
+    _fromFocus = FocusNode();
+    _toFocus = FocusNode();
+    _activeDestination = widget.initialDestination;
+    _loadRecent();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      (_activeDestination ? _toFocus : _fromFocus).requestFocus();
+      _refreshSuggestions(_activeController.text);
+    });
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _from.dispose();
+    _to.dispose();
+    _fromFocus.dispose();
+    _toFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadRecent() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final values = prefs.getStringList('bake_taxi_address_recent_v1') ?? const [];
+      final parsed = <PlaceResult>[];
+      for (final value in values) {
+        try {
+          final data = jsonDecode(value) as Map<String, dynamic>;
+          final lat = (data['lat'] as num).toDouble();
+          final lon = (data['lon'] as num).toDouble();
+          final title = data['title']?.toString() ?? '';
+          if (title.isEmpty) continue;
+          parsed.add(PlaceResult(
+            title,
+            LatLng(lat, lon),
+            subtitle: data['subtitle']?.toString() ?? '',
+          ));
+        } catch (_) {
+          // Ignore damaged history entries.
+        }
+      }
+      if (mounted) setState(() => _recent = parsed.take(8).toList());
+    } catch (_) {
+      // Search remains available if local history cannot be read.
+    }
+  }
+
+  Future<void> _saveRecent(PlaceResult place) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final values = <String>[
+        jsonEncode({
+          'title': place.title,
+          'subtitle': place.subtitle,
+          'lat': place.point.latitude,
+          'lon': place.point.longitude,
+        }),
+        ...(prefs.getStringList('bake_taxi_address_recent_v1') ?? const []),
+      ];
+      final unique = <String>[];
+      final seen = <String>{};
+      for (final value in values) {
+        try {
+          final data = jsonDecode(value) as Map<String, dynamic>;
+          final key = '${data['title']}:${data['lat']}:${data['lon']}';
+          if (seen.add(key)) unique.add(value);
+        } catch (_) {
+          // Skip invalid saved entries.
+        }
+      }
+      await prefs.setStringList(
+        'bake_taxi_address_recent_v1',
+        unique.take(8).toList(growable: false),
+      );
+    } catch (_) {
+      // Selection does not depend on recent-history persistence.
+    }
+  }
+
+  void _refreshSuggestions(String query) {
+    _debounce?.cancel();
+    final requestId = ++_requestId;
+    if (query.trim().length < 2) {
+      setState(() {
+        _suggestions = const [];
+        _loading = false;
+      });
+      return;
+    }
+    setState(() {
+      _suggestions = const [];
+      _loading = true;
+    });
+    _debounce = Timer(const Duration(milliseconds: 350), () async {
+      try {
+        final values = await widget.searchSuggestions(query);
+        if (!mounted || requestId != _requestId) return;
+        setState(() {
+          _suggestions = values;
+          _loading = false;
+        });
+      } catch (_) {
+        if (!mounted || requestId != _requestId) return;
+        setState(() {
+          _suggestions = const [];
+          _loading = false;
+        });
+      }
+    });
+  }
+
+  void _activate(bool destination) {
+    setState(() {
+      _activeDestination = destination;
+      _suggestions = const [];
+      _loading = false;
+    });
+    (_activeDestination ? _toFocus : _fromFocus).requestFocus();
+    _refreshSuggestions(_activeController.text);
+  }
+
+  Future<void> _select(PlaceResult place) async {
+    _debounce?.cancel();
+    await _saveRecent(place);
+    if (!mounted) return;
+    Navigator.pop(
+      context,
+      RouteAddressSelection(destination: _activeDestination, place: place),
+    );
+  }
+
+  Future<void> _chooseMap() async {
+    final place = await widget.pickOnMap(_activeDestination);
+    if (place != null && mounted) await _select(place);
+  }
+
+  Future<void> _chooseMyLocation() async {
+    final place = await widget.getMyLocation();
+    if (place != null && mounted) {
+      setState(() {
+        _activeDestination = false;
+        _from.text = place.title;
+      });
+      await _select(place);
+    }
+  }
+
+  Widget _addressInput({
+    required bool destination,
+    required TextEditingController controller,
+    required FocusNode focusNode,
+    required String hint,
+    required Color color,
+    required String actionLabel,
+    required VoidCallback onAction,
+  }) {
+    final active = _activeDestination == destination;
+    return InkWell(
+      onTap: () => _activate(destination),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        child: Row(children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              maxLines: 1,
+              textInputAction: TextInputAction.search,
+              onTap: () {
+                if (!active) _activate(destination);
+              },
+              onChanged: (value) {
+                if (_activeDestination != destination) {
+                  setState(() => _activeDestination = destination);
+                }
+                _refreshSuggestions(value);
+              },
+              onSubmitted: (_) {
+                if (_suggestions.isNotEmpty) _select(_suggestions.first);
+              },
+              style: const TextStyle(
+                fontSize: 16,
+                color: Color(0xFF172B3A),
+                fontWeight: FontWeight.w600,
+              ),
+              decoration: InputDecoration(
+                hintText: hint,
+                isDense: true,
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              ),
+            ),
+          ),
+          if (controller.text.isNotEmpty)
+            IconButton(
+              tooltip: 'Очистить',
+              visualDensity: VisualDensity.compact,
+              onPressed: () {
+                controller.clear();
+                if (_activeDestination != destination) {
+                  setState(() => _activeDestination = destination);
+                }
+                _refreshSuggestions('');
+                (destination ? _toFocus : _fromFocus).requestFocus();
+              },
+              icon: const Icon(Icons.close_rounded, size: 18),
+            ),
+          TextButton(
+            onPressed: onAction,
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFF1769D2),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 8),
+              minimumSize: const Size(0, 36),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(actionLabel, style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            )),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _suggestionTile(PlaceResult place, {bool recent = false}) => InkWell(
+        onTap: () => _select(place),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(
+              recent ? Icons.history_rounded : Icons.location_on_outlined,
+              color: const Color(0xFF7A8795),
+              size: 20,
+            ),
+            const SizedBox(width: 13),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    place.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      color: Color(0xFF172B3A),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (place.subtitle.trim().isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      place.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF8994A1),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const Icon(Icons.north_west_rounded, size: 16, color: Color(0xFF9AA4AF)),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final hasQuery = _activeController.text.trim().length >= 2;
+    final items = hasQuery ? _suggestions : _recent;
+    return Scaffold(
+      backgroundColor: Colors.white,
+      resizeToAvoidBottomInset: true,
+      body: SafeArea(
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 16, 10),
+            child: Row(children: [
+              IconButton(
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.arrow_back_rounded, size: 25),
+                color: const Color(0xFF172B3A),
+              ),
+              const SizedBox(width: 4),
+              const Text(
+                'Куда поедем?',
+                style: TextStyle(
+                  fontSize: 20,
+                  color: Color(0xFF172B3A),
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ]),
+          ),
+          Container(
+            margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF7F8FA),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFE5E9EF)),
+            ),
+            child: Column(children: [
+              _addressInput(
+                destination: false,
+                controller: _from,
+                focusNode: _fromFocus,
+                hint: 'Откуда',
+                color: const Color(0xFF159447),
+                actionLabel: 'Моё место',
+                onAction: _chooseMyLocation,
+              ),
+              const Divider(height: 1, indent: 30, endIndent: 12),
+              _addressInput(
+                destination: true,
+                controller: _to,
+                focusNode: _toFocus,
+                hint: 'Куда',
+                color: const Color(0xFFD83232),
+                actionLabel: 'Карта',
+                onAction: _chooseMap,
+              ),
+            ]),
+          ),
+          if (!hasQuery && _recent.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(18, 0, 18, 7),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Недавние адреса', style: TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF7A8795),
+                  fontWeight: FontWeight.w700,
+                )),
+              ),
+            ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                : (items.isEmpty
+                    ? Center(
+                        child: Text(
+                          hasQuery
+                              ? 'Подсказки не найдены'
+                              : 'Начните вводить адрес',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: Color(0xFF8994A1),
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.only(bottom: 16),
+                        itemCount: items.length,
+                        separatorBuilder: (_, __) => const Divider(
+                          height: 1,
+                          indent: 50,
+                          endIndent: 16,
+                        ),
+                        itemBuilder: (_, index) => _suggestionTile(
+                          items[index],
+                          recent: !hasQuery,
+                        ),
+                      )),
+          ),
+        ]),
+      ),
+    );
+  }
 }
 
 class MapPointPickerPage extends StatefulWidget {
