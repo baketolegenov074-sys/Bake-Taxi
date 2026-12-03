@@ -498,7 +498,6 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       if (cleaned.isNotEmpty && !variants.contains(cleaned)) {
         variants.add(cleaned);
       }    }
-
     add(query);
     final normalized = _normalizeGeocodeText(query);
     add(normalized);
@@ -998,7 +997,6 @@ out center tags;
           return <dynamic>[];
         }      }),
     );
-
     for (final features in photonFeatureGroups) {
       for (final rawFeature in features) {
         if (rawFeature is! Map<String, dynamic>) continue;
@@ -1497,8 +1495,7 @@ out center tags;
             street: street,
             house: house,            area: area,
             objectName: properties['name']?.toString() ?? '',
-            city: properties['city']?.toString() ?? 'Шымкент',
-          );
+            city: properties['city']?.toString() ?? 'Шымкент',          );
           if (formatted.title != 'Точка на карте') {
             return _formatReverseAddress(formatted.title, area);
           }
@@ -1997,8 +1994,7 @@ out center tags;
   LatLng? get _animatedDriverPosition {    final from = _driverMarkerFrom;
     final to = _driverMarkerTo;
     if (to == null) return null;
-    if (from == null) return to;
-    final t = _driverMarkerController.value;
+    if (from == null) return to;    final t = _driverMarkerController.value;
     return LatLng(
       from.latitude + (to.latitude - from.latitude) * t,
       from.longitude + (to.longitude - from.longitude) * t,
@@ -2497,7 +2493,6 @@ out center tags;
     }
     if (!mounted || resetGeneration != _tripResetGeneration || point == null) return;
     final freshPoint = point;
-
     setState(() {
       _passengerLocation = freshPoint;
       _fromPoint = freshPoint;
@@ -2750,8 +2745,10 @@ out center tags;
               ),
             ),
           if (!canCancel && !terminal)
-            Text(passengerText(context, 'Заказ завершён.', 'Тапсырыс аяқталды.')),
-                style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+            Text(
+              passengerText(context, 'Заказ завершён.', 'Тапсырыс аяқталды.'),
+              style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+            ),
           ],
         ),
       ),
@@ -2998,7 +2995,6 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
       _refreshSuggestions(_activeController.text);
     });
   }
-
   @override
   void dispose() {
     _debounce?.cancel();
@@ -3597,8 +3593,7 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
           left: 12,
           right: 12,
           bottom: 12,
-          child: Card(
-            elevation: 8,
+          child: Card(            elevation: 8,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
             ),
