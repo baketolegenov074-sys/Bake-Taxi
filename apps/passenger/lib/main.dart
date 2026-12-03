@@ -41,8 +41,13 @@ class BakePassengerApp extends StatelessWidget {
 String _formatAreaName(String value) {
   final area = _cleanRouteAddressPart(value);
   if (area.isEmpty) return '';
-  if (RegExp(r'^(мкр\.?|микрорайон|массив|жилмассив|район)\b',
-      caseSensitive: false).hasMatch(area)) {
+  final lower = area.toLowerCase();
+  if (lower.startsWith('мкр') ||
+      lower.startsWith('микрорайон') ||
+      lower.startsWith('массив') ||
+      lower.startsWith('жилмассив') ||
+      lower.startsWith('район') ||
+      lower.endsWith(' район')) {
     return area;
   }
   return 'мкр. $area';
