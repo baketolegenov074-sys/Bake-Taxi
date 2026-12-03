@@ -1133,9 +1133,13 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
 
     // Resolve a nearby named road and house before falling back to Photon.
+    var overpassFallback = '';
     final overpassAddress = await _findNearbyOverpassStreet(point);
     if (overpassAddress != null && overpassAddress.isNotEmpty) {
-      return _formatReverseAddress(overpassAddress, areaFallback);
+      if (overpassAddress.contains(',')) {
+        return _formatReverseAddress(overpassAddress, areaFallback);
+      }
+      overpassFallback = overpassAddress;
     }
 
     try {
@@ -1182,6 +1186,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             : '$nominatimStreet, $nominatimHouse',
         areaFallback,
       );
+    }
+    if (overpassFallback.isNotEmpty) {
+      return _formatReverseAddress(overpassFallback, areaFallback);
     }
     if (areaFallback.isNotEmpty) return _formatAreaName(areaFallback);
     return 'Моё местоположение • '
@@ -2814,6 +2821,13 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
             final photonStreet = properties['street']?.toString().trim() ?? '';
             final photonHouse = properties['housenumber']?.toString().trim() ?? '';
             if (photonStreet.isEmpty && photonHouse.isEmpty) continue;
+            if (photonStreet.isEmpty && street.isNotEmpty) {
+              resolvedAddress = _formatReverseAddress(
+                photonHouse.isEmpty ? street : '$street, $photonHouse',
+                areaFallback,
+              );
+              break;
+            }
             final area = properties['suburb']?.toString() ??
                 properties['locality']?.toString() ??
                 properties['district']?.toString() ?? areaFallback;
