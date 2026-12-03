@@ -459,11 +459,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    else s.addLayer(gpsArrowLayer)
   }
   s.addSource(GeoJsonSource("sim-marker-source"));s.addLayer(CircleLayer("sim-marker-layer","sim-marker-source").withProperties(circleColor(Color.parseColor("#FF9800")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
-  s.addSource(GeoJsonSource("osm-parking-source"));s.addSource(GeoJsonSource("osm-signals-source"));s.addSource(GeoJsonSource("osm-crossings-source"));s.addSource(GeoJsonSource("osm-speed-cameras-source"))
-  val cameras=CircleLayer("osm-speed-cameras-circles","osm-speed-cameras-source").withProperties(circleColor(Color.parseColor("#C62828")),circleRadius(9f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f));cameras.setMinZoom(13.5f);s.addLayer(cameras)
-  val cameraLabels=SymbolLayer("osm-speed-cameras-labels","osm-speed-cameras-source").withProperties(textField("КАМЕРА"),textSize(10f),textColor(Color.parseColor("#B71C1C")),textHaloColor(Color.WHITE),textHaloWidth(2f),textIgnorePlacement(true),textAllowOverlap(true));cameraLabels.setMinZoom(15f);s.addLayer(cameraLabels)
-  val crossing=CircleLayer("osm-crossings-circles","osm-crossings-source").withProperties(circleColor(Color.parseColor("#F57C00")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2f));crossing.setMinZoom(14f);s.addLayer(crossing)
-  val crossingLabel=SymbolLayer("osm-crossings-labels","osm-crossings-source").withProperties(textField("ПЕРЕХОД"),textSize(9f),textColor(Color.parseColor("#E65100")),textHaloColor(Color.WHITE),textHaloWidth(2f),textIgnorePlacement(true),textAllowOverlap(true));crossingLabel.setMinZoom(16f);s.addLayer(crossingLabel)
+  s.addSource(GeoJsonSource("osm-parking-source"));s.addSource(GeoJsonSource("osm-signals-source"))
   val p=CircleLayer("osm-parking-circles","osm-parking-source").withProperties(circleColor(Color.parseColor("#1565C0")),circleRadius(7f),circleStrokeColor(Color.WHITE),circleStrokeWidth(1.5f));p.setMinZoom(14f);s.addLayer(p)
   val pt=SymbolLayer("osm-parking-labels","osm-parking-source").withProperties(textField("P"),textSize(10f),textColor(Color.WHITE),textIgnorePlacement(true),textAllowOverlap(true));pt.setMinZoom(14f);s.addLayer(pt)
   val l=CircleLayer("osm-signal-circles","osm-signals-source").withProperties(circleColor(Color.parseColor("#D32F2F")),circleRadius(6f),circleStrokeColor(Color.WHITE),circleStrokeWidth(1.5f));l.setMinZoom(14f);s.addLayer(l)
@@ -491,7 +487,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   poiLoadInFlight=true
   scope.launch(Dispatchers.IO){
    try{
-    val q="[out:json][timeout:25];(nwr[\"amenity\"=\"parking\"]($south,$west,$north,$east);nwr[\"highway\"=\"traffic_signals\"]($south,$west,$north,$east);nwr[\"highway\"=\"crossing\"]($south,$west,$north,$east);nwr[\"crossing\"]($south,$west,$north,$east);nwr[\"footway\"=\"crossing\"]($south,$west,$north,$east);nwr[\"highway\"=\"speed_camera\"]($south,$west,$north,$east);nwr[\"enforcement\"=\"maxspeed\"]($south,$west,$north,$east););out center;"
+    val q="[out:json][timeout:25];(nwr[\"amenity\"=\"parking\"]($south,$west,$north,$east);nwr[\"highway\"=\"traffic_signals\"]($south,$west,$north,$east););out center;"
     val body="data="+URLEncoder.encode(q,"UTF-8")
     http.newCall(Request.Builder()
      .url("https://overpass-api.de/api/interpreter")
@@ -503,10 +499,6 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
        ?: error("Overpass response has no elements")
       val parking=LinkedHashMap<String,Feature>()
       val lights=LinkedHashMap<String,Feature>()
-      val crossings=LinkedHashMap<String,Feature>()
-      val cameras=LinkedHashMap<String,Feature>()
-      val loadedCrossings=LinkedHashMap<String,LatLng>()
-      val loadedCameras=LinkedHashMap<String,LatLng>()
       for(i in 0 until arr.length()){
        val item=arr.optJSONObject(i)?:continue
        val tags=item.optJSONObject("tags")?:JSONObject()
@@ -518,35 +510,14 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
        fun feature()=Feature.fromGeometry(Point.fromLngLat(lon,lat))
        if(tags.optString("amenity")=="parking") parking[id]=feature()
        if(tags.optString("highway")=="traffic_signals") lights[id]=feature()
-       val highway=tags.optString("highway")
-       val crossingTag=tags.optString("crossing")
-       val footway=tags.optString("footway")
-       if(highway=="crossing" || crossingTag.isNotBlank() || footway=="crossing"){
-        loadedCrossings[id]=LatLng(lat,lon)
-        crossings[id]=feature().apply{addStringProperty("label","ПЕРЕХОД")}
-       }
-       if(highway=="speed_camera" || tags.optString("enforcement")=="maxspeed"){
-        loadedCameras[id]=LatLng(lat,lon)
-        cameras[id]=feature().apply{addStringProperty("label","КАМЕРА")}
-       }
       }
       withContext(Dispatchers.Main){
        // Keep the previous working dataset if the new query returns no useful POIs.
-       if(loadedCrossings.isNotEmpty()){
-        pedestrianCrossings.putAll(loadedCrossings)
-        warnedCrossingIds.retainAll(pedestrianCrossings.keys)
-       }
-       if(loadedCameras.isNotEmpty()){
-        speedCameras.putAll(loadedCameras)
-        warnedCameraIds.retainAll(speedCameras.keys)
-       }
        map?.getStyle{style->
         style.getSourceAs<GeoJsonSource>("osm-parking-source")?.setGeoJson(FeatureCollection.fromFeatures(parking.values.toList()))
         style.getSourceAs<GeoJsonSource>("osm-signals-source")?.setGeoJson(FeatureCollection.fromFeatures(lights.values.toList()))
-        style.getSourceAs<GeoJsonSource>("osm-crossings-source")?.setGeoJson(FeatureCollection.fromFeatures(crossings.values.toList()))
-        style.getSourceAs<GeoJsonSource>("osm-speed-cameras-source")?.setGeoJson(FeatureCollection.fromFeatures(cameras.values.toList()))
        }
-       Log.i("BAKE_POI","Loaded crossings=${loadedCrossings.size}, cameras=${loadedCameras.size}")
+       Log.i("BAKE_POI","Loaded parking=${parking.size}, traffic signals=${lights.size}")
       }
      }
    }catch(error:Exception){
