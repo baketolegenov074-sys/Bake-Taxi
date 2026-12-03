@@ -2677,22 +2677,39 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
+    private var roadWarningRenderJob: Job? = null
+
     private fun renderRoadWarningPoints(points: List<RoadWarningPoint>) {
-        map?.getStyle { style ->
+        // Build GeoJSON away from the UI thread; only update MapLibre sources on Main.
+        roadWarningRenderJob?.cancel()
+        roadWarningRenderJob = screenScope.launch(Dispatchers.Default) {
             fun features(type: RoadWarningType) = FeatureCollection.fromFeatures(
-                points.filter { it.type == type }.map { point ->
+                points.asSequence().filter { it.type == type }.map { point ->
                     Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude)).apply {
                         addStringProperty("label", point.label)
                     }
-                }
+                }.toList()
             )
-            style.getSourceAs<GeoJsonSource>("city-warning-cameras")?.setGeoJson(features(RoadWarningType.CAMERA))
-            style.getSourceAs<GeoJsonSource>("city-warning-signals")?.setGeoJson(features(RoadWarningType.TRAFFIC_SIGNAL))
-            style.getSourceAs<GeoJsonSource>("city-warning-crossings")?.setGeoJson(features(RoadWarningType.CROSSING))
-            val speedFeatures = points.filter {
-                it.type == RoadWarningType.SPEED_40 || it.type == RoadWarningType.SPEED_50 || it.type == RoadWarningType.SPEED_60
-            }.map { point -> Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude)).apply { addStringProperty("label", point.label) } }
-            style.getSourceAs<GeoJsonSource>("city-warning-speeds")?.setGeoJson(FeatureCollection.fromFeatures(speedFeatures))
+            val cameras = features(RoadWarningType.CAMERA)
+            val signals = features(RoadWarningType.TRAFFIC_SIGNAL)
+            val crossings = features(RoadWarningType.CROSSING)
+            val speeds = FeatureCollection.fromFeatures(
+                points.asSequence().filter {
+                    it.type == RoadWarningType.SPEED_40 || it.type == RoadWarningType.SPEED_50 || it.type == RoadWarningType.SPEED_60
+                }.map { point ->
+                    Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude)).apply {
+                        addStringProperty("label", point.label)
+                    }
+                }.toList()
+            )
+            withContext(Dispatchers.Main) {
+                map?.getStyle { style ->
+                    style.getSourceAs<GeoJsonSource>("city-warning-cameras")?.setGeoJson(cameras)
+                    style.getSourceAs<GeoJsonSource>("city-warning-signals")?.setGeoJson(signals)
+                    style.getSourceAs<GeoJsonSource>("city-warning-crossings")?.setGeoJson(crossings)
+                    style.getSourceAs<GeoJsonSource>("city-warning-speeds")?.setGeoJson(speeds)
+                }
+            }
         }
     }
 
