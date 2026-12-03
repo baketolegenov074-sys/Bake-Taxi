@@ -929,7 +929,8 @@ class MainActivity : Activity(), LocationListener {
         hideSearchKeyboard()
         val target = LatLng(place.lat, place.lon)
         if (navigator != "bake") { launchExternalNavigator(place); return }
-        routeDestinationLabel = place.label
+        routeDestinationLabel = place.label.takeIf { isUsableRouteAddress(it) }.orEmpty()
+        resolveRouteDestinationAddress(target)
         isRoutePreview = true
         isGuidanceActive = false
         activeNavigationTarget = target
@@ -1070,8 +1071,14 @@ class MainActivity : Activity(), LocationListener {
         announcedStepStage = -1
         previousStepDistance = null
         navigationLabel.text = route.steps.getOrNull(activeStepIndex)?.instruction ?: "Следуйте по маршруту"
-        if (routeDestinationLabel.isBlank()) routeDestinationLabel = "Пункт назначения"
+        if (!isUsableRouteAddress(routeDestinationLabel)) {
+            routeDestinationLabel = route.steps.asReversed()
+                .firstNotNullOfOrNull { step -> step.roadName.takeIf { isUsableRouteAddress(it) } }
+                .orEmpty()
+        }
+        if (routeDestinationLabel.isBlank()) routeDestinationLabel = "Определяем адрес…"
         routePreviewTitle.text = routeDestinationLabel
+        resolveRouteDestinationAddress(points.last())
         routePreviewMeta.text = "${"%.1f".format(route.distanceMeters / 1000.0)} км • ${kotlin.math.round(route.durationSeconds / 60.0).toInt()} мин"
         navigationCard.visibility = if (isGuidanceActive || currentOrderId.isNotBlank()) View.VISIBLE else View.GONE
         isRoutePreview = currentOrderId.isBlank() && !isGuidanceActive
@@ -1409,6 +1416,34 @@ class MainActivity : Activity(), LocationListener {
         return value
     }
 
+    private fun isUsableRouteAddress(value: String): Boolean {
+        val normalized = value.trim().lowercase()
+        if (normalized.isBlank()) return false
+        return normalized !in setOf(
+            "улица", "ул.", "street", "road", "дорога", "пункт назначения",
+            "адрес подачи", "адрес назначения", "определяем адрес…"
+        )
+    }
+
+    private fun resolveRouteDestinationAddress(point: LatLng) {
+        if (isUsableRouteAddress(routeDestinationLabel)) return
+        val requestedLatitude = point.latitude
+        val requestedLongitude = point.longitude
+        screenScope.launch {
+            val resolved = try {
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    navigationManager.reverseGeocode(requestedLatitude, requestedLongitude)
+                }
+            } catch (_: Exception) { null }
+            if (!isUsableRouteAddress(resolved.orEmpty())) return@launch
+            val active = activeNavigationTarget ?: return@launch
+            if (kotlin.math.abs(active.latitude - requestedLatitude) > 0.00002 ||
+                kotlin.math.abs(active.longitude - requestedLongitude) > 0.00002) return@launch
+            routeDestinationLabel = resolved.orEmpty()
+            if (::routePreviewTitle.isInitialized) routePreviewTitle.text = routeDestinationLabel
+        }
+    }
+
     private fun shortOrderAddress(order: JSONObject, pointKey: String, flatAddressKey: String): String {
         val flat = order.optString(flatAddressKey).takeIf { it.isNotBlank() && it != "null" }.orEmpty()
         val nested = order.optJSONObject(pointKey)?.optString("address")
@@ -1578,7 +1613,13 @@ class MainActivity : Activity(), LocationListener {
         if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) return
         val target = LatLng(lat, lon)
         activeNavigationTarget = target
-        routeDestinationLabel = if (order.optString("status") == "inProgress") "Назначение заказа" else "Адрес подачи"
+        val isDropoff = order.optString("status") == "inProgress"
+        val pointKey = if (isDropoff) "destination" else "pickup"
+        val flatAddressKey = if (isDropoff) "dropoff_address" else "pickup_address"
+        routeDestinationLabel = shortOrderAddress(order, pointKey, flatAddressKey)
+            .takeIf { isUsableRouteAddress(it) }.orEmpty()
+        if (routeDestinationLabel.isBlank()) routeDestinationLabel = "Определяем адрес…"
+        resolveRouteDestinationAddress(target)
         mapEngine.setDestination(target)
         val start = lastGpsLocation
         if (start == null) { pendingOrderTarget = target; return }
