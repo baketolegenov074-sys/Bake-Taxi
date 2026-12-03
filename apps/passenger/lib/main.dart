@@ -41,7 +41,7 @@ class BakePassengerApp extends StatelessWidget {
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           debugShowCheckedModeBanner: false,
           theme: BakeTheme.light(),
-          home: const BakeTaxiSplash(
+          home: BakeTaxiSplash(
             gifAsset: 'assets/bake_intro.gif',
             subtitle: passengerText(context, 'Ваш надёжный путь по Шымкенту', 'Шымкенттегі сенімді жолыңыз'),
             child: PassengerMapPage(),
