@@ -163,7 +163,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    override fun doFrame(frameTimeNanos:Long){
     if(!frameLoopActive) return
     renderFrame(SystemClock.elapsedRealtime())
-    Choreographer.getInstance().postFrameCallback(this)
+    if(frameLoopActive) Choreographer.getInstance().postFrameCallback(this)
    }
   }
   frameCallback=callback
@@ -209,6 +209,13 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
 
  fun setViewportPadding(topPixels:Int,bottomPixels:Int){
   map?.setPadding(0,topPixels.coerceAtLeast(0),0,bottomPixels.coerceAtLeast(0))
+ }
+
+ fun dispose(){
+  followCourseUp=false
+  stopFrameLoop()
+  gpsSource=null
+  map=null
  }
 
  fun centerOnGps(position:LatLng){
