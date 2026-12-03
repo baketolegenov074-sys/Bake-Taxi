@@ -5,6 +5,10 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -12,11 +16,14 @@ import 'package:bake_shared/bake_shared.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'passenger_app_settings.dart';
+import 'passenger_chat_page.dart';
 import 'passenger_home_page.dart';
 import 'widgets/bake_taxi_splash.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await initializePassengerAppSettings();
   await initializeBakeSupabase();
   runApp(const BakePassengerApp());
 }
@@ -25,14 +32,20 @@ class BakePassengerApp extends StatelessWidget {
   const BakePassengerApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'Bake Taxi',
-        debugShowCheckedModeBanner: false,
-        theme: BakeTheme.light(),
-        home: const BakeTaxiSplash(
-          gifAsset: 'assets/bake_intro.gif',
-          subtitle: 'Ваш надёжный путь по Шымкенту',
-          child: PassengerMapPage(),
+  Widget build(BuildContext context) => ValueListenableBuilder<Locale>(
+        valueListenable: passengerAppLocale,
+        builder: (context, locale, _) => MaterialApp(
+          title: 'Bake Taxi',
+          locale: locale,
+          supportedLocales: const [Locale('ru'), Locale('kk')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          debugShowCheckedModeBanner: false,
+          theme: BakeTheme.light(),
+          home: const BakeTaxiSplash(
+            gifAsset: 'assets/bake_intro.gif',
+            subtitle: 'Ваш надёжный путь по Шымкенту',
+            child: PassengerMapPage(),
+          ),
         ),
       );
 }
@@ -369,6 +382,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   bool _hasCenteredOnLocation = false;
   int _routeRequestId = 0;
   int _tripResetGeneration = 0;
+  Timer? _onlineDriversTimer;
+  List<Map<String, dynamic>> _onlineDrivers = const [];
+  Map<String, dynamic>? _activeDriverDetails;
+  String? _driverDetailsOrderId;
+  bool _loadingDriverDetails = false;
 
   @override
   void initState() {
@@ -384,6 +402,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadActiveOrder();
       _startLocationTracking();
+      _startOnlineDriversRefresh();
     });
     _vehicleClass = widget.initialClass ?? 'Комфорт';
     if (widget.initialDestination?.trim().isNotEmpty ?? false) {
@@ -410,6 +429,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _stop.dispose();
     _note.dispose();
     _orderRefreshTimer?.cancel();
+    _onlineDriversTimer?.cancel();
     _driverMarkerController.dispose();
     _locationSubscription?.cancel();
     super.dispose();
@@ -497,8 +517,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       add('№88 Шымкент');
     }
     final numberMatch = RegExp(r'\d+').firstMatch(normalized);
-    if (numberMatch != null) {
-      final number = numberMatch.group(0)!;
+    if (numberMatch != null) {      final number = numberMatch.group(0)!;
       add('Школа №$number Шымкент');
       add('№$number Шымкент');
     }
@@ -997,8 +1016,7 @@ out center tags;
         final street = properties['street']?.toString();
         final house = properties['housenumber']?.toString();
         final postcode = properties['postcode']?.toString();
-        final district = properties['district']?.toString() ??
-            properties['locality']?.toString();
+        final district = properties['district']?.toString() ??            properties['locality']?.toString();
         final city = properties['city']?.toString() ??
             properties['town']?.toString() ??
             properties['village']?.toString();
@@ -1187,10 +1205,146 @@ out center tags;
     if (state == AppLifecycleState.resumed) {
       if (_activeOrder != null) { _startOrderRefresh(); _refreshActiveOrder(); }
       _startLocationTracking();
+      _startOnlineDriversRefresh();
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive || state == AppLifecycleState.detached) {
       _orderRefreshTimer?.cancel();
+      _onlineDriversTimer?.cancel();
       _locationSubscription?.cancel();
       _locationSubscription = null;
+    }
+  }
+
+  void _startOnlineDriversRefresh() {
+    _onlineDriversTimer?.cancel();
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    unawaited(_refreshOnlineDrivers());
+    _onlineDriversTimer = Timer.periodic(
+      const Duration(seconds: 12),
+      (_) => unawaited(_refreshOnlineDrivers()),
+    );
+  }
+
+  Future<void> _refreshOnlineDrivers() async {
+    final order = _activeOrder;
+    if (order != null && order.status != BakeOrderStatus.searching) {
+      if (_onlineDrivers.isNotEmpty && mounted) {
+        setState(() => _onlineDrivers = const []);
+      }
+      return;
+    }
+    final center = _passengerLocation ?? _fromPoint;
+    if (center == null) return;
+    try {
+      await requireBakeUserId();
+      final raw = await Supabase.instance.client.rpc(
+        'taxi_get_online_drivers',
+        params: {
+          'p_lat': center.latitude,
+          'p_lon': center.longitude,
+          'p_radius_m': 12000,
+        },
+      );
+      final rows = (raw as List<dynamic>)
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .where((item) {
+            final lat = (item['location_lat'] as num?)?.toDouble();
+            final lon = (item['location_lon'] as num?)?.toDouble();
+            return lat != null && lon != null &&
+                lat.isFinite && lon.isFinite &&
+                lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+          })
+          .toList(growable: false);
+      if (mounted) setState(() => _onlineDrivers = rows);
+    } catch (error) {
+      debugPrint('Online driver refresh failed: $error');
+    }
+  }
+
+  List<Marker> _onlineDriverMarkers() {
+    if (_activeOrder != null &&
+        _activeOrder!.status != BakeOrderStatus.searching) {
+      return const [];
+    }
+    final result = <Marker>[];
+    for (final driver in _onlineDrivers) {
+      final lat = (driver['location_lat'] as num?)?.toDouble();
+      final lon = (driver['location_lon'] as num?)?.toDouble();
+      if (lat == null || lon == null) continue;
+      final bearing = (driver['location_bearing'] as num?)?.toDouble() ?? 0;
+      result.add(Marker(
+        point: LatLng(lat, lon),
+        width: 40,
+        height: 40,
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(color: const Color(0xFF159447), width: 2),
+            boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 5)],
+          ),
+          child: Transform.rotate(
+            angle: bearing * math.pi / 180,
+            child: const Icon(Icons.local_taxi_rounded,
+                color: Color(0xFF159447), size: 27),
+          ),
+        ),
+      ));
+    }
+    return result;
+  }
+
+  Future<void> _loadActiveDriverDetails(BakeOrderRequest order) async {
+    if (!{
+      BakeOrderStatus.accepted,
+      BakeOrderStatus.driverArriving,
+      BakeOrderStatus.inProgress,
+    }.contains(order.status)) return;
+    if (_driverDetailsOrderId == order.id && _activeDriverDetails != null) return;
+    if (_loadingDriverDetails && _driverDetailsOrderId == order.id) return;
+    _driverDetailsOrderId = order.id;
+    if (mounted) setState(() => _loadingDriverDetails = true);
+    try {
+      final raw = await Supabase.instance.client.rpc(
+        'taxi_get_order_driver_details',
+        params: {'p_order_id': order.id},
+      );
+      final details = Map<String, dynamic>.from(raw as Map);
+      if (mounted && _activeOrder?.id == order.id) {
+        setState(() => _activeDriverDetails = details);
+      }
+    } catch (error) {
+      debugPrint('Driver details load failed: $error');
+      if (_driverDetailsOrderId == order.id) _driverDetailsOrderId = null;
+    } finally {
+      if (mounted) setState(() => _loadingDriverDetails = false);
+    }
+  }
+
+  Future<void> _callDriver(String phone) async {
+    final normalized = phone.trim();
+    if (normalized.isEmpty) {
+      _message('Телефон водителя пока не указан');
+      return;
+    }
+    final opened = await launchUrl(
+      Uri(scheme: 'tel', path: normalized),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened) _message('Не удалось открыть приложение для звонка');
+  }
+
+  Future<void> _openOrderChat(BakeOrderRequest order) async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => PassengerChatPage(orderId: order.id),
+    ));
+  }
+
+  Future<void> _playOrderStatusSound() async {
+    if (!passengerSoundEnabled.value) return;
+    try {
+      await SystemSound.play(SystemSoundType.alert);
+    } catch (_) {
+      // Sound is optional; order updates must continue without it.
     }
   }
 
@@ -1497,8 +1651,7 @@ out center tags;
         _orderActionMessage = null;
       });
     } catch (_) {
-      if (mounted) setState(() => _orderActionMessage =
-          'Адрес выбран, но не удалось передать изменение водителю. Повторите попытку.');
+      if (mounted) setState(() => _orderActionMessage =          'Адрес выбран, но не удалось передать изменение водителю. Повторите попытку.');
     } finally {
       repository.close();
     }
@@ -1883,6 +2036,7 @@ out center tags;
 
   Widget _mapView() {
     final markers = <Marker>[
+      ..._onlineDriverMarkers(),
       if (_fromPoint != null)
         Marker(
           point: _fromPoint!,
@@ -1987,6 +2141,13 @@ out center tags;
             child: _mapLabel(_duration, _distance, Icons.route_rounded),
           ),
         ],
+        if (_onlineDrivers.isNotEmpty &&
+            (_activeOrder == null || _activeOrder!.status == BakeOrderStatus.searching))
+          Positioned(
+            left: 12,
+            bottom: 12,
+            child: _mapLabel('Машины на линии', '${_onlineDrivers.length}', Icons.local_taxi_rounded),
+          ),
         Positioned(
           right: 12,
           bottom: 12,
@@ -1997,8 +2158,7 @@ out center tags;
             onPressed: _locating ? null : _findMe,
             child: _locating
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.my_location_rounded),
-          ),
+                : const Icon(Icons.my_location_rounded),          ),
         ),
       ]),
     );
@@ -2081,6 +2241,17 @@ out center tags;
                 ),
               ),
               const SizedBox(height: 8),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.tune_rounded),
+                title: Text(passengerText(sheetContext, 'Настройки языка и звука', 'Тіл және дыбыс баптаулары')),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const PassengerSettingsPage(),
+                  ));
+                },
+              ),
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 title: Text('История поездок (${completedHistory.length})'),
@@ -2136,7 +2307,13 @@ out center tags;
         await prefs.remove('jibek_passenger_active_order_id');
         await _saveOrderToHistory(order);
       }
-      setState(() => _activeOrder = terminal ? null : order);
+      setState(() {
+        _activeOrder = terminal ? null : order;
+        if (terminal) {
+          _activeDriverDetails = null;
+          _driverDetailsOrderId = null;
+        }
+      });
       if (terminal) {
         _clearDriverMarker();
         await _resetTripToFreshState();
@@ -2145,7 +2322,9 @@ out center tags;
           order.status == BakeOrderStatus.driverArriving ||
           order.status == BakeOrderStatus.inProgress) {
         _updateDriverMarker(order);
+        if (order.status != BakeOrderStatus.searching) unawaited(_loadActiveDriverDetails(order));
         _startOrderRefresh();
+        _startOnlineDriversRefresh();
       } else {
         _clearDriverMarker();
       }
@@ -2170,6 +2349,7 @@ out center tags;
     try {
       final order = await repository.getOrder(orderId: current.id);
       if (!mounted) return;
+      if (order.status != current.status) await _playOrderStatusSound();
       if (order.status == BakeOrderStatus.cancelled &&
           current.status != BakeOrderStatus.cancelled) {
         await _handleDriverCancelledOrder(order);
@@ -2178,7 +2358,11 @@ out center tags;
       final terminal = order.status == BakeOrderStatus.completed ||
           order.status == BakeOrderStatus.cancelled;
       if (terminal) {
-        setState(() => _activeOrder = null);
+        setState(() {
+          _activeOrder = null;
+          _activeDriverDetails = null;
+          _driverDetailsOrderId = null;
+        });
         _clearDriverMarker();
         _orderRefreshTimer?.cancel();
         final prefs = await SharedPreferences.getInstance();
@@ -2188,6 +2372,7 @@ out center tags;
       } else {
         setState(() => _activeOrder = order);
         _updateDriverMarker(order);
+        if (order.status != BakeOrderStatus.searching) unawaited(_loadActiveDriverDetails(order));
       }
     } catch (_) {
       // Keep the last known status while the network is unavailable.
@@ -2290,6 +2475,8 @@ out center tags;
         _searching = false;
         _driverMarkerFrom = null;
         _driverMarkerTo = null;
+        _activeDriverDetails = null;
+        _driverDetailsOrderId = null;
         if (lastKnownPoint != null) {
           _fromPoint = lastKnownPoint;
           _from.text = 'Моё местоположение';
@@ -2417,6 +2604,12 @@ out center tags;
 
   Widget _activeOrderPanel() {
     final order = _activeOrder!;
+    final driver = _activeDriverDetails ?? const <String, dynamic>{};
+    final driverName = driver['driver_name']?.toString().trim() ?? '';
+    final driverPhone = driver['driver_phone']?.toString().trim() ?? '';
+    final vehicleMake = driver['vehicle_make']?.toString().trim() ?? '';
+    final vehicleColor = driver['vehicle_color']?.toString().trim() ?? '';
+    final vehiclePlate = driver['vehicle_plate']?.toString().trim() ?? '';
     final canCancel = order.status != BakeOrderStatus.completed &&
         order.status != BakeOrderStatus.cancelled;
     final terminal = order.status == BakeOrderStatus.completed ||
@@ -2461,6 +2654,63 @@ out center tags;
           const SizedBox(height: 5),
           Text('Стоимость: ${order.priceKzt} ₸',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+          if (order.status == BakeOrderStatus.accepted ||
+              order.status == BakeOrderStatus.driverArriving ||
+              order.status == BakeOrderStatus.inProgress) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5F7FA),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(driverName.isEmpty ? 'Данные водителя' : driverName,
+                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                  if (_loadingDriverDetails && _activeDriverDetails == null)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: LinearProgressIndicator(minHeight: 2),
+                    ),
+                  if (vehicleMake.isNotEmpty || vehicleColor.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text([vehicleMake, vehicleColor].where((v) => v.isNotEmpty).join(' • ')),
+                    ),
+                  if (vehiclePlate.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text('Госномер: $vehiclePlate',
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                  if (_activeDriverDetails != null) ...[
+                    const SizedBox(height: 9),
+                    Row(children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: driverPhone.isEmpty ? null : () => _callDriver(driverPhone),
+                          icon: const Icon(Icons.call_rounded, size: 18),
+                          label: const Text('Позвонить'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () => _openOrderChat(order),
+                          icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+                          label: const Text('Чат'),
+                        ),
+                      ),
+                    ]),
+                  ],
+                ],
+              ),
+            ),
+          ],
           const Spacer(),
           if (canEditDestination)
             SizedBox(
@@ -2497,8 +2747,7 @@ out center tags;
               child: FilledButton(
                 onPressed: _resetTripToFreshState,
                 style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFFFC928),
-                  foregroundColor: const Color(0xFF172B3A),
+                  backgroundColor: const Color(0xFFFFC928),                  foregroundColor: const Color(0xFF172B3A),
                   padding: const EdgeInsets.symmetric(vertical: 13),
                 ),
                 child: const Text('Новый заказ'),
@@ -2997,8 +3246,7 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
           const SizedBox(width: 13),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 16, color: Color(0xFF172B3A),
+              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,                  style: const TextStyle(fontSize: 16, color: Color(0xFF172B3A),
                       fontWeight: FontWeight.w700)),
               ...[
                 const SizedBox(height: 3),
