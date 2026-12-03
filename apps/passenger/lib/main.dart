@@ -62,7 +62,8 @@ bool _isAdministrativeDistrictName(String value) {
     title = '$road, $number';
   } else if (road.isNotEmpty) {
     title = poi.isNotEmpty && poi != road ? poi : road;
-  } else if (district.isNotEmpty && number.isNotEmpty) {
+  } else if (district.isNotEmpty &&
+      _formatAreaName(district).isNotEmpty && number.isNotEmpty) {
     title = _formatAreaName(district) + ', ' + number;
   } else if (poi.isNotEmpty && poi != district &&
       !_isAdministrativeDistrictName(poi)) {
