@@ -94,14 +94,14 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
               stream: _messages,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return const Center(child: Text(passengerText(context, 'Не удалось загрузить сообщения', 'Хабарламаларды жүктеу мүмкін болмады')));
+                  return Center(child: Text(passengerText(context, 'Не удалось загрузить сообщения', 'Хабарламаларды жүктеу мүмкін болмады')));
                 }
                 if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator());
                 }
                 final messages = snapshot.data!;
                 if (messages.isEmpty) {
-                  return const Center(
+                  return Center(
                     child: Text(passengerText(context, 'Напишите водителю — сообщения появятся здесь', 'Жүргізушіге жазыңыз — хабарламалар осында көрінеді')),
                   );
                 }
