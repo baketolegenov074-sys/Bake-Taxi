@@ -190,7 +190,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
      .bearing(displayedBearing.toDouble()).build()
    ))
   }
-  if(now-lastAcceptedFixElapsedMs>5_000L && !followCourseUp) stopFrameLoop()
+  if(now-lastAcceptedFixElapsedMs>5_000L) stopFrameLoop()
  }
 
  private fun positionAt(now:Long):LatLng?{
@@ -280,7 +280,11 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  fun updateCourseUp(location:android.location.Location,enabled:Boolean,positionOverride:LatLng?=null){
   val position=positionOverride?:LatLng(location.latitude,location.longitude)
   trimRouteBehind(position.latitude,position.longitude)
-  if(!enabled) return
+  if(!enabled){
+   followCourseUp=false
+   acceptGpsFix(location,position,false,0)
+   return
+  }
   val routeBearing=if(location.speed>=0.833f) routeBearingNear(position.latitude,position.longitude) else null
   val candidate=when {
    location.speed < 0.833f -> null
