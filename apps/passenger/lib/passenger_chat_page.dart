@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'passenger_app_settings.dart';
+
 class PassengerChatPage extends StatefulWidget {
   const PassengerChatPage({super.key, required this.orderId});
   final String orderId;
@@ -38,7 +40,7 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
     if (body.isEmpty || _sending) return;
     final userId = Supabase.instance.client.auth.currentUser?.id;
     if (userId == null) {
-      setState(() => _sendError = 'Нет активной сессии');
+      setState(() => _sendError = passengerText(context, 'Нет активной сессии', 'Белсенді сессия жоқ'));
       return;
     }
     setState(() {
@@ -62,7 +64,7 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
     } on PostgrestException catch (error) {
       if (mounted) setState(() => _sendError = error.message);
     } catch (_) {
-      if (mounted) setState(() => _sendError = 'Не удалось отправить сообщение');
+      if (mounted) setState(() => _sendError = passengerText(context, 'Не удалось отправить сообщение', 'Хабарламаны жіберу мүмкін болмады'));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -80,7 +82,7 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
-        title: const Text('Чат с водителем'),
+        title: Text(passengerText(context, 'Чат с водителем', 'Жүргізушімен чат')),
         backgroundColor: Colors.white,
         foregroundColor: const Color(0xFF172B3A),
         elevation: 0,
@@ -92,7 +94,7 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
               stream: _messages,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return const Center(child: Text('Не удалось загрузить сообщения'));
+                  return const Center(child: Text(passengerText(context, 'Не удалось загрузить сообщения', 'Хабарламаларды жүктеу мүмкін болмады')));
                 }
                 if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator());
@@ -100,7 +102,7 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
                 final messages = snapshot.data!;
                 if (messages.isEmpty) {
                   return const Center(
-                    child: Text('Напишите водителю — сообщения появятся здесь'),
+                    child: Text(passengerText(context, 'Напишите водителю — сообщения появятся здесь', 'Жүргізушіге жазыңыз — хабарламалар осында көрінеді')),
                   );
                 }
                 final ordered = messages.reversed.toList(growable: false);
@@ -166,7 +168,7 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
                       maxLines: 4,
                       textCapitalization: TextCapitalization.sentences,
                       decoration: InputDecoration(
-                        hintText: 'Сообщение водителю',
+                        hintText: passengerText(context, 'Сообщение водителю', 'Жүргізушіге хабарлама'),
                         filled: true,
                         fillColor: Colors.white,
                         border: OutlineInputBorder(
