@@ -1419,6 +1419,7 @@ out center tags;
     setState(() {
       if (destination) {
         _toPoint = result.point;
+        _route = const [];
       } else {
         _fromPoint = result.point;
       }
@@ -1462,6 +1463,7 @@ out center tags;
       );
       if (result.destination) {
         _toPoint = place.point;
+        _route = const [];
       } else {
         _fromPoint = place.point;
       }
@@ -1475,6 +1477,10 @@ out center tags;
     final order = _activeOrder;
     final point = _toPoint;
     if (order == null || point == null) return;
+    if (_route.length < 2) {
+      if (mounted) setState(() => _orderActionMessage = 'Не удалось построить новый маршрут. Адрес водителю не отправлен.');
+      return;
+    }
     final repository = SupabaseBakeOrderRepository();
     try {
       final updated = await repository.updateOrderDestination(
@@ -2151,7 +2157,7 @@ out center tags;
 
   Future<void> _refreshActiveOrder() async {
     final current = _activeOrder;
-    if (current == null || !mounted || _refreshingActiveOrder) return;
+    if (current == null || !mounted || _refreshingActiveOrder || _cancellingOrder) return;
     _refreshingActiveOrder = true;
     final repository = SupabaseBakeOrderRepository();
     try {
@@ -2219,6 +2225,8 @@ out center tags;
           vehicleClass: order.vehicleClass,
           note: order.note,
           stops: order.stops,
+          passengerName: order.passengerName,
+          passengerPhone: order.passengerPhone,
           priceKzt: order.priceKzt,
           boostCount: 0,
         ));
@@ -2347,7 +2355,9 @@ out center tags;
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Отменить заказ?'),
-        content: const Text('Водитель больше не сможет принять или выполнить этот заказ.'),
+        content: Text(order.status == BakeOrderStatus.inProgress
+            ? 'Поездка уже началась. Отправить отмену водителю?'
+            : 'Отменить текущий поиск или заказ?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -2506,6 +2516,10 @@ out center tags;
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(12, 7, 12, 4),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (_orderActionMessage != null) ...[
+                  Text(_orderActionMessage!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                  const SizedBox(height: 6),
+                ],
                 const Text('Адреса поездки', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
                 Center(
                   child: Container(
