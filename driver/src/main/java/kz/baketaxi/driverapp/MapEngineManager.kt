@@ -459,11 +459,9 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    else s.addLayer(gpsArrowLayer)
   }
   s.addSource(GeoJsonSource("sim-marker-source"));s.addLayer(CircleLayer("sim-marker-layer","sim-marker-source").withProperties(circleColor(Color.parseColor("#FF9800")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
-  s.addSource(GeoJsonSource("osm-parking-source"));s.addSource(GeoJsonSource("osm-signals-source"))
+  s.addSource(GeoJsonSource("osm-parking-source"))
   val p=CircleLayer("osm-parking-circles","osm-parking-source").withProperties(circleColor(Color.parseColor("#1565C0")),circleRadius(7f),circleStrokeColor(Color.WHITE),circleStrokeWidth(1.5f));p.setMinZoom(14f);s.addLayer(p)
   val pt=SymbolLayer("osm-parking-labels","osm-parking-source").withProperties(textField("P"),textSize(10f),textColor(Color.WHITE),textIgnorePlacement(true),textAllowOverlap(true));pt.setMinZoom(14f);s.addLayer(pt)
-  val l=CircleLayer("osm-signal-circles","osm-signals-source").withProperties(circleColor(Color.parseColor("#D32F2F")),circleRadius(6f),circleStrokeColor(Color.WHITE),circleStrokeWidth(1.5f));l.setMinZoom(14f);s.addLayer(l)
-  val lt=SymbolLayer("osm-signal-labels","osm-signals-source").withProperties(textField("●"),textSize(10f),textColor(Color.WHITE),textIgnorePlacement(true),textAllowOverlap(true));lt.setMinZoom(14f);s.addLayer(lt)
  }
  private fun loadOsmFeaturesIfNeeded(){
   val center=displayedGps ?: map?.cameraPosition?.target ?: return
@@ -487,7 +485,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   poiLoadInFlight=true
   scope.launch(Dispatchers.IO){
    try{
-    val q="[out:json][timeout:25];(nwr[\"amenity\"=\"parking\"]($south,$west,$north,$east);nwr[\"highway\"=\"traffic_signals\"]($south,$west,$north,$east););out center;"
+    val q="[out:json][timeout:25];nwr[\"amenity\"=\"parking\"]($south,$west,$north,$east);out center;"
     val body="data="+URLEncoder.encode(q,"UTF-8")
     http.newCall(Request.Builder()
      .url("https://overpass-api.de/api/interpreter")
@@ -498,7 +496,6 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
       val arr=JSONObject(response.body?.string()?: "{}").optJSONArray("elements")
        ?: error("Overpass response has no elements")
       val parking=LinkedHashMap<String,Feature>()
-      val lights=LinkedHashMap<String,Feature>()
       for(i in 0 until arr.length()){
        val item=arr.optJSONObject(i)?:continue
        val tags=item.optJSONObject("tags")?:JSONObject()
@@ -509,15 +506,13 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
        val id=item.optString("type","osm")+":"+item.optString("id","$lat,$lon")
        fun feature()=Feature.fromGeometry(Point.fromLngLat(lon,lat))
        if(tags.optString("amenity")=="parking") parking[id]=feature()
-       if(tags.optString("highway")=="traffic_signals") lights[id]=feature()
       }
       withContext(Dispatchers.Main){
        // Keep the previous working dataset if the new query returns no useful POIs.
        map?.getStyle{style->
         style.getSourceAs<GeoJsonSource>("osm-parking-source")?.setGeoJson(FeatureCollection.fromFeatures(parking.values.toList()))
-        style.getSourceAs<GeoJsonSource>("osm-signals-source")?.setGeoJson(FeatureCollection.fromFeatures(lights.values.toList()))
        }
-       Log.i("BAKE_POI","Loaded parking=${parking.size}, traffic signals=${lights.size}")
+       Log.i("BAKE_POI","Loaded parking=${parking.size}")
       }
      }
    }catch(error:Exception){
