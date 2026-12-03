@@ -57,6 +57,8 @@ class CityRoadWarnings(private val context: Context) {
             synchronized(points) { points.clear(); cached.forEach { points[it.id] = it } }
             withContext(Dispatchers.Main) { onUpdated(cached, "Кэш") }
         }
+        try {
+            withContext(Dispatchers.IO) {
         val query = """[out:json][timeout:30];(
  nwr["highway"="speed_camera"]($BBOX);
  nwr["man_made"="surveillance"]($BBOX);
@@ -69,7 +71,6 @@ class CityRoadWarnings(private val context: Context) {
         val mirrors = listOf("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
         var success: List<RoadWarningPoint>? = null
         var lastError: String? = null
-        try {
             for (endpoint in mirrors) {
                 try {
                     val request = Request.Builder().url(endpoint)
@@ -102,7 +103,7 @@ class CityRoadWarnings(private val context: Context) {
             } else {
                 Log.e(TAG, "Overpass mirrors failed: $lastError")
                 if (cached.isEmpty()) withContext(Dispatchers.Main) { onUpdated(emptyList(), "Нет данных") }
-            }
+                }
         } finally {
             synchronized(this) { loaded = true; loading = false }
         }
