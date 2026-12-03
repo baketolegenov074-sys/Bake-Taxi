@@ -205,8 +205,10 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    // Course-Up camera is fixed at zoom 17; shift its focus forward so the
    // vehicle marker remains above the driver's bottom action card.
    val currentZoom = 17.0
-   val shiftMeters = 130.0 * Math.pow(2.0, 16.5 - currentZoom)
-   val cameraCenter = offsetLocation(position, shiftMeters, displayedBearing.toDouble())
+   // Backward offset raises the vehicle glyph on screen (forward offset lowers it).
+   // 300 m at zoom 17 is about 85-90 dp on the target Android density.
+   val shiftMeters = 300.0 * Math.pow(2.0, 16.5 - currentZoom)
+   val cameraCenter = offsetLocation(position, -shiftMeters, displayedBearing.toDouble())
    // Update the vehicle glyph and shifted camera center in the same 60 FPS frame.
    m.moveCamera(CameraUpdateFactory.newCameraPosition(
     CameraPosition.Builder().target(cameraCenter).zoom(currentZoom).tilt(45.0)
