@@ -66,7 +66,12 @@ String _formatAreaName(String value) {
   String objectName = '',
   String city = 'Шымкент',
 }) {
-  final road = _cleanDisplayAddressPart(street);
+  final rawRoad = _cleanDisplayAddressPart(street);
+  final road = rawRoad.isEmpty ||
+          RegExp(r'^(улица|ул\\.?|проспект|пр-т|шоссе|переулок|пер\\.?|бульвар|проезд|набережная)\\b',
+              caseSensitive: false).hasMatch(rawRoad)
+      ? rawRoad
+      : 'улица $rawRoad';
   final number = house.trim();
   final district = _cleanDisplayAddressPart(area);
   final poi = _cleanDisplayAddressPart(objectName);
