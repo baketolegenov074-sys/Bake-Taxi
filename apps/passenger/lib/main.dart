@@ -614,7 +614,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         .map((match) => match.group(0)!)
         .toSet();
     final namePattern = numberTokens.isNotEmpty
-        ? numberTokens.map((number) => '(^|[^0-9])$number([^0-9]|\\$)').join('|')
+        ? numberTokens.map((number) => r'(^|[^0-9])' + number + r'([^0-9]|$)').join('|')
         : RegExp.escape(normalized);
     final lat = center.latitude.toStringAsFixed(6);
     final lon = center.longitude.toStringAsFixed(6);
