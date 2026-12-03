@@ -1160,6 +1160,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           final street = properties['street']?.toString().trim() ?? '';
           final house = properties['housenumber']?.toString().trim() ?? '';
           if (street.isEmpty && house.isEmpty) continue;
+          if (street.isEmpty && overpassFallback.isNotEmpty) {
+            return _formatReverseAddress(
+              house.isEmpty ? overpassFallback : '$overpassFallback, $house',
+              areaFallback,
+            );
+          }
           final area = properties['suburb']?.toString() ??
               properties['locality']?.toString() ??
               properties['district']?.toString() ?? areaFallback;
@@ -2798,7 +2804,13 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
       final overpassAddress = await _findNearbyOverpassStreet(point);
       if (overpassAddress != null && overpassAddress.isNotEmpty) {
         resolvedAddress = _formatReverseAddress(overpassAddress, areaFallback);
-        street = overpassAddress;
+        final comma = overpassAddress.indexOf(',');
+        if (comma >= 0) {
+          street = overpassAddress.substring(0, comma).trim();
+          house = overpassAddress.substring(comma + 1).trim();
+        } else {
+          street = overpassAddress;
+        }
       }
     }
 
