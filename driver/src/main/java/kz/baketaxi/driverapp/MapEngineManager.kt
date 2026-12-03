@@ -407,6 +407,31 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   withContext(Dispatchers.Main){image.setImageBitmap(bitmap)}
  }catch(_:Exception){}}}
  private fun addLayers(s:Style){
+  // Approximate center divider for mapped two-way streets.
+  // Maptoolkit's road tiles expose oneway, but not lane-marking geometry.
+  val twoWayCenterLine = LineLayer("two-way-center-divider", "mtk")
+   .withSourceLayer("road")
+   .withProperties(
+    lineColor(Color.parseColor("#FFFFFF")),
+    lineOpacity(0.88f),
+    lineWidth(1.25f),
+    lineDasharray(arrayOf(2f, 2f)),
+    lineCap(Property.LINE_CAP_BUTT),
+    lineJoin(Property.LINE_JOIN_ROUND)
+   )
+   .withFilter(Expression.all(
+    Expression.not(Expression.has("oneway")),
+    Expression.any(
+     Expression.eq(Expression.get("type"), Expression.literal("motorway")),
+     Expression.eq(Expression.get("type"), Expression.literal("trunk")),
+     Expression.eq(Expression.get("type"), Expression.literal("primary")),
+     Expression.eq(Expression.get("type"), Expression.literal("secondary")),
+     Expression.eq(Expression.get("type"), Expression.literal("tertiary")),
+     Expression.eq(Expression.get("type"), Expression.literal("minor"))
+    )
+   ))
+  twoWayCenterLine.setMinZoom(15.0f)
+  s.addLayer(twoWayCenterLine)
   s.addSource(GeoJsonSource("route-alt-source-0"))
   s.addLayer(LineLayer("route-alt-layer-0","route-alt-source-0").withProperties(lineColor(Color.parseColor("#9DB4C8")),lineWidth(6f),lineOpacity(0.95f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addLayer(SymbolLayer("route-alt-label-0","route-alt-source-0").withProperties(
