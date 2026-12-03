@@ -13,7 +13,7 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-enum class RoadWarningType { CAMERA, SPEED_40, SPEED_50, SPEED_60, CROSSING }
+enum class RoadWarningType { CAMERA, TRAFFIC_SIGNAL, SPEED_40, SPEED_50, SPEED_60, CROSSING }
 data class RoadWarningPoint(val id: String, val latitude: Double, val longitude: Double, val type: RoadWarningType, val label: String)
 data class RoadWarningEvent(val id: String, val type: RoadWarningType, val label: String, val distanceMeters: Int)
 
@@ -62,8 +62,10 @@ class CityRoadWarnings(private val context: Context) {
         val query = """[out:json][timeout:30];(
  nwr["highway"="speed_camera"]($BBOX);
  nwr["man_made"="surveillance"]($BBOX);
+ nwr["highway"="traffic_signals"]($BBOX);
  nwr["highway"="crossing"]($BBOX);
  nwr["crossing"]($BBOX);
+ nwr["footway"="crossing"]($BBOX);
  nwr["traffic_sign"="maxspeed"]($BBOX);
  way["maxspeed"~"^(40|50|60)( ?km/h)?$"]($BBOX);
 );out center;"""
@@ -128,7 +130,8 @@ class CityRoadWarnings(private val context: Context) {
             val maxSpeed = listOf(tags.optString("maxspeed"), tags.optString("maxspeed:forward"), tags.optString("maxspeed:backward")).filter { it.isNotBlank() }.joinToString(" ").trim().lowercase()
             val type = when {
                 highway == "speed_camera" || manMade == "surveillance" -> RoadWarningType.CAMERA
-                highway == "crossing" || crossing.isNotBlank() -> RoadWarningType.CROSSING
+                highway == "traffic_signals" -> RoadWarningType.TRAFFIC_SIGNAL
+                highway == "crossing" || crossing.isNotBlank() || tags.optString("footway") == "crossing" -> RoadWarningType.CROSSING
                 trafficSign == "maxspeed" || maxSpeed.isNotBlank() -> when {
                     Regex("(^|[^0-9])40([^0-9]|$)").containsMatchIn(maxSpeed) -> RoadWarningType.SPEED_40
                     Regex("(^|[^0-9])50([^0-9]|$)").containsMatchIn(maxSpeed) -> RoadWarningType.SPEED_50
@@ -139,7 +142,8 @@ class CityRoadWarnings(private val context: Context) {
             } ?: continue
             val label = when (type) {
                 RoadWarningType.CAMERA -> "КАМЕРА"
-                RoadWarningType.CROSSING -> "ПЕШЕХОД"
+                RoadWarningType.TRAFFIC_SIGNAL -> "СВЕТОФОР"
+                RoadWarningType.CROSSING -> "ПЕРЕХОД"
                 RoadWarningType.SPEED_40 -> "40"
                 RoadWarningType.SPEED_50 -> "50"
                 RoadWarningType.SPEED_60 -> "60"
