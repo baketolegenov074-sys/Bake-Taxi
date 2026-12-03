@@ -46,6 +46,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import org.json.JSONArray
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -94,6 +95,8 @@ class MainActivity : Activity(), LocationListener {
     private var warningDataStatus: TextView? = null
     private var warningBanner: LinearLayout? = null
     private var warningBannerJob: Job? = null
+    private val manualRoadWarningPoints = mutableListOf<RoadWarningPoint>()
+    private var manualPointPlacement = false
     private var activeStepIndex = 0
     private var announcedStepStage = -1
     private var previousStepDistance: Float? = null
@@ -239,6 +242,7 @@ class MainActivity : Activity(), LocationListener {
         navigationLanguage = prefs.getString("navigation_voice_language", "ru") ?: "ru"
         navigationVoice = NativeNavigationVoice(this, "ru")
         roadWarnings = CityRoadWarnings(this)
+        loadManualRoadWarningPoints()
         buildScreen(savedInstanceState)
         ContextCompat.registerReceiver(this, driverLocationReceiver, IntentFilter(DriverForegroundService.ACTION_LOCATION), ContextCompat.RECEIVER_NOT_EXPORTED)
         locationReceiverRegistered = true
@@ -259,7 +263,12 @@ class MainActivity : Activity(), LocationListener {
             availableRoutes.getOrNull(routeIndex)?.let { showRoute(it) }
         }
         mapEngine.initialize(mapView, onLongPress = { point ->
-            selectDestination(NativeNavigationManager.Place("Точка на карте", point.latitude, point.longitude))
+            if (manualPointPlacement) {
+                manualPointPlacement = false
+                showManualWarningTypePicker(point)
+            } else {
+                selectDestination(NativeNavigationManager.Place("Точка на карте", point.latitude, point.longitude))
+            }
         }, onReady = {
             map = mapEngine.map
             map?.uiSettings?.isCompassEnabled = false
@@ -478,6 +487,13 @@ class MainActivity : Activity(), LocationListener {
             }
         controls.removeAllViews()
         fun roundControl(symbol:String,description:String,callback:()->Unit):TextView = mapControl(symbol,description,callback).apply { minWidth=dp(48);minHeight=dp(48);background=panel(Color.WHITE,24);elevation=dp(6).toFloat();setPadding(0,0,0,0) }
+        val addWarningPointControl = roundControl("+", "+ Точка") {
+            manualPointPlacement = true
+            Toast.makeText(this, "Удерживайте нужное место на карте", Toast.LENGTH_LONG).show()
+        }.apply {
+            setOnLongClickListener { showManualWarningPointList(); true }
+        }
+        controls.addView(addWarningPointControl, LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(9) })
         controls.addView(roundControl("+","Увеличить карту"){followGps=false;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn())},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
         controls.addView(roundControl("−","Уменьшить карту"){followGps=false;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut())},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
         followControl = roundControl("◎","Моё местоположение GPS"){resumeCourseUp()}
@@ -2748,6 +2764,9 @@ class MainActivity : Activity(), LocationListener {
     private var roadWarningRenderJob: Job? = null
 
     private fun renderRoadWarningPoints(points: List<RoadWarningPoint>) {
+        // Merge locally placed driver markers with downloaded OSM warning points.
+        val visiblePoints = (points + synchronized(manualRoadWarningPoints) { manualRoadWarningPoints.toList() })
+            .distinctBy { it.id }
         // Build GeoJSON away from the UI thread; only update MapLibre sources on Main.
         roadWarningRenderJob?.cancel()
         roadWarningRenderJob = screenScope.launch(Dispatchers.Default) {
@@ -2758,6 +2777,7 @@ class MainActivity : Activity(), LocationListener {
                     }
                 }.toList()
             )
+            val points = visiblePoints
             val cameras = features(RoadWarningType.CAMERA)
             val signals = features(RoadWarningType.TRAFFIC_SIGNAL)
             val crossings = features(RoadWarningType.CROSSING)
@@ -2790,6 +2810,71 @@ class MainActivity : Activity(), LocationListener {
                 android.util.Log.i("BAKE_ROAD_WARNINGS", "UI received ${points.size} points from $source")
             }
         }
+    }
+
+    private fun loadManualRoadWarningPoints() {
+        val raw = prefs.getString("manual_road_warnings", null) ?: return
+        runCatching {
+            val array = JSONArray(raw)
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val type = runCatching { RoadWarningType.valueOf(item.optString("type")) }.getOrNull() ?: continue
+                manualRoadWarningPoints.add(RoadWarningPoint(
+                    item.optString("id"), item.optDouble("lat"), item.optDouble("lon"), type,
+                    item.optString("label")
+                ))
+            }
+        }
+    }
+
+    private fun saveManualRoadWarningPoints() {
+        val array = JSONArray()
+        synchronized(manualRoadWarningPoints) {
+            manualRoadWarningPoints.forEach { point ->
+                array.put(JSONObject().put("id", point.id).put("lat", point.latitude)
+                    .put("lon", point.longitude).put("type", point.type.name).put("label", point.label))
+            }
+        }
+        prefs.edit().putString("manual_road_warnings", array.toString()).apply()
+    }
+
+    private fun showManualWarningTypePicker(point: LatLng) {
+        val labels = arrayOf("Камера", "Знак 40", "Знак 50", "Знак 60", "Светофор", "Пешеходный переход")
+        val types = arrayOf(RoadWarningType.CAMERA, RoadWarningType.SPEED_40, RoadWarningType.SPEED_50,
+            RoadWarningType.SPEED_60, RoadWarningType.TRAFFIC_SIGNAL, RoadWarningType.CROSSING)
+        AlertDialog.Builder(this).setTitle("Добавить точку").setItems(labels) { _, which ->
+            val type = types[which]
+            val label = when (type) {
+                RoadWarningType.CAMERA -> "КАМЕРА"
+                RoadWarningType.SPEED_40 -> "40"
+                RoadWarningType.SPEED_50 -> "50"
+                RoadWarningType.SPEED_60 -> "60"
+                RoadWarningType.TRAFFIC_SIGNAL -> "СВЕТОФОР"
+                RoadWarningType.CROSSING -> "ПЕРЕХОД"
+            }
+            synchronized(manualRoadWarningPoints) {
+                manualRoadWarningPoints.add(RoadWarningPoint(
+                    "manual:${System.currentTimeMillis()}", point.latitude, point.longitude, type, label
+                ))
+            }
+            saveManualRoadWarningPoints()
+            renderRoadWarningPoints(roadWarnings.cachedPoints())
+            Toast.makeText(this, "Точка добавлена", Toast.LENGTH_SHORT).show()
+        }.setNegativeButton("Отмена", null).show()
+    }
+
+    private fun showManualWarningPointList() {
+        val snapshot = synchronized(manualRoadWarningPoints) { manualRoadWarningPoints.toList() }
+        if (snapshot.isEmpty()) {
+            Toast.makeText(this, "Ручных точек пока нет", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = snapshot.map { "${it.label} · %.5f, %.5f".format(it.latitude, it.longitude) }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Удалить ручную точку").setItems(labels) { _, which ->
+            synchronized(manualRoadWarningPoints) { manualRoadWarningPoints.removeAll { it.id == snapshot[which].id } }
+            saveManualRoadWarningPoints()
+            renderRoadWarningPoints(roadWarnings.cachedPoints())
+        }.setNegativeButton("Закрыть", null).show()
     }
 
     private fun updateActiveOrderMetrics(location: Location?) {
