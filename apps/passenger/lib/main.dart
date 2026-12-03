@@ -1978,7 +1978,7 @@ out center tags;
         if (_toPoint != null && _route.length > 1) ...[
           Positioned(
             left: 12,
-            top: 12,
+            top: 62,
             child: _mapLabel('Подача', '2 мин', Icons.local_taxi_rounded),
           ),
           Positioned(
