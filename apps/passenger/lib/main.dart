@@ -1295,7 +1295,10 @@ out center tags;
       BakeOrderStatus.driverArriving,
       BakeOrderStatus.inProgress,
     }.contains(order.status)) return;
-    if (_driverDetailsOrderId == order.id && _activeDriverDetails != null) return;
+    final hasDriverDetails = _activeDriverDetails != null &&
+        ['driver_name', 'driver_phone', 'vehicle_make', 'vehicle_color', 'vehicle_plate']
+            .any((key) => (_activeDriverDetails![key]?.toString().trim() ?? '').isNotEmpty);
+    if (_driverDetailsOrderId == order.id && hasDriverDetails) return;
     if (_loadingDriverDetails && _driverDetailsOrderId == order.id) return;
     _driverDetailsOrderId = order.id;
     if (mounted) setState(() => _loadingDriverDetails = true);
@@ -2199,18 +2202,18 @@ out center tags;
           padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.of(sheetContext).viewInsets.bottom),
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Профиль пассажира', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+              Text(passengerText(sheetContext, 'Профиль пассажира', 'Жолаушы профилі'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
               const SizedBox(height: 14),
               TextField(
                 controller: nameController,
                 textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Имя', border: OutlineInputBorder()),
+                decoration: InputDecoration(labelText: passengerText(sheetContext, 'Имя', 'Аты'), border: const OutlineInputBorder()),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: phoneController,
                 keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Телефон (+7 ...)', border: OutlineInputBorder()),
+                decoration: InputDecoration(labelText: passengerText(sheetContext, 'Телефон (+7 ...)', 'Телефон (+7 ...)'), border: const OutlineInputBorder()),
               ),
               const SizedBox(height: 12),
               SizedBox(
@@ -2229,7 +2232,7 @@ out center tags;
                     await prefs.setString('bake_passenger_phone', phone);
                     if (sheetContext.mounted) Navigator.pop(sheetContext);
                   },
-                  child: const Text('Сохранить профиль'),
+                  child: Text(passengerText(sheetContext, 'Сохранить профиль', 'Профильді сақтау')),
                 ),
               ),
               const SizedBox(height: 8),
@@ -2246,7 +2249,7 @@ out center tags;
               ),
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
-                title: Text('История поездок (${completedHistory.length})'),
+                title: Text('${passengerText(sheetContext, 'История поездок', 'Сапарлар тарихы')} (${completedHistory.length})'),
                 children: completedHistory.take(20).map((entry) {
                   try {
                     final data = jsonDecode(entry) as Map<String, dynamic>;
@@ -2269,8 +2272,8 @@ out center tags;
               const ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.support_agent_rounded),
-                title: Text('Служба поддержки'),
-                subtitle: Text('Связь с диспетчером парка BAKE TAXI'),
+                title: Text(passengerText(sheetContext, 'Служба поддержки', 'Қолдау қызметі')),
+                subtitle: Text(passengerText(sheetContext, 'Связь с диспетчером парка BAKE TAXI', 'BAKE TAXI диспетчерімен байланыс')),
               ),
             ]),
           ),
@@ -3282,8 +3285,8 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
                 color: const Color(0xFF172B3A),
               ),
               const SizedBox(width: 4),
-              const Text(
-                'Куда поедем?',
+              Text(
+                passengerText(context, 'Куда поедем?', 'Қайда барамыз?'),
                 style: TextStyle(
                   fontSize: 20,
                   color: Color(0xFF172B3A),
@@ -3304,9 +3307,9 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
                 destination: false,
                 controller: _from,
                 focusNode: _fromFocus,
-                hint: 'Откуда',
+                hint: passengerText(context, 'Откуда', 'Қайдан'),
                 color: const Color(0xFF159447),
-                actionLabel: 'Моё место',
+                actionLabel: passengerText(context, 'Моё место', 'Менің орным'),
                 onAction: _chooseMyLocation,
               ),
               const Divider(height: 1, indent: 30, endIndent: 12),
@@ -3314,9 +3317,9 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
                 destination: true,
                 controller: _to,
                 focusNode: _toFocus,
-                hint: 'Куда',
+                hint: passengerText(context, 'Куда', 'Қайда'),
                 color: const Color(0xFFD83232),
-                actionLabel: 'Карта',
+                actionLabel: passengerText(context, 'Карта', 'Карта'),
                 onAction: () => _chooseMap(true),
               ),
             ]),
