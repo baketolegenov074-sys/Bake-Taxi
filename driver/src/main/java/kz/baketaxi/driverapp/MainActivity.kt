@@ -498,7 +498,7 @@ class MainActivity : Activity(), LocationListener {
         routePreviewPanel = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(8), dp(8))
+            setPadding(dp(12), dp(6), dp(8), dp(6))
             background = panel(Color.WHITE, 18)
             elevation = dp(16).toFloat()
             visibility = View.GONE
@@ -507,20 +507,27 @@ class MainActivity : Activity(), LocationListener {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        routePreviewTitle = text("", 13f, navy, true).apply { maxLines = 1 }
+        routePreviewTitle = text("", 13f, navy, true).apply {
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            includeFontPadding = false
+        }
         routePreviewMeta = text("", 12f, muted, false).apply { maxLines = 1 }
         previewTextColumn.addView(routePreviewTitle)
         previewTextColumn.addView(routePreviewMeta)
         routePreviewPanel.addView(previewTextColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(7) })
         routePreviewAction = Button(this).apply {
             text = "ПОЕХАТЬ"; isAllCaps = false; textSize = 12f
-            minHeight = dp(48); setTextColor(Color.WHITE)
+            minHeight = dp(56)
+            includeFontPadding = false
+            setPadding(dp(4), 0, dp(4), 0)
+            setTextColor(Color.WHITE)
             background = panel(Color.rgb(25, 105, 190), 13)
             setOnClickListener {
                 if (isGuidanceActive) clearNavigationRoute() else startRouteGuidance()
             }
         }
-        routePreviewPanel.addView(routePreviewAction, LinearLayout.LayoutParams(dp(178), dp(48)))
+        routePreviewPanel.addView(routePreviewAction, LinearLayout.LayoutParams(dp(178), dp(56)))
         routePreviewClose = action("×") { clearNavigationRoute() }.apply {
             textSize = 23f; setTextColor(muted); minWidth = dp(34); minHeight = dp(44)
         }
