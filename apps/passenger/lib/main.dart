@@ -363,8 +363,6 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   bool _cancellingOrder = false;
   bool _refreshingActiveOrder = false;
   String? _orderActionMessage;
-  String _passengerName = '';
-  String _passengerPhone = '';
   StreamSubscription<Position>? _locationSubscription;
   LatLng? _passengerLocation;
   bool _locationPermissionReady = false;
@@ -2064,10 +2062,6 @@ out center tags;
                     }
                     await prefs.setString('bake_passenger_name', name);
                     await prefs.setString('bake_passenger_phone', phone);
-                    if (mounted) setState(() {
-                      _passengerName = name;
-                      _passengerPhone = phone;
-                    });
                     if (sheetContext.mounted) Navigator.pop(sheetContext);
                   },
                   child: const Text('Сохранить профиль'),
