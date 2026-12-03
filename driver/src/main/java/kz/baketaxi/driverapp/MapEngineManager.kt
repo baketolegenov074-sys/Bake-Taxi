@@ -230,10 +230,6 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   )
  }
 
- fun setViewportPadding(topPixels:Int,bottomPixels:Int){
-  map?.setPadding(0,topPixels.coerceAtLeast(0),0,bottomPixels.coerceAtLeast(0))
- }
-
  fun dispose(){
   followCourseUp=false
   stopFrameLoop()
