@@ -2009,6 +2009,10 @@ out center tags;
     try {
       final order = await repository.getOrder(orderId: id);
       if (!mounted) return;
+      if (order.status == BakeOrderStatus.cancelled) {
+        await _handleDriverCancelledOrder(order);
+        return;
+      }
       final terminal = order.status == BakeOrderStatus.completed ||
           order.status == BakeOrderStatus.cancelled;
       if (terminal) {
@@ -2103,7 +2107,7 @@ out center tags;
       final repository = SupabaseBakeOrderRepository();
       try {
         final replacement = await repository.createOrder(BakeOrderRequest(
-          id: 'bake-\${DateTime.now().microsecondsSinceEpoch}',
+          id: 'bake-' + DateTime.now().microsecondsSinceEpoch.toString(),
           service: order.service,
           pickup: order.pickup,
           destination: order.destination,
@@ -2354,7 +2358,11 @@ out center tags;
                 icon: _cancellingOrder
                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.close_rounded),
-                label: Text(_cancellingOrder ? 'Отменяем…' : 'Отменить заказ'),
+                label: Text(_cancellingOrder
+                    ? 'Отменяем…'
+                    : order.status == BakeOrderStatus.searching
+                        ? 'Отменить поиск'
+                        : 'Отменить заказ'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: Colors.red,
                   side: const BorderSide(color: Colors.red),
