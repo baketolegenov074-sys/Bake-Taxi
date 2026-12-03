@@ -2007,9 +2007,8 @@ class MainActivity : Activity(), LocationListener {
         screenScope.launch {
             try {
                 val orderId = currentOrderId
-                repository.updateOrderStatus(orderId, next)
-                val result = repository.orderById(orderId)
-                    ?: if (next == "completed") JSONObject().put("price_kzt", 0) else error("Сервер не вернул обновлённый заказ")
+                val statusResult = repository.updateOrderStatus(orderId, next)
+                val result = repository.orderById(orderId) ?: statusResult
                 if (next == "completed") {
                     val amount = result.optInt("price_kzt", 0)
                     stopDriverLocationUpload()
