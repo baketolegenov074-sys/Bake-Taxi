@@ -591,31 +591,6 @@ class MainActivity : Activity(), LocationListener {
             windowInsets
         }
         ViewCompat.requestApplyInsets(root)
-        screenRoot.viewTreeObserver.addOnGlobalLayoutListener { updateMapViewportPadding() }
-    }
-
-    private fun updateMapViewportPadding() {
-        if (!::screenRoot.isInitialized || !::mapEngine.isInitialized) return
-        val rootHeight = screenRoot.height
-        if (rootHeight <= 0) return
-        val visibleBottomPanels = listOf(bottomPanel, routePreviewPanel, activeOrderPanel)
-            .filter { it.visibility == View.VISIBLE && it.height > 0 }
-        val overlayTop = visibleBottomPanels.minOfOrNull { it.top } ?: rootHeight
-        val bottomUiHeight = (rootHeight - overlayTop).coerceAtLeast(0)
-        if (isGuidanceActive) {
-            // Keep the driver arrow visible above the active-route card.
-            val desiredArrowY = minOf(rootHeight * 0.70f, overlayTop.toFloat() - dp(70))
-                .coerceAtLeast(rootHeight * 0.55f)
-            val cameraCenterY = desiredArrowY - rootHeight * 0.055f
-            val bottomPadding = (rootHeight - overlayTop + dp(24)).coerceAtLeast(0)
-            val topPadding = (2f * cameraCenterY - rootHeight + bottomPadding).toInt().coerceAtLeast(0)
-            mapEngine.setViewportPadding(topPadding, bottomPadding)
-        } else {
-            mapEngine.setViewportPadding(
-                statusBarInsetPixels + dp(145),
-                bottomUiHeight + dp(56)
-            )
-        }
     }
 
     private fun selectDriverTab(tab: String) {
