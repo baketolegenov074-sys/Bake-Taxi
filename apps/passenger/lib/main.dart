@@ -181,7 +181,22 @@ String _cleanRouteAddressPart(String value) => value
     )
     .replaceAll(RegExp(r'\s*,\s*'), ', ')
     .replaceAll(RegExp(r'\s+'), ' ')
-    .replaceAll(RegExp(r'^,|,
+    .replaceAll(RegExp(r'^,|,$'), '')
+    .trim();
+
+String _cleanDisplayAddressPart(String value) => value
+    .replaceAll(
+      RegExp(
+        r'\s*,?\s*(Туркестанская область|Казахстан|город Шымкент|Шымкент)\s*',
+        caseSensitive: false,
+      ),
+      ' ',
+    )
+    .replaceAll(RegExp(r'\b\d{6}\b'), '')
+    .replaceAll(RegExp(r'\s*,\s*'), ', ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .replaceAll(RegExp(r'^,|,$'), '')
+    .trim();
 
 class PassengerMapPage extends StatefulWidget {
   const PassengerMapPage({
