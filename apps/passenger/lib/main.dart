@@ -362,6 +362,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     add(query);
     final normalized = _normalizeGeocodeText(query);
     add(normalized);
+    final hyphenatedMicrodistrict = normalized.replaceAllMapped(
+      RegExp(r'\b(кайтпас)\s+(1|2|3|4)\b'),
+      (match) => '${match.group(1)}-${match.group(2)}',
+    );
+    add(hyphenatedMicrodistrict);
     add(normalized
         .replaceAll(RegExp(r'\b(улица|ул|проспект|пр-т|пр|переулок|пер|шоссе|бульвар|бул)\b'), ' ')
         .trim());
