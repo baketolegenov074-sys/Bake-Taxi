@@ -183,7 +183,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   setGpsPoint(position,displayedBearing)
   if(followCourseUp){
    val m=map?:return
-   val cameraTarget=destinationPoint(position.latitude,position.longitude,displayedBearing.toDouble(),65.0)
+   val cameraTarget=destinationPoint(position.latitude,position.longitude,displayedBearing.toDouble(),45.0)
    // Update the vehicle glyph and map camera in the same 60 FPS frame.
    m.moveCamera(CameraUpdateFactory.newCameraPosition(
     CameraPosition.Builder().target(cameraTarget).zoom(18.0).tilt(45.0)
