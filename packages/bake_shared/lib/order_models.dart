@@ -53,6 +53,8 @@ class BakeOrderRequest {
     this.note,
     this.stops = const [],
     this.passengerId,
+    this.passengerName,
+    this.passengerPhone,
     this.status = BakeOrderStatus.draft,
     this.priceKzt = 250,
     this.boostCount = 0,
@@ -70,6 +72,8 @@ class BakeOrderRequest {
   final String? note;
   final List<BakeGeoPoint> stops;
   final String? passengerId;
+  final String? passengerName;
+  final String? passengerPhone;
   final BakeOrderStatus status;
   final int priceKzt;
   final int boostCount;
@@ -125,6 +129,8 @@ class BakeOrderRequest {
         if (note != null) 'note': note,
         if (stops.isNotEmpty) 'stops': stops.map((point) => point.toJson()).toList(),
         if (passengerId != null) 'passengerId': passengerId,
+        if (passengerName != null) 'passengerName': passengerName,
+        if (passengerPhone != null) 'passengerPhone': passengerPhone,
         'status': status.name,
         'priceKzt': priceKzt,
         'boostCount': boostCount,
@@ -150,6 +156,8 @@ class BakeOrderRequest {
             .map((item) => BakeGeoPoint.fromJson(Map<String, Object?>.from(item as Map)))
             .toList(growable: false),
         passengerId: json['passengerId'] as String?,
+        passengerName: json['passengerName'] as String?,
+        passengerPhone: json['passengerPhone'] as String?,
         status: BakeOrderStatus.values.byName(
           json['status'] as String? ?? BakeOrderStatus.draft.name,
         ),
