@@ -1,7 +1,7 @@
 package kz.baketaxi.driverapp
 import android.content.Context
-import android.animation.ValueAnimator
-import android.view.animation.LinearInterpolator
+import android.os.SystemClock
+import android.view.Choreographer
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -41,11 +41,24 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  var onAlternativeRouteTap: ((Int)->Unit)? = null
  private val http=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
  private var lastPoiLoad=0L
- private var markerAnimator: ValueAnimator? = null
- private var cameraAnimator: ValueAnimator? = null
  private var displayedGps: LatLng? = null
  private var displayedBearing: Float = 0f
  private var smoothBearing: Float? = null
+ private var gpsSource: GeoJsonSource? = null
+ private var frameLoopActive = false
+ private var frameCallback: Choreographer.FrameCallback? = null
+ private var followCourseUp = false
+ private var gpsAnchor: LatLng? = null
+ private var gpsAnchorElapsedMs = 0L
+ private var gpsFixIntervalMs = 1_000L
+ private var gpsSpeedMetersPerSecond = 0f
+ private var gpsHeading = 0f
+ private var correctionOffsetLatitude = 0.0
+ private var correctionOffsetLongitude = 0.0
+ private var correctionStartedAt = 0L
+ private val correctionDurationMs = 350L
+ private var lastAcceptedFixElapsedMs = 0L
+ private var lastAcceptedFixPriority = -1
  private var activeRoutePoints: List<Point> = emptyList()
  private var styleReady: Boolean = false
  private val pedestrianCrossings = LinkedHashMap<String, LatLng>()
