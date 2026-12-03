@@ -87,7 +87,7 @@ String _formatAreaName(String value) {
 
   final formattedArea = district.isEmpty ? '' : _formatAreaName(district);
   final subtitle = [
-    if (formattedArea.isNotEmpty && formattedArea != title) formattedArea,
+    if (formattedArea.isNotEmpty) formattedArea,
     if (cityName.isNotEmpty && cityName != formattedArea) cityName,
   ].join(', ');
   return (title: title, subtitle: subtitle.isEmpty ? 'Шымкент' : subtitle);
@@ -115,7 +115,7 @@ String _formatAreaName(String value) {
     'suburb', 'city_district', 'quarter', 'neighbourhood',
     'residential', 'village',
   ]);
-  final city = firstValue(['city', 'town', 'municipality', 'village']);
+  final city = firstValue(['city', 'town', 'municipality']);
   return _formatAddressParts(
     street: street,
     house: address['house_number']?.toString() ?? '',
