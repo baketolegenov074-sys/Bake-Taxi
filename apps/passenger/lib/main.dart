@@ -143,6 +143,17 @@ const _shymkentLandmarks = <({List<String> aliases, String title, LatLng point, 
   (aliases: ['шымкент сити', 'shymkent city', 'шымсити'], title: 'Шымкент Сити', point: LatLng(42.40136, 69.62316), subtitle: 'Микрорайон Шымкент Сити'),
   (aliases: ['фиркан', 'firkan', 'фиркан city'], title: 'Фиркан city', point: LatLng(42.30462, 69.64740), subtitle: 'Торговый центр'),
   (aliases: ['шымкент', 'центр шымкента', 'центр города'], title: 'Шымкент', point: LatLng(42.31470, 69.58830), subtitle: 'Центр города'),
+  (aliases: ['shymkent plaza', 'шимкент плаза', 'шымкент плаза', 'плаза'], title: 'Shymkent Plaza', point: LatLng(42.31460, 69.58793), subtitle: 'Площадь Аль-Фараби, 3/1'),
+  (aliases: ['rahima plaza', 'рахима плаза', 'рахима'], title: 'Rahima Plaza', point: LatLng(42.35568, 69.63716), subtitle: 'Микрорайон Нурсат, 7/1'),
+  (aliases: ['hyper house', 'хайпер хаус', 'гипер хаус', 'hyperhouse'], title: 'Hyper House', point: LatLng(42.34532, 69.61406), subtitle: 'Улица М. Дулати, 200А'),
+  (aliases: ['автовокзал самал', 'автовокзал-самал', 'самал автовокзал'], title: 'Автовокзал Самал', point: LatLng(42.34888, 69.56810), subtitle: 'Шымкент'),
+  (aliases: ['автоцон', 'авто цон', 'спеццон', 'спец цон', 'специализированный цон'], title: 'АвтоЦОН (СпецЦОН)', point: LatLng(42.41516, 69.55295), subtitle: 'Микрорайон Достык, 2343/1'),
+  (aliases: ['верхний рынок', 'верхний базар', 'жоғарғы базар'], title: 'Верхний рынок', point: LatLng(42.31063, 69.60502), subtitle: 'Улица Жумабек Ташенова, 3/2'),
+  (aliases: ['рынок алаш', 'алаш', 'alash'], title: 'Рынок Алаш', point: LatLng(42.35538, 69.53070), subtitle: 'Темирлановское шоссе, 198/7'),
+  (aliases: ['рынок автонур', 'автонур', 'авто нур'], title: 'Рынок Автонур', point: LatLng(42.32866, 69.56737), subtitle: 'Темирлановское шоссе, 62/7'),
+  (aliases: ['дендропарк', 'дендропарк шымкент', 'парк аскарова'], title: 'Дендропарк', point: LatLng(42.36861, 69.62309), subtitle: 'Проспект Байдибек би, 101'),
+  (aliases: ['озеро тулпар', 'тулпар', 'тулпар коли'], title: 'Озеро Тулпар', point: LatLng(42.37987, 69.62694), subtitle: 'Шымкент'),
+  (aliases: ['областная клиническая больница', 'обл больница', 'областная больница', 'окб'], title: 'Областная клиническая больница', point: LatLng(42.30882, 69.60628), subtitle: 'Улица Майлы Кожа, 4'),
 ];
 
 class RouteAddressSelection {
@@ -458,7 +469,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     if (country != null && country.isNotEmpty) {
       return country == 'казахстан' || country == 'kazakhstan';
     }
-    return true;
+    return false;
   }
 
   Future<List<PlaceResult>> _fetchAddressSuggestions(String query) async {
@@ -572,8 +583,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           'q': text,
           'lat': center.latitude.toString(),
           'lon': center.longitude.toString(),
-          'zoom': '8',
-          'countrycode': 'KZ',
+          'zoom': '16',
           'bbox': '${viewbox[0]},${viewbox[3]},${viewbox[2]},${viewbox[1]}',
           'limit': '20',
         });
@@ -590,7 +600,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     Future<List<PlaceResult>> nominatimSearch(String text) async {
       try {
         final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-          'q': '$text, Казахстан',
+          'q': _hasExplicitOtherCity(text)
+              ? '$text, Казахстан'
+              : '$text, Шымкент, Казахстан',
           'format': 'jsonv2',
           'limit': '20',
           'countrycodes': 'kz',
@@ -619,36 +631,32 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       return result;
     }
 
-    // Nominatim is the primary text geocoder for Shymkent.
-    // Search the complete phrase first; only then try meaningful word parts.
-    final fullPhraseResults = await nominatimSearch(searchText);
-    var results = <PlaceResult>[...fullPhraseResults];
-    if (results.isEmpty) {
-      final words = searchText
-          .split(RegExp(r'[\s,]+'))
-          .map((word) => word.trim())
-          .where((word) => word.length >= 2)
-          .toList(growable: false);
-      final partQueries = <String>[];
-      for (var i = 0; i < words.length; i++) {
-        final part = words[i];
-        if (!partQueries.contains(part)) partQueries.add(part);
-        if (i + 1 < words.length) {
-          final pair = '${words[i]} ${words[i + 1]}';
-          if (!partQueries.contains(pair)) partQueries.add(pair);
-        }
-      }
-      final partialGroups = await Future.wait(
-        partQueries.take(6).map(nominatimSearch),
-      );
-      for (final group in partialGroups) {
-        results.addAll(group);
-      }
-    }
+    // Query both geocoders immediately; neither provider blocks the other.
+    final firstPass = await Future.wait<List<PlaceResult>>([
+      nominatimSearch(searchText),
+      photonSearch(searchText),
+    ]);
+    var results = <PlaceResult>[
+      ...firstPass[0],
+      ...firstPass[1],
+    ];
 
-    // Photon is a secondary fallback, not a blocker for Nominatim results.
-    if (results.isEmpty) {
-      results.addAll(await photonSearch(searchText));
+    // If the exact phrase yields fewer than three matches, try normalized
+    // spelling variants concurrently against both geocoders as well.
+    if (results.length < 3) {
+      final variants = _geocodeQueryVariants(searchText)
+          .where((variant) => variant != searchText)
+          .toList(growable: false);
+      final variantGroups = await Future.wait(
+        variants.map((variant) => Future.wait<List<PlaceResult>>([
+          nominatimSearch(variant),
+          photonSearch(variant),
+        ])),
+      );
+      for (final group in variantGroups) {
+        results.addAll(group[0]);
+        results.addAll(group[1]);
+      }
     }
     final ranked = unique([...localMatches, ...results])
         .where((place) => _withinPassengerSearchRadius(place.point))
@@ -704,8 +712,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             'lang': 'ru',
             'lat': searchCenter.latitude.toString(),
             'lon': searchCenter.longitude.toString(),
-            'zoom': '8',
-            'countrycode': 'KZ',
+            'zoom': '16',
             'bbox': (() {
               final box = _nominatimBoundsParams(searchCenter)['viewbox']!.split(',');
               return '${box[0]},${box[3]},${box[2]},${box[1]}';
@@ -971,6 +978,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       'Accept': 'application/json',
     };
     var areaFallback = '';
+    var needsPhoton = true;
     try {
       final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
         'format': 'jsonv2',
@@ -995,46 +1003,54 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         ].any((key) => (address[key]?.toString().trim() ?? '').isNotEmpty);
         final shortAddress = _shortNominatimAddress(data);
         if (hasStreetOrHouse && shortAddress != 'Точка на карте') {
+          needsPhoton = false;
           return shortAddress;
         }
         if (shortAddress != 'Точка на карте') areaFallback = shortAddress;
       }
     } catch (_) {
-      // Photon is used as a secondary reverse-geocoder below.
+      // Use Photon only when Nominatim cannot provide a street or house.
     }
 
-    try {
-      final uri = Uri.https('photon.komoot.io', '/reverse', {
-        'lat': point.latitude.toString(),
-        'lon': point.longitude.toString(),
-        'lang': 'ru',
-      });
-      final response = await http.get(uri, headers: headers)
-          .timeout(const Duration(seconds: 8));
-      if (response.statusCode == 200) {
-        final payload = jsonDecode(response.body) as Map<String, dynamic>;
-        final features = payload['features'] as List<dynamic>? ?? const [];
-        for (final feature in features) {
-          if (feature is! Map<String, dynamic>) continue;
-          final properties = feature['properties'] as Map<String, dynamic>? ?? {};
-          if (!_isKazakhstanResult(properties)) continue;
-          final formatted = _formatAddressParts(
-            street: properties['street']?.toString() ?? '',
-            house: properties['housenumber']?.toString() ?? '',
-            area: properties['district']?.toString() ??
+    if (needsPhoton) {
+      try {
+        final uri = Uri.https('photon.komoot.io', '/reverse', {
+          'lat': point.latitude.toString(),
+          'lon': point.longitude.toString(),
+          'lang': 'ru',
+        });
+        final response = await http.get(uri, headers: headers)
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode == 200) {
+          final payload = jsonDecode(response.body) as Map<String, dynamic>;
+          final features = payload['features'] as List<dynamic>? ?? const [];
+          for (final feature in features) {
+            if (feature is! Map<String, dynamic>) continue;
+            final properties = feature['properties'] as Map<String, dynamic>? ?? {};
+            if (!_isKazakhstanResult(properties)) continue;
+            final street = properties['street']?.toString() ?? '';
+            final house = properties['housenumber']?.toString() ?? '';
+            if (street.trim().isEmpty && house.trim().isEmpty) continue;
+            final area = properties['district']?.toString() ??
                 properties['locality']?.toString() ??
-                properties['suburb']?.toString() ?? '',
-            objectName: properties['name']?.toString() ?? '',
-            city: properties['city']?.toString() ?? 'Шымкент',
-          );
-          if (formatted.title != 'Точка на карте' &&
-              formatted.title != areaFallback) {
-            return formatted.title;
+                properties['suburb']?.toString() ?? '';
+            final formatted = _formatAddressParts(
+              street: street,
+              house: house,
+              area: area,
+              objectName: properties['name']?.toString() ?? '',
+              city: properties['city']?.toString() ?? 'Шымкент',
+            );
+            if (formatted.title == 'Точка на карте') continue;
+            final formattedArea = area.trim().isEmpty ? '' : _formatAreaName(area);
+            return formattedArea.isEmpty
+                ? formatted.title
+                : '$formattedArea, ${formatted.title}';
           }
         }
+      } catch (_) {
+        // Preserve the best available Nominatim result.
       }
-    } catch (_) {
-      // Preserve the best available Nominatim result.
     }
     if (areaFallback.isNotEmpty) return areaFallback;
     return 'Моё местоположение • '
@@ -2580,6 +2596,12 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
     var resolvedAddress = 'Точка на карте • '
         '${point.latitude.toStringAsFixed(6)}, '
         '${point.longitude.toStringAsFixed(6)}';
+    var areaFallback = '';
+    var needsPhoton = true;
+    const headers = {
+      'User-Agent': 'BakeTaxiPassenger/1.0',
+      'Accept': 'application/json',
+    };
     try {
       final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
         'format': 'jsonv2',
@@ -2589,26 +2611,78 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
         'addressdetails': '1',
         'accept-language': 'ru',
       });
-      final response = await http.get(uri, headers: {
-        'User-Agent': 'BakeTaxiPassenger/1.0',
-        'Accept': 'application/json',
-      }).timeout(const Duration(seconds: 12));
+      final response = await http.get(uri, headers: headers)
+          .timeout(const Duration(seconds: 12));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final address = data['address'] is Map<String, dynamic>
+            ? data['address'] as Map<String, dynamic>
+            : <String, dynamic>{};
+        final hasStreetOrHouse = [
+          'road', 'pedestrian', 'living_street', 'service',
+          'unclassified', 'tertiary', 'secondary', 'primary',
+          'residential', 'street', 'house_number',
+        ].any((key) => (address[key]?.toString().trim() ?? '').isNotEmpty);
         final shortAddress = _shortNominatimAddress(data);
-        if (shortAddress != 'Точка на карте') {
+        if (hasStreetOrHouse && shortAddress != 'Точка на карте') {
+          resolvedAddress = shortAddress;
+          needsPhoton = false;
+        } else if (shortAddress != 'Точка на карте') {
+          areaFallback = shortAddress;
           resolvedAddress = shortAddress;
         }
       }
     } catch (_) {
       // Coordinates remain available if Nominatim is temporarily unavailable.
-    } finally {
-      if (mounted && requestId == _reverseRequestId) {
-        setState(() {
-          _address = resolvedAddress;
-          _resolving = false;
+    }
+
+    if (needsPhoton) {
+      try {
+        final uri = Uri.https('photon.komoot.io', '/reverse', {
+          'lat': point.latitude.toString(),
+          'lon': point.longitude.toString(),
+          'lang': 'ru',
         });
+        final response = await http.get(uri, headers: headers)
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode == 200) {
+          final payload = jsonDecode(response.body) as Map<String, dynamic>;
+          final features = payload['features'] as List<dynamic>? ?? const [];
+          for (final feature in features) {
+            if (feature is! Map<String, dynamic>) continue;
+            final properties = feature['properties'] as Map<String, dynamic>? ?? {};
+            if (!_isKazakhstanResult(properties)) continue;
+            final street = properties['street']?.toString() ?? '';
+            final house = properties['housenumber']?.toString() ?? '';
+            if (street.trim().isEmpty && house.trim().isEmpty) continue;
+            final area = properties['district']?.toString() ??
+                properties['locality']?.toString() ??
+                properties['suburb']?.toString() ?? '';
+            final formatted = _formatAddressParts(
+              street: street,
+              house: house,
+              area: area,
+              objectName: properties['name']?.toString() ?? '',
+              city: properties['city']?.toString() ?? 'Шымкент',
+            );
+            if (formatted.title == 'Точка на карте') continue;
+            final formattedArea = area.trim().isEmpty ? '' : _formatAreaName(area);
+            resolvedAddress = formattedArea.isEmpty
+                ? formatted.title
+                : '$formattedArea, ${formatted.title}';
+            break;
+          }
+        }
+      } catch (_) {
+        // Keep the best available Nominatim area result.
       }
+    }
+
+    if (mounted && requestId == _reverseRequestId) {
+      setState(() {
+        _address = resolvedAddress;
+        _resolving = false;
+      });
     }
   }
 
