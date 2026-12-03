@@ -30,6 +30,12 @@ abstract interface class BakeOrderRepository {
     required BakeOrderStatus status,
   });
 
+  Future<BakeOrderRequest> updateOrderDestination({
+    required String orderId,
+    required BakeGeoPoint destination,
+    required int priceKzt,
+  });
+
   Future<BakeOrderRequest> updateDriverLocation({
     required String orderId,
     required double latitude,
@@ -246,6 +252,17 @@ class DevBakeApiRepository implements BakeOrderRepository {
       ),
     );
     return _orderFromApi(json);
+  }
+
+  @override
+  Future<BakeOrderRequest> updateOrderDestination({
+    required String orderId,
+    required BakeGeoPoint destination,
+    required int priceKzt,
+  }) async {
+    throw const BakeApiException(
+      'Изменение адреса заказа доступно через Supabase.',
+    );
   }
 
   @override
