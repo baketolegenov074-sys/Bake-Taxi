@@ -1429,6 +1429,7 @@ out center tags;
     });
     _map.move(result.point, 16);
     await _buildRoute();
+    if (destination && _activeOrder != null) await _syncActiveOrderDestination();
   }
 
   Future<void> _openRouteAddressEditor({required bool destination}) async {
@@ -1467,8 +1468,35 @@ out center tags;
     });
     _map.move(place.point, 16);
     await _buildRoute();
+    if (result.destination && _activeOrder != null) await _syncActiveOrderDestination();
   }
 
+  Future<void> _syncActiveOrderDestination() async {
+    final order = _activeOrder;
+    final point = _toPoint;
+    if (order == null || point == null) return;
+    final repository = SupabaseBakeOrderRepository();
+    try {
+      final updated = await repository.updateOrderDestination(
+        orderId: order.id,
+        destination: BakeGeoPoint(
+          latitude: point.latitude,
+          longitude: point.longitude,
+          address: _to.text,
+        ),
+        priceKzt: _fareForClass(order.vehicleClass ?? _vehicleClass),
+      );
+      if (mounted) setState(() {
+        _activeOrder = updated;
+        _orderActionMessage = null;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _orderActionMessage =
+          'Адрес выбран, но не удалось передать изменение водителю. Повторите попытку.');
+    } finally {
+      repository.close();
+    }
+  }
 
   Future<void> _buildRoute() async {
     final requestId = ++_routeRequestId;
@@ -1550,6 +1578,7 @@ out center tags;
     switch (vehicleClass) {
       case 'Комфорт':
         return _roundFareTo50(math.max(550, economyRaw * 1.25));
+      case 'Бизнес':
       case 'Комфорт+':
         return math.max(700, _roundFareTo50(math.max(700, economyRaw * 1.5)));
       default:
@@ -2193,6 +2222,7 @@ out center tags;
         order.status == BakeOrderStatus.driverArriving;
     final terminal = order.status == BakeOrderStatus.completed ||
         order.status == BakeOrderStatus.cancelled;
+    final canEditDestination = !terminal;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
@@ -2233,6 +2263,15 @@ out center tags;
           Text('Стоимость: ${order.priceKzt} ₸',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
           const Spacer(),
+          if (canEditDestination)
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _searching ? null : () => _openRouteAddressEditor(destination: true),
+                icon: const Icon(Icons.edit_location_alt_outlined),
+                label: const Text('Изменить адрес'),
+              ),
+            ),
           if (canCancel)
             SizedBox(
               width: double.infinity,
