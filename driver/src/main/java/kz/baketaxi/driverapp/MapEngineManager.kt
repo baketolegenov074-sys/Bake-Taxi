@@ -101,45 +101,113 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   }
  }
  fun updateRealLocation(location:android.location.Location,roadSnap:NativeValhallaEngine.RoadSnap?=null){
-  // Called with a road-correlated point, or with raw GPS only after locate failure.
+  // Road-correlated fixes take priority over a raw GPS fix with the same timestamp.
   val target=roadSnap?.let { LatLng(it.latitude,it.longitude) }
       ?: LatLng(location.latitude,location.longitude)
   checkPedestrianCrossing(target.latitude,target.longitude,location.speed)
   val targetBearing=when {
    roadSnap!=null && roadSnap.heading.isFinite() -> roadSnap.heading
-   location.hasBearing() && location.speed>=0.8f -> location.bearing
+   location.hasBearing() && location.speed>=0.833f -> location.bearing
    else -> displayedBearing
   }
   checkSpeedCamera(target.latitude,target.longitude,location.speed,targetBearing)
-  val normalizedBearing=((targetBearing%360f)+360f)%360f
-  val start=displayedGps
-  if(start==null){
-   markerAnimator?.cancel()
-   displayedGps=target
-   displayedBearing=normalizedBearing
-   setGpsPoint(target,normalizedBearing)
-   return
+  acceptGpsFix(location,target,followCourseUp,if(roadSnap!=null) 1 else 0)
+ }
+
+ private fun acceptGpsFix(location:android.location.Location,target:LatLng,followCamera:Boolean,priority:Int){
+  val now=SystemClock.elapsedRealtime()
+  val fixElapsed=if(location.elapsedRealtimeNanos>0L) location.elapsedRealtimeNanos/1_000_000L else now
+  if(fixElapsed<lastAcceptedFixElapsedMs ||
+     (fixElapsed==lastAcceptedFixElapsedMs && priority<=lastAcceptedFixPriority)) return
+  if(lastAcceptedFixElapsedMs>0L && fixElapsed>lastAcceptedFixElapsedMs){
+   gpsFixIntervalMs=(fixElapsed-lastAcceptedFixElapsedMs).coerceIn(250L,2_500L)
   }
-  markerAnimator?.cancel()
-  val startBearing=displayedBearing
-  val bearingDelta=((normalizedBearing-startBearing+540f)%360f)-180f
-  val animator=ValueAnimator.ofFloat(0f,1f).apply {
-   duration=600L
-   interpolator=LinearInterpolator()
-   addUpdateListener { animation ->
-    val fraction=animation.animatedValue as Float
-    val position=LatLng(
-     start.latitude+(target.latitude-start.latitude)*fraction,
-     start.longitude+(target.longitude-start.longitude)*fraction
-    )
-    val bearing=((startBearing+bearingDelta*fraction)%360f+360f)%360f
-    displayedGps=position
-    displayedBearing=bearing
-    setGpsPoint(position,bearing)
+  val current=positionAt(now)?:displayedGps?:target
+  val moving=location.speed.isFinite() && location.speed>=0.833f
+  val routeHeading=if(moving) routeBearingNear(target.latitude,target.longitude) else null
+  val nextHeading=when {
+   !moving -> displayedBearing
+   routeHeading!=null -> routeHeading
+   location.hasBearing() && location.bearing.isFinite() -> location.bearing
+   else -> displayedBearing
+  }
+  val normalized=((nextHeading%360f)+360f)%360f
+  val ageAtReceipt=(now-fixElapsed).coerceIn(0L,1_500L)
+  val baseAtNow=if(moving) destinationPoint(
+   target.latitude,target.longitude,normalized.toDouble(),
+   location.speed.toDouble()*ageAtReceipt/1_000.0
+  ) else current
+  correctionOffsetLatitude=current.latitude-baseAtNow.latitude
+  correctionOffsetLongitude=current.longitude-baseAtNow.longitude
+  correctionStartedAt=now
+  gpsAnchor=if(moving) target else current
+  gpsAnchorElapsedMs=fixElapsed
+  gpsSpeedMetersPerSecond=if(moving) location.speed else 0f
+  if(moving){
+   gpsHeading=normalized
+   displayedBearing=normalized
+   smoothBearing=normalized
+  }
+  followCourseUp=followCamera
+  lastAcceptedFixElapsedMs=fixElapsed
+  lastAcceptedFixPriority=priority
+  if(displayedGps==null) displayedGps=current
+  startFrameLoop()
+ }
+
+ private fun startFrameLoop(){
+  if(frameLoopActive) return
+  frameLoopActive=true
+  val callback=object:Choreographer.FrameCallback{
+   override fun doFrame(frameTimeNanos:Long){
+    if(!frameLoopActive) return
+    renderFrame(SystemClock.elapsedRealtime())
+    Choreographer.getInstance().postFrameCallback(this)
    }
   }
-  markerAnimator=animator
-  animator.start()
+  frameCallback=callback
+  Choreographer.getInstance().postFrameCallback(callback)
+ }
+
+ private fun stopFrameLoop(){
+  frameLoopActive=false
+  frameCallback?.let{Choreographer.getInstance().removeFrameCallback(it)}
+  frameCallback=null
+ }
+
+ private fun renderFrame(now:Long){
+  if(!styleReady) return
+  val position=positionAt(now)?:return
+  displayedGps=position
+  setGpsPoint(position,displayedBearing)
+  if(followCourseUp){
+   val m=map?:return
+   val cameraTarget=destinationPoint(position.latitude,position.longitude,displayedBearing.toDouble(),65.0)
+   // Update the vehicle glyph and map camera in the same 60 FPS frame.
+   m.moveCamera(CameraUpdateFactory.newCameraPosition(
+    CameraPosition.Builder().target(cameraTarget).zoom(18.0).tilt(45.0)
+     .bearing(displayedBearing.toDouble()).build()
+   ))
+  }
+  if(now-lastAcceptedFixElapsedMs>5_000L && !followCourseUp) stopFrameLoop()
+ }
+
+ private fun positionAt(now:Long):LatLng?{
+  val anchor=gpsAnchor?:return displayedGps
+  val predictionHorizon=gpsFixIntervalMs.plus(400L).coerceAtMost(1_500L)
+  val age=(now-gpsAnchorElapsedMs).coerceIn(0L,predictionHorizon)
+  val predicted=if(gpsSpeedMetersPerSecond>=0.833f){
+   destinationPoint(anchor.latitude,anchor.longitude,gpsHeading.toDouble(),gpsSpeedMetersPerSecond*age/1_000.0)
+  }else anchor
+  val correction=(1.0-((now-correctionStartedAt).toDouble()/correctionDurationMs).coerceIn(0.0,1.0))
+  return LatLng(
+   predicted.latitude+correctionOffsetLatitude*correction,
+   predicted.longitude+correctionOffsetLongitude*correction
+  )
+ }
+
+ fun setViewportPadding(topPixels:Int,bottomPixels:Int){
+  map?.setPadding(0,topPixels.coerceAtLeast(0),0,bottomPixels.coerceAtLeast(0))
  }
 
  fun centerOnGps(position:LatLng){
