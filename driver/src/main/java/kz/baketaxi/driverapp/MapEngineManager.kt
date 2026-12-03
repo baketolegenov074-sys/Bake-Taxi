@@ -94,6 +94,8 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  private val warnedCrossingIds = LinkedHashSet<String>()
  private val speedCameras = LinkedHashMap<String, LatLng>()
  private val warnedCameraIds = LinkedHashSet<String>()
+ private var lastWarningLocation: LatLng? = null
+ private var lastWarningHeading: Float? = null
  var onPedestrianCrossingWarning: ((Int) -> Unit)? = null
  var onSpeedCameraWarning: ((Int) -> Unit)? = null
 
@@ -136,11 +138,20 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
       ?: LatLng(location.latitude,location.longitude)
   requestOsmFeaturesAround(target)
   checkPedestrianCrossing(target.latitude,target.longitude,location.speed)
-  val targetBearing=when {
-   roadSnap!=null && roadSnap.heading.isFinite() -> roadSnap.heading
-   location.hasBearing() && location.speed>=0.833f -> location.bearing
-   else -> displayedBearing
+  val previousWarningLocation = lastWarningLocation
+  val movementHeading = previousWarningLocation?.let { previous ->
+   if (distanceMeters(previous.latitude, previous.longitude, target.latitude, target.longitude) >= 4.0) {
+    bearingTo(previous.latitude, previous.longitude, target.latitude, target.longitude).toFloat()
+   } else null
   }
+  val targetBearing = when {
+   roadSnap?.heading?.isFinite() == true -> roadSnap.heading
+   location.hasBearing() && location.speed >= 0.833f && location.bearing.isFinite() -> location.bearing
+   movementHeading != null -> movementHeading
+   else -> lastWarningHeading
+  }
+  if (targetBearing != null && targetBearing.isFinite()) lastWarningHeading = targetBearing
+  lastWarningLocation = target
   checkSpeedCamera(target.latitude,target.longitude,location.speed,targetBearing)
   acceptGpsFix(location,target,followCourseUp,if(roadSnap!=null) 1 else 0)
  }
@@ -565,36 +576,38 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  }
 
  private fun checkPedestrianCrossing(latitude:Double,longitude:Double,speedMetersPerSecond:Float){
-  if(speedMetersPerSecond<0.7f || pedestrianCrossings.isEmpty()) return
+  if (pedestrianCrossings.isEmpty()) return
   var nearestId:String?=null
   var nearestMeters=Double.MAX_VALUE
   for((id,point) in pedestrianCrossings){
    val distance=distanceMeters(latitude,longitude,point.latitude,point.longitude)
+   if (distance > 260.0) warnedCrossingIds.remove(id)
    if(distance<nearestMeters){nearestMeters=distance;nearestId=id}
   }
-  if(nearestMeters>300.0) warnedCrossingIds.clear()
-  if(nearestId!=null && nearestMeters<=140.0 && warnedCrossingIds.add(nearestId)){
+  if(speedMetersPerSecond>=0.7f && nearestId!=null && nearestMeters<=180.0 && warnedCrossingIds.add(nearestId)){
    onPedestrianCrossingWarning?.invoke(nearestMeters.toInt().coerceAtLeast(1))
   }
  }
 
- private fun checkSpeedCamera(latitude:Double,longitude:Double,speedMetersPerSecond:Float,heading:Float){
-  if(speedMetersPerSecond<2.0f || speedCameras.isEmpty()) return
+ private fun checkSpeedCamera(latitude:Double,longitude:Double,speedMetersPerSecond:Float,heading:Float?){
+  if (speedCameras.isEmpty()) return
   var nearestId:String?=null
   var nearestMeters=Double.MAX_VALUE
   for((id,point) in speedCameras){
    val distance=distanceMeters(latitude,longitude,point.latitude,point.longitude)
-   if(distance>650.0) continue
+   if (distance > 800.0) {
+    warnedCameraIds.remove(id)
+    continue
+   }
+   if (speedMetersPerSecond < 2.0f || heading == null || !heading.isFinite()) continue
    val bearing=bearingTo(latitude,longitude,point.latitude,point.longitude)
    val angle=kotlin.math.abs(((bearing-heading+540.0)%360.0)-180.0)
-   // Ignore cameras clearly behind or on a parallel road; continue searching
-   // so a farther camera in the direction of travel is not masked by one behind.
-   if(angle<=100.0 && distance<nearestMeters){
+   if(angle<=75.0 && distance<nearestMeters){
     nearestMeters=distance
     nearestId=id
    }
   }
-  if(nearestId!=null && warnedCameraIds.add(nearestId)){
+  if(nearestId!=null && nearestMeters<=650.0 && warnedCameraIds.add(nearestId)){
    onSpeedCameraWarning?.invoke(nearestMeters.toInt().coerceAtLeast(1))
   }
  }
