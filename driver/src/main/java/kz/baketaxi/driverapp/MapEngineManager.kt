@@ -117,7 +117,6 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
      true
     } else false
    }
-   m.addOnCameraIdleListener{loadOsmFeaturesIfNeeded()}
    m.setStyle(Style.Builder().fromUri(STYLE_URL)){s->
     styleReady=false
     addLayers(s)
