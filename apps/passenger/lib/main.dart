@@ -2272,8 +2272,8 @@ out center tags;
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.support_agent_rounded),
-                title: Text(locale.languageCode == 'kk' ? 'Қолдау қызметі' : 'Служба поддержки'),
-                subtitle: Text(locale.languageCode == 'kk' ? 'BAKE TAXI диспетчерімен байланыс' : 'Связь с диспетчером парка BAKE TAXI'),
+                title: Text(Localizations.localeOf(sheetContext).languageCode == 'kk' ? 'Қолдау қызметі' : 'Служба поддержки'),
+                subtitle: Text(Localizations.localeOf(sheetContext).languageCode == 'kk' ? 'BAKE TAXI диспетчерімен байланыс' : 'Связь с диспетчером парка BAKE TAXI'),
               ),
             ]),
           ),
