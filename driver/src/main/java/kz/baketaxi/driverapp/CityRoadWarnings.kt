@@ -104,7 +104,8 @@ class CityRoadWarnings(private val context: Context) {
                 Log.e(TAG, "Overpass mirrors failed: $lastError")
                 if (cached.isEmpty()) withContext(Dispatchers.Main) { onUpdated(emptyList(), "Нет данных") }
                 }
-        } finally {
+        } }
+        finally {
             synchronized(this) { loaded = true; loading = false }
         }
     }
