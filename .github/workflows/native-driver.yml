@@ -59,6 +59,8 @@ jobs:
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
                   google()
+                  // Google-hosted Maven Central mirror reduces transient Maven Central 429 failures.
+                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
                   mavenCentral()
               }
           }
@@ -75,8 +77,20 @@ jobs:
           # Gradle reported BUILD SUCCESSFUL in previous runs but the process
           # returned exit code 1 before the APK validation commands ran.
           set +e
-          gradle -p driver --no-daemon --no-parallel --max-workers=1 --stacktrace clean assembleRelease
-          GRADLE_EXIT=$?
+          GRADLE_EXIT=1
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt $attempt/3"
+            gradle -p driver --no-daemon --no-parallel --max-workers=1 --stacktrace clean assembleRelease
+            GRADLE_EXIT=$?
+            if [[ "$GRADLE_EXIT" -eq 0 ]]; then
+              break
+            fi
+            if [[ "$attempt" -lt 3 ]]; then
+              WAIT_SECONDS=$((attempt * 30))
+              echo "Gradle failed (exit $GRADLE_EXIT); retrying in $WAIT_SECONDS seconds"
+              sleep "$WAIT_SECONDS"
+            fi
+          done
           set -e
           echo "Gradle process exit code: $GRADLE_EXIT"
 
