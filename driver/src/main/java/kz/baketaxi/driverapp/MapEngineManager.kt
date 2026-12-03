@@ -90,6 +90,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    m.setStyle(Style.Builder().fromUri(STYLE_URL)){s->
     styleReady=false
     addLayers(s)
+    gpsSource=s.getSourceAs<GeoJsonSource>("gps-position-source")
     styleReady=true
     displayedGps?.let { setGpsPoint(it,displayedBearing) }
     pendingGpsCamera?.let { target ->
