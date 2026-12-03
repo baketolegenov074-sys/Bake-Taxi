@@ -236,6 +236,11 @@ class MainActivity : Activity(), LocationListener {
             navigationVoice?.speak(warning)
             Toast.makeText(this, "⚠ Пешеходный переход через $distanceMeters м", Toast.LENGTH_LONG).show()
         }
+        mapEngine.onSpeedCameraWarning = { distanceMeters ->
+            val warning = "Впереди камера контроля скорости. До неё $distanceMeters метров. Соблюдайте скоростной режим."
+            navigationVoice?.speak(warning)
+            Toast.makeText(this, "⚠ Камера контроля скорости через $distanceMeters м", Toast.LENGTH_LONG).show()
+        }
         mapEngine.initialize(mapView, onLongPress = { point ->
             selectDestination(NativeNavigationManager.Place("Точка на карте", point.latitude, point.longitude))
         }, onReady = {
