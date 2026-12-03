@@ -2710,6 +2710,7 @@ class MainActivity : Activity(), LocationListener {
     private fun showRoadWarning(event: RoadWarningEvent) {
         val (icon, phrase, title) = when (event.type) {
             RoadWarningType.CAMERA -> Triple("📷", "Впереди камера", "ВПЕРЕДИ КАМЕРА")
+            RoadWarningType.TRAFFIC_SIGNAL -> Triple("🚦", "Впереди светофор", "СВЕТОФОР")
             RoadWarningType.SPEED_40 -> Triple("40", "Ограничение скорости сорок", "ОГРАНИЧЕНИЕ СКОРОСТИ 40")
             RoadWarningType.SPEED_50 -> Triple("50", "Ограничение скорости пятьдесят", "ОГРАНИЧЕНИЕ СКОРОСТИ 50")
             RoadWarningType.SPEED_60 -> Triple("60", "Ограничение скорости шестьдесят", "ОГРАНИЧЕНИЕ СКОРОСТИ 60")
