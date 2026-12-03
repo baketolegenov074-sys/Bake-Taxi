@@ -655,10 +655,11 @@ out center tags;
         final publicTransport = tags['public_transport']?.toString() ?? '';
         final railway = tags['railway']?.toString() ?? '';
         final landuse = tags['landuse']?.toString() ?? '';
+        final building = tags['building']?.toString() ?? '';
         final useful = const {
               'school', 'university', 'college', 'hospital', 'clinic',
-              'doctors', 'pharmacy', 'bus_station',
-            }.contains(amenity) ||
+              'doctors', 'pharmacy', 'bus_station', 'marketplace',
+            }.contains(amenity) || building == 'retail' ||
             (shop.isNotEmpty && shop != 'vacant') ||
             (highway.isNotEmpty && name.isNotEmpty) ||
             publicTransport == 'platform' ||
@@ -879,7 +880,7 @@ out center tags;
 
     // If the exact phrase yields fewer than three matches, try normalized
     // spelling variants concurrently against both geocoders as well.
-    if (results.length < 3) {
+    if (results.length < 3 || RegExp(r'\d').hasMatch(searchText)) {
       final variants = _geocodeQueryVariants(searchText)
           .where((variant) => variant != searchText)
           .toList(growable: false);
@@ -1078,7 +1079,7 @@ out center tags;
           place.point.longitude.toStringAsFixed(5);
       final existing = candidates.indexWhere((item) => item.identity == identity);
       if (existing < 0) {
-        candidates.add((place: place, score: math.max(1, score), identity: identity));
+        candidates.add((place: place, score: score > 0 ? score : 1, identity: identity));
       } else if (score > candidates[existing].score) {
         candidates[existing] = (
           place: place,
