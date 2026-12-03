@@ -136,23 +136,6 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   // Road-correlated fixes take priority over a raw GPS fix with the same timestamp.
   val target=roadSnap?.let { LatLng(it.latitude,it.longitude) }
       ?: LatLng(location.latitude,location.longitude)
-  requestOsmFeaturesAround(target)
-  checkPedestrianCrossing(target.latitude,target.longitude,location.speed)
-  val previousWarningLocation = lastWarningLocation
-  val movementHeading = previousWarningLocation?.let { previous ->
-   if (distanceMeters(previous.latitude, previous.longitude, target.latitude, target.longitude) >= 4.0) {
-    bearingTo(previous.latitude, previous.longitude, target.latitude, target.longitude).toFloat()
-   } else null
-  }
-  val targetBearing = when {
-   roadSnap?.heading?.isFinite() == true -> roadSnap.heading
-   location.hasBearing() && location.speed >= 0.833f && location.bearing.isFinite() -> location.bearing
-   movementHeading != null -> movementHeading
-   else -> lastWarningHeading
-  }
-  if (targetBearing != null && targetBearing.isFinite()) lastWarningHeading = targetBearing
-  lastWarningLocation = target
-  checkSpeedCamera(target.latitude,target.longitude,location.speed,targetBearing)
   acceptGpsFix(location,target,followCourseUp,if(roadSnap!=null) 1 else 0)
  }
 
