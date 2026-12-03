@@ -63,9 +63,13 @@ String _formatAreaName(String value) {
   String objectName = '',
   String city = 'Шымкент',
 }) {
-  final rawRoad = _cleanDisplayAddressPart(street);
+  var rawRoad = _cleanDisplayAddressPart(street);
+  rawRoad = rawRoad.replaceFirst(RegExp(r'^(?:улица\s+)+', caseSensitive: false), 'улица ');
+  if (RegExp(r'^улица\s+(?:проспект|пр\.?|пр-т|мкр\.?)\b', caseSensitive: false).hasMatch(rawRoad)) {
+    rawRoad = rawRoad.replaceFirst(RegExp(r'^улица\s+', caseSensitive: false), '');
+  }
   final road = rawRoad.isEmpty ||
-          RegExp(r'^(улица|ул\.?|проспект|пр\.?|пр-т|шоссе|переулок|пер\.?|бульвар|проезд|набережная|көшесі)\b',
+          RegExp(r'^(улица|ул\.?|проспект|пр\.?|пр-т|мкр\.?|шоссе|переулок|пер\.?|бульвар|проезд|набережная|көшесі)\b',
               caseSensitive: false).hasMatch(rawRoad)
       ? rawRoad
       : 'улица $rawRoad';
@@ -358,6 +362,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   double _driverBearingTo = 0;
   bool _cancellingOrder = false;
   bool _refreshingActiveOrder = false;
+  String? _orderActionMessage;
   StreamSubscription<Position>? _locationSubscription;
   LatLng? _passengerLocation;
   bool _locationPermissionReady = false;
@@ -856,12 +861,21 @@ out center tags;
     }
 
     List<PlaceResult> unique(Iterable<PlaceResult> values) {
+      final ordered = values.toList()
+        ..sort((a, b) => _distanceFromPassengerKm(a.point)
+            .compareTo(_distanceFromPassengerKm(b.point)));
       final result = <PlaceResult>[];
-      final seen = <String>{};
-      for (final place in values) {
-        final key = place.point.latitude.toStringAsFixed(5) + ':' +
-            place.point.longitude.toStringAsFixed(5);
-        if (seen.add(key)) result.add(place);
+      final seenNames = <String>{};
+      for (final place in ordered) {
+        final normalizedName = place.title.toLowerCase()
+            .replaceAll(RegExp(r'\b(улица|ул\.?|проспект|пр\.?|мкр\.?)\b'), '')
+            .replaceAll(RegExp(r'[^а-яёәіңғүұқөһa-z0-9]+'), ' ')
+            .trim();
+        if (normalizedName.isNotEmpty && seenNames.contains(normalizedName)) continue;
+        if (result.any((existing) =>
+            _distanceMetersBetween(existing.point, place.point) < 100)) continue;
+        result.add(place);
+        if (normalizedName.isNotEmpty) seenNames.add(normalizedName);
       }
       return result;
     }
@@ -1138,8 +1152,14 @@ out center tags;
     await _locationSubscription?.cancel();
     try {
       final firstPoint = await _getCurrentPassengerPoint();
+      if (firstPoint != null && mounted && _fromPoint == null && _toPoint == null) {
+        setState(() {
+          _fromPoint = firstPoint;
+          _from.text = 'Моё местоположение';
+        });
+      }
       if (firstPoint != null && mounted && !_hasCenteredOnLocation &&
-          _fromPoint == null && _toPoint == null) {
+          _fromPoint != null && _toPoint == null) {
         _hasCenteredOnLocation = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _map.move(firstPoint, 16);
@@ -1523,15 +1543,15 @@ out center tags;
   double get _economyFareRaw =>
       (250.0 + (_routeDistanceMeters / 1000 * 100)).toDouble();
 
-  int get _economyFare => _roundFareTo50(_economyFareRaw);
+  int get _economyFare => math.max(450, _roundFareTo50(_economyFareRaw));
 
   int _fareForClass(String vehicleClass) {
     final economyRaw = _economyFareRaw;
     switch (vehicleClass) {
       case 'Комфорт':
         return _roundFareTo50(math.max(550, economyRaw * 1.25));
-      case 'Бизнес':
-        return _roundFareTo50(math.max(700, economyRaw * 1.5));
+      case 'Комфорт+':
+        return math.max(700, _roundFareTo50(math.max(700, economyRaw * 1.5)));
       default:
         return _economyFare;
     }
@@ -1634,9 +1654,9 @@ out center tags;
         'bake_taxi_order_history',
         history.take(30).toList(growable: false),
       );
-      _message('Заказ отправлен: ${order.id}');
+      if (mounted) setState(() => _orderActionMessage = null);
     } catch (error) {
-      _message('Не удалось отправить заказ: $error');
+      if (mounted) setState(() => _orderActionMessage = 'Не удалось отправить заказ. Проверьте соединение и повторите попытку.');
     } finally {
       repository.close();
       if (mounted) setState(() => _sending = false);
@@ -2189,8 +2209,22 @@ out center tags;
             decoration: BoxDecoration(color: const Color(0xFFD7DCE2), borderRadius: BorderRadius.circular(4)),
           )),
           const SizedBox(height: 18),
-          Text(_activeOrderStatusTitle(order.status),
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+          Text(
+            order.status == BakeOrderStatus.searching
+                ? 'Ищем ближайшего водителя...'
+                : _activeOrderStatusTitle(order.status),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+          ),
+          if (order.status == BakeOrderStatus.searching) ...[
+            const SizedBox(height: 12),
+            const LinearProgressIndicator(minHeight: 4),
+            const SizedBox(height: 8),
+            Text('Тариф: ' + (order.vehicleClass ?? 'Эконом'), style: const TextStyle(fontSize: 13)),
+          ],
+          if (_orderActionMessage != null) ...[
+            const SizedBox(height: 8),
+            Text(_orderActionMessage!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+          ],
           const SizedBox(height: 8),
           Text('Куда: ${order.destination.address ?? 'Адрес назначения'}',
               maxLines: 2, overflow: TextOverflow.ellipsis,
@@ -2260,19 +2294,28 @@ out center tags;
                   label: 'Откуда',
                   value: _from.text,
                   destination: false,
+                  trailing: TextButton(
+                    onPressed: () => _openMapPicker(destination: false),
+                    child: const Text('Карта', style: TextStyle(color: Color(0xFF1769D2), fontWeight: FontWeight.w800)),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 _routeAddressButton(
                   label: 'Куда',
                   value: _to.text,
                   destination: true,
-                  trailing: _toPoint == null
-                      ? null
-                      : IconButton(
-                          tooltip: 'Очистить маршрут',
-                          onPressed: _resetTripToFreshState,
-                          icon: const Icon(Icons.close_rounded, size: 19),
-                        ),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    TextButton(
+                      onPressed: () => _openMapPicker(destination: true),
+                      child: const Text('Карта', style: TextStyle(color: Color(0xFF1769D2), fontWeight: FontWeight.w800)),
+                    ),
+                    if (_toPoint != null)
+                      IconButton(
+                        tooltip: 'Сбросить маршрут',
+                        onPressed: _resetTripToFreshState,
+                        icon: const Icon(Icons.close_rounded, size: 19),
+                      ),
+                  ]),
                 ),
                 const SizedBox(height: 5),
                 if (_addStop) ...[
@@ -2339,10 +2382,9 @@ out center tags;
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
-                      _tariffCard('Вместе', 'Попутчики', 'intercity.png', _tariffPriceLabel('Вместе')),
                       _tariffCard('Эконом', 'от 4 мин', 'econom.png', _tariffPriceLabel('Эконом')),
                       _tariffCard('Комфорт', 'от 2 мин', 'comfort.png', _tariffPriceLabel('Комфорт')),
-                      _tariffCard('Бизнес', 'от 5 мин', 'business.png', _tariffPriceLabel('Бизнес')),
+                      _tariffCard('Комфорт+', 'от 5 мин', 'business.png', _tariffPriceLabel('Комфорт+')),
                       _tariffCard('Минивэн', 'от 6 мин', 'minivan.png', '100 ₸/км'),
                     ],
                   ),
