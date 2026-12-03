@@ -2049,6 +2049,11 @@ out center tags;
     try {
       final order = await repository.getOrder(orderId: current.id);
       if (!mounted) return;
+      if (order.status == BakeOrderStatus.cancelled &&
+          current.status != BakeOrderStatus.cancelled) {
+        await _handleDriverCancelledOrder(order);
+        return;
+      }
       final terminal = order.status == BakeOrderStatus.completed ||
           order.status == BakeOrderStatus.cancelled;
       if (terminal) {
@@ -2068,6 +2073,76 @@ out center tags;
     } finally {
       repository.close();
       _refreshingActiveOrder = false;
+    }
+  }
+
+  Future<void> _handleDriverCancelledOrder(BakeOrderRequest order) async {
+    _orderRefreshTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _activeOrder = order);
+    final retry = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Заказ отменён'),
+        content: const Text('Водитель отменил заказ. Хотите вызвать другую машину?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Закрыть'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Найти другого водителя'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (retry == true) {
+      final repository = SupabaseBakeOrderRepository();
+      try {
+        final replacement = await repository.createOrder(BakeOrderRequest(
+          id: 'bake-\${DateTime.now().microsecondsSinceEpoch}',
+          service: order.service,
+          pickup: order.pickup,
+          destination: order.destination,
+          createdAt: DateTime.now(),
+          vehicleClass: order.vehicleClass,
+          note: order.note,
+          stops: order.stops,
+          priceKzt: order.priceKzt,
+          boostCount: 0,
+        ));
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('jibek_passenger_active_order_id', replacement.id);
+        await _saveOrderToHistory(replacement);
+        if (mounted) {
+          setState(() {
+            _activeOrder = replacement;
+            _orderActionMessage = null;
+          });
+          _startOrderRefresh();
+        }
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _activeOrder = null;
+            _orderActionMessage = 'Не удалось вызвать другую машину. Повторите заказ.';
+          });
+          await _resetTripToFreshState();
+        }
+      } finally {
+        repository.close();
+      }
+    } else {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('jibek_passenger_active_order_id');
+      await _saveOrderToHistory(order);
+      if (mounted) {
+        setState(() => _activeOrder = null);
+        await _resetTripToFreshState();
+      }
     }
   }
 
@@ -2217,9 +2292,8 @@ out center tags;
 
   Widget _activeOrderPanel() {
     final order = _activeOrder!;
-    final canCancel = order.status == BakeOrderStatus.searching ||
-        order.status == BakeOrderStatus.accepted ||
-        order.status == BakeOrderStatus.driverArriving;
+    final canCancel = order.status != BakeOrderStatus.completed &&
+        order.status != BakeOrderStatus.cancelled;
     final terminal = order.status == BakeOrderStatus.completed ||
         order.status == BakeOrderStatus.cancelled;
     final canEditDestination = !terminal;
@@ -2302,7 +2376,7 @@ out center tags;
               ),
             ),
           if (!canCancel && !terminal)
-            const Text('Отмена недоступна после начала поездки.',
+            const Text('Заказ завершён.',
                 style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
         ],
       ),
