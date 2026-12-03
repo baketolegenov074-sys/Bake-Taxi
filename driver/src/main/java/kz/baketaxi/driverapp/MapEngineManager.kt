@@ -32,6 +32,25 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 // GPS vehicle marker uses a MapLibre symbol with interpolated heading.
+private const val EARTH_RADIUS_METERS = 6371000.0
+
+private fun offsetLocation(origin: LatLng, distanceMeters: Double, bearingDegrees: Double): LatLng {
+  val angularDistance = distanceMeters / EARTH_RADIUS_METERS
+  val bearing = Math.toRadians(bearingDegrees)
+  val originLatitude = Math.toRadians(origin.latitude)
+  val originLongitude = Math.toRadians(origin.longitude)
+  val targetLatitude = kotlin.math.asin(
+   kotlin.math.sin(originLatitude) * kotlin.math.cos(angularDistance) +
+    kotlin.math.cos(originLatitude) * kotlin.math.sin(angularDistance) * kotlin.math.cos(bearing)
+  )
+  val targetLongitude = originLongitude + kotlin.math.atan2(
+   kotlin.math.sin(bearing) * kotlin.math.sin(angularDistance) * kotlin.math.cos(originLatitude),
+   kotlin.math.cos(angularDistance) - kotlin.math.sin(originLatitude) * kotlin.math.sin(targetLatitude)
+  )
+  val normalizedLongitude = ((Math.toDegrees(targetLongitude) + 540.0) % 360.0) - 180.0
+  return LatLng(Math.toDegrees(targetLatitude), normalizedLongitude)
+}
+
 class MapEngineManager(private val context: Context, private val scope: CoroutineScope) {
  companion object {
   const val STYLE_URL="https://styles.maptoolkit.org/street.json"
@@ -183,10 +202,14 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   setGpsPoint(position,displayedBearing)
   if(followCourseUp){
    val m=map?:return
-   val cameraTarget=destinationPoint(position.latitude,position.longitude,displayedBearing.toDouble(),45.0)
-   // Update the vehicle glyph and map camera in the same 60 FPS frame.
+   // Course-Up camera is fixed at zoom 17; shift its focus forward so the
+   // vehicle marker remains above the driver's bottom action card.
+   val currentZoom = 17.0
+   val shiftMeters = 130.0 * Math.pow(2.0, 16.5 - currentZoom)
+   val cameraCenter = offsetLocation(position, shiftMeters, displayedBearing.toDouble())
+   // Update the vehicle glyph and shifted camera center in the same 60 FPS frame.
    m.moveCamera(CameraUpdateFactory.newCameraPosition(
-    CameraPosition.Builder().target(cameraTarget).zoom(18.0).tilt(45.0)
+    CameraPosition.Builder().target(cameraCenter).zoom(currentZoom).tilt(45.0)
      .bearing(displayedBearing.toDouble()).build()
    ))
   }
