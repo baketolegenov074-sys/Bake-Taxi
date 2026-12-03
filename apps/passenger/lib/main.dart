@@ -49,13 +49,10 @@ String _formatAreaName(String value) {
   final area = _cleanDisplayAddressPart(value);
   if (area.isEmpty || _isAdministrativeDistrictName(area)) return '';
   final lower = area.toLowerCase();
-  if (lower.startsWith('мкр') ||
-      lower.startsWith('микрорайон') ||
-      lower.startsWith('массив') ||
-      lower.startsWith('жилмассив')) {
+  if (RegExp(r'\b(ауданы|район|мкр\.?|микрорайон|жилмассив)\b', caseSensitive: false).hasMatch(lower) ||
+      lower.startsWith('массив')) {
     return area;
   }
-  if (lower.startsWith('район') || lower.endsWith(' район')) return '';
   return 'мкр. $area';
 }
 
@@ -68,7 +65,7 @@ String _formatAreaName(String value) {
 }) {
   final rawRoad = _cleanDisplayAddressPart(street);
   final road = rawRoad.isEmpty ||
-          RegExp(r'^(улица|ул\.?|проспект|пр-т|шоссе|переулок|пер\.?|бульвар|проезд|набережная)\b',
+          RegExp(r'^(улица|ул\.?|проспект|пр\.?|пр-т|шоссе|переулок|пер\.?|бульвар|проезд|набережная|көшесі)\b',
               caseSensitive: false).hasMatch(rawRoad)
       ? rawRoad
       : 'улица $rawRoad';
@@ -169,7 +166,7 @@ Future<String?> _findNearbyOverpassStreet(LatLng point) async {
   final query = '''
 [out:json][timeout:5];
 (
-  way(around:60,$lat,$lon)["highway"]["name"];
+  way(around:70,$lat,$lon)["highway"]["name"];
   node(around:45,$lat,$lon)["addr:housenumber"];
   way(around:45,$lat,$lon)["addr:housenumber"];
 );
@@ -213,7 +210,7 @@ out center tags;
       );
       final roadName = tags['name']?.toString().trim() ?? '';
       if (tags.containsKey('highway') && roadName.isNotEmpty &&
-          distance <= 60 && distance < nearestRoadDistance) {
+          distance <= 70 && distance < nearestRoadDistance) {
         nearestRoad = roadName;
         nearestRoadDistance = distance;
       }
@@ -490,13 +487,21 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         .replaceAll(RegExp(r'\b(улица|ул|проспект|пр-т|пр|переулок|пер|шоссе|бульвар|бул)\b'), ' ')
         .trim());
 
-    if (normalized.contains('школа 88')) add('88 школа Шымкент');
-    if (normalized.contains('88 школа')) add('школа 88 Шымкент');
+    if (normalized.contains('школа 88') || normalized.contains('88 школа')) {
+      add('Школа №88 Шымкент');
+      add('№88 Шымкент');
+    }
+    final numberMatch = RegExp(r'\d+').firstMatch(normalized);
+    if (numberMatch != null) {
+      final number = numberMatch.group(0)!;
+      add('Школа №$number Шымкент');
+      add('№$number Шымкент');
+    }
     if (normalized.contains('специализированный цон')) {
       add('автоцон Шымкент');
       add('спеццон Шымкент');
     }
-    return variants.take(5).toList(growable: false);
+    return variants.take(8).toList(growable: false);
   }
 
   int _geocodeCandidateScore(
@@ -594,6 +599,111 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       return country == 'казахстан' || country == 'kazakhstan';
     }
     return false;
+  }
+
+  Future<List<PlaceResult>> _searchOverpassNamedObjects(
+    String query, LatLng center,
+  ) async {
+    final normalized = _normalizeGeocodeText(query);
+    final hasNumber = RegExp(r'\d').hasMatch(normalized);
+    if (normalized.isEmpty || (!hasNumber && normalized.length > 8)) {
+      return const [];
+    }
+    final numberTokens = RegExp(r'\d+')
+        .allMatches(normalized)
+        .map((match) => match.group(0)!)
+        .toSet();
+    final namePattern = numberTokens.isNotEmpty
+        ? numberTokens.map((number) => '(^|[^0-9])$number([^0-9]|$)').join('|')
+        : RegExp.escape(normalized);
+    final lat = center.latitude.toStringAsFixed(6);
+    final lon = center.longitude.toStringAsFixed(6);
+    final queryText = '''
+[out:json][timeout:7];
+nwr(around:15000,$lat,$lon)["name"~"$namePattern",i];
+out center tags;
+''';
+    try {
+      final response = await http.post(
+        Uri.parse('https://overpass-api.de/api/interpreter'),
+        headers: const {
+          'User-Agent': 'BakeTaxiPassenger/1.0 (numbered place search)',
+          'Accept': 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        },
+        body: {'data': queryText},
+      ).timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return const [];
+      final payload = jsonDecode(response.body) as Map<String, dynamic>;
+      final elements = payload['elements'] as List<dynamic>? ?? const [];
+      final output = <PlaceResult>[];
+      final seen = <String>{};
+      for (final raw in elements) {
+        if (raw is! Map<String, dynamic>) continue;
+        final tags = raw['tags'] as Map<String, dynamic>? ?? const {};
+        final name = tags['name']?.toString().trim() ?? '';
+        if (name.isEmpty || tags.containsKey('emergency')) continue;
+        if (numberTokens.isNotEmpty &&
+            !numberTokens.any((number) =>
+                RegExp('(^|[^0-9])' + RegExp.escape(number) + r'([^0-9]|$)')
+                    .hasMatch(name))) {
+          continue;
+        }
+        final amenity = tags['amenity']?.toString() ?? '';
+        final shop = tags['shop']?.toString() ?? '';
+        final highway = tags['highway']?.toString() ?? '';
+        final publicTransport = tags['public_transport']?.toString() ?? '';
+        final railway = tags['railway']?.toString() ?? '';
+        final landuse = tags['landuse']?.toString() ?? '';
+        final useful = const {
+              'school', 'university', 'college', 'hospital', 'clinic',
+              'doctors', 'pharmacy', 'bus_station',
+            }.contains(amenity) ||
+            (shop.isNotEmpty && shop != 'vacant') ||
+            (highway.isNotEmpty && name.isNotEmpty) ||
+            publicTransport == 'platform' ||
+            railway == 'station' || railway == 'platform' ||
+            landuse == 'retail';
+        if (!useful || const {
+          'fire_station', 'police',
+        }.contains(amenity)) continue;
+
+        final type = raw['type']?.toString();
+        double? latitude;
+        double? longitude;
+        if (type == 'node') {
+          latitude = (raw['lat'] as num?)?.toDouble();
+          longitude = (raw['lon'] as num?)?.toDouble();
+        } else {
+          final centerData = raw['center'] as Map<String, dynamic>? ?? const {};
+          latitude = (centerData['lat'] as num?)?.toDouble();
+          longitude = (centerData['lon'] as num?)?.toDouble();
+        }
+        if (latitude == null || longitude == null) continue;
+        final point = LatLng(latitude, longitude);
+        if (_distanceMetersBetween(center, point) > 15000) continue;
+        final identity = latitude.toStringAsFixed(5) + ':' +
+            longitude.toStringAsFixed(5);
+        if (!seen.add(identity)) continue;
+        final isRoad = highway.isNotEmpty;
+        final formatted = _formatAddressParts(
+          street: isRoad ? name : '',
+          objectName: isRoad ? '' : name,
+          area: '',
+          city: 'Шымкент',
+        );
+        if (formatted.title == 'Точка на карте') continue;
+        output.add(PlaceResult(
+          formatted.title,
+          point,
+          subtitle: formatted.subtitle,
+        ));
+      }
+      return output;
+    } catch (error) {
+      debugPrint('Overpass named-object search failed: $error');
+      return const [];
+    }
   }
 
   Future<List<PlaceResult>> _fetchAddressSuggestions(String query) async {
@@ -759,10 +869,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     final firstPass = await Future.wait<List<PlaceResult>>([
       nominatimSearch(searchText),
       photonSearch(searchText),
+      _searchOverpassNamedObjects(searchText, searchCenter),
     ]);
     var results = <PlaceResult>[
       ...firstPass[0],
       ...firstPass[1],
+      ...firstPass[2],
     ];
 
     // If the exact phrase yields fewer than three matches, try normalized
@@ -827,6 +939,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     }
 
     // Query normalized variants concurrently, then rank every returned match.
+    final overpassNamedObjectsFuture =
+        _searchOverpassNamedObjects(cleanedQuery, searchCenter);
     final photonFeatureGroups = await Future.wait<List<dynamic>>(
       variants.map((searchQuery) async {
         try {
@@ -956,6 +1070,22 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         longitude: 69.5752,
         score: 1,
       );
+    }
+
+    for (final place in await overpassNamedObjectsFuture) {
+      final score = _geocodeCandidateScore(cleanedQuery, [place.title]);
+      final identity = place.point.latitude.toStringAsFixed(5) + ':' +
+          place.point.longitude.toStringAsFixed(5);
+      final existing = candidates.indexWhere((item) => item.identity == identity);
+      if (existing < 0) {
+        candidates.add((place: place, score: math.max(1, score), identity: identity));
+      } else if (score > candidates[existing].score) {
+        candidates[existing] = (
+          place: place,
+          score: score,
+          identity: identity,
+        );
+      }
     }
 
     if (candidates.isEmpty) return null;
