@@ -2269,9 +2269,9 @@ out center tags;
                 }).toList(growable: false),
               ),
               const SizedBox(height: 6),
-              const ListTile(
+              ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.support_agent_rounded),
+                leading: const Icon(Icons.support_agent_rounded),
                 title: Text(passengerText(sheetContext, 'Служба поддержки', 'Қолдау қызметі')),
                 subtitle: Text(passengerText(sheetContext, 'Связь с диспетчером парка BAKE TAXI', 'BAKE TAXI диспетчерімен байланыс')),
               ),
