@@ -1,6 +1,7 @@
 package kz.baketaxi.driverapp
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import android.view.Choreographer
 import android.graphics.Color
 import android.graphics.Bitmap
@@ -60,6 +61,9 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  var onAlternativeRouteTap: ((Int)->Unit)? = null
  private val http=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
  private var lastPoiLoad=0L
+ @Volatile private var poiLoadInFlight=false
+ private var lastPoiLoadElapsedMs=0L
+ private var lastPoiLoadCenter:LatLng?=null
  private var displayedGps: LatLng? = null
  private var displayedBearing: Float = 0f
  private var smoothBearing: Float? = null
@@ -130,6 +134,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   // Road-correlated fixes take priority over a raw GPS fix with the same timestamp.
   val target=roadSnap?.let { LatLng(it.latitude,it.longitude) }
       ?: LatLng(location.latitude,location.longitude)
+  requestOsmFeaturesAround(target)
   checkPedestrianCrossing(target.latitude,target.longitude,location.speed)
   val targetBearing=when {
    roadSnap!=null && roadSnap.heading.isFinite() -> roadSnap.heading
@@ -447,67 +452,124 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   val lt=SymbolLayer("osm-signal-labels","osm-signals-source").withProperties(textField("●"),textSize(10f),textColor(Color.WHITE),textIgnorePlacement(true),textAllowOverlap(true));lt.setMinZoom(14f);s.addLayer(lt)
  }
  private fun loadOsmFeaturesIfNeeded(){
-  val m=map?:return;if(m.cameraPosition.zoom<13.0||System.currentTimeMillis()-lastPoiLoad<60_000L)return
-  val b=m.projection.visibleRegion.latLngBounds;val south=b.latitudeSouth;val west=b.longitudeWest;val north=b.latitudeNorth;val east=b.longitudeEast;lastPoiLoad=System.currentTimeMillis()
-  scope.launch(Dispatchers.IO){try{
-   val q="[out:json][timeout:20];(node[\"amenity\"=\"parking\"]($south,$west,$north,$east);way[\"amenity\"=\"parking\"]($south,$west,$north,$east);node[\"highway\"=\"traffic_signals\"]($south,$west,$north,$east);node[\"highway\"=\"crossing\"]($south,$west,$north,$east);node[\"crossing\"]($south,$west,$north,$east);way[\"footway\"=\"crossing\"]($south,$west,$north,$east);node[\"highway\"=\"speed_camera\"]($south,$west,$north,$east);way[\"highway\"=\"speed_camera\"]($south,$west,$north,$east);node[\"enforcement\"=\"maxspeed\"]($south,$west,$north,$east););out center;"
-   val body="data="+URLEncoder.encode(q,"UTF-8")
-   http.newCall(Request.Builder().url("https://overpass-api.de/api/interpreter").post(body.toRequestBody("application/x-www-form-urlencoded".toMediaType())).header("User-Agent","BAKE-Navigator/1.0").build()).execute().use{r->
-    if(!r.isSuccessful)error("Overpass HTTP ${r.code}")
-    val arr=JSONObject(r.body?.string()?:"{}").optJSONArray("elements")?:return@use
-    val parking=ArrayList<Feature>();val lights=ArrayList<Feature>();val crossings=ArrayList<Feature>();val cameras=ArrayList<Feature>()
-    val loadedCrossings=LinkedHashMap<String,LatLng>();val loadedCameras=LinkedHashMap<String,LatLng>()
-    for(i in 0 until arr.length()){val item=arr.optJSONObject(i)?:continue;val tags=item.optJSONObject("tags")?:JSONObject();val c=item.optJSONObject("center")
-     val lat=if(item.has("lat"))item.optDouble("lat")else c?.optDouble("lat")?:continue
-     val lon=if(item.has("lon"))item.optDouble("lon")else c?.optDouble("lon")?:continue
-     val f=Feature.fromGeometry(Point.fromLngLat(lon,lat));if(tags.optString("amenity")=="parking")parking.add(f);if(tags.optString("highway")=="traffic_signals")lights.add(f)
-     val highway=tags.optString("highway");val crossingTag=tags.optString("crossing");val footway=tags.optString("footway")
-     if(highway=="crossing" || crossingTag.isNotBlank() || footway=="crossing"){
-      val id=item.optString("type","osm")+":"+item.optString("id","$lat,$lon")
-      loadedCrossings[id]=LatLng(lat,lon)
-      crossings.add(Feature.fromGeometry(Point.fromLngLat(lon,lat)).apply{addStringProperty("label","ПЕРЕХОД")})
+  val center=displayedGps ?: map?.cameraPosition?.target ?: return
+  requestOsmFeaturesAround(center)
+ }
+
+ // Load a moving search window around the vehicle, not only the visible map viewport.
+ // This keeps warning data available while Course-Up continuously moves the camera.
+ private fun requestOsmFeaturesAround(center:LatLng){
+  val now=SystemClock.elapsedRealtime()
+  val previous=lastPoiLoadCenter
+  val moved=previous?.let{distanceMeters(it.latitude,it.longitude,center.latitude,center.longitude)}?:Double.MAX_VALUE
+  if(poiLoadInFlight || (lastPoiLoadElapsedMs>0L && now-lastPoiLoadElapsedMs<20_000L && moved<250.0)) return
+  val south=center.latitude-0.025
+  val north=center.latitude+0.025
+  val longitudeSpan=(0.025/kotlin.math.cos(Math.toRadians(center.latitude)).coerceAtLeast(0.2)).coerceAtMost(0.06)
+  val west=center.longitude-longitudeSpan
+  val east=center.longitude+longitudeSpan
+  lastPoiLoadElapsedMs=now
+  lastPoiLoadCenter=center
+  poiLoadInFlight=true
+  scope.launch(Dispatchers.IO){
+   try{
+    val q="[out:json][timeout:25];(nwr[\"amenity\"=\"parking\"]($south,$west,$north,$east);nwr[\"highway\"=\"traffic_signals\"]($south,$west,$north,$east);nwr[\"highway\"=\"crossing\"]($south,$west,$north,$east);nwr[\"crossing\"]($south,$west,$north,$east);nwr[\"footway\"=\"crossing\"]($south,$west,$north,$east);nwr[\"highway\"=\"speed_camera\"]($south,$west,$north,$east);nwr[\"enforcement\"=\"maxspeed\"]($south,$west,$north,$east););out center;"
+    val body="data="+URLEncoder.encode(q,"UTF-8")
+    http.newCall(Request.Builder()
+     .url("https://overpass-api.de/api/interpreter")
+     .post(body.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+     .header("User-Agent","BAKE-Taxi-Driver/1.0")
+     .build()).execute().use{response->
+      if(!response.isSuccessful) error("Overpass HTTP ${response.code}")
+      val arr=JSONObject(response.body?.string()?: "{}").optJSONArray("elements")
+       ?: error("Overpass response has no elements")
+      val parking=LinkedHashMap<String,Feature>()
+      val lights=LinkedHashMap<String,Feature>()
+      val crossings=LinkedHashMap<String,Feature>()
+      val cameras=LinkedHashMap<String,Feature>()
+      val loadedCrossings=LinkedHashMap<String,LatLng>()
+      val loadedCameras=LinkedHashMap<String,LatLng>()
+      for(i in 0 until arr.length()){
+       val item=arr.optJSONObject(i)?:continue
+       val tags=item.optJSONObject("tags")?:JSONObject()
+       val centerObject=item.optJSONObject("center")
+       val lat=if(item.has("lat")) item.optDouble("lat",Double.NaN) else centerObject?.optDouble("lat",Double.NaN)?:Double.NaN
+       val lon=if(item.has("lon")) item.optDouble("lon",Double.NaN) else centerObject?.optDouble("lon",Double.NaN)?:Double.NaN
+       if(!lat.isFinite() || !lon.isFinite()) continue
+       val id=item.optString("type","osm")+":"+item.optString("id","$lat,$lon")
+       fun feature()=Feature.fromGeometry(Point.fromLngLat(lon,lat))
+       if(tags.optString("amenity")=="parking") parking[id]=feature()
+       if(tags.optString("highway")=="traffic_signals") lights[id]=feature()
+       val highway=tags.optString("highway")
+       val crossingTag=tags.optString("crossing")
+       val footway=tags.optString("footway")
+       if(highway=="crossing" || crossingTag.isNotBlank() || footway=="crossing"){
+        loadedCrossings[id]=LatLng(lat,lon)
+        crossings[id]=feature().apply{addStringProperty("label","ПЕРЕХОД")}
+       }
+       if(highway=="speed_camera" || tags.optString("enforcement")=="maxspeed"){
+        loadedCameras[id]=LatLng(lat,lon)
+        cameras[id]=feature().apply{addStringProperty("label","КАМЕРА")}
+       }
+      }
+      withContext(Dispatchers.Main){
+       // Keep the previous working dataset if the new query returns no useful POIs.
+       if(loadedCrossings.isNotEmpty()){
+        pedestrianCrossings.putAll(loadedCrossings)
+        warnedCrossingIds.retainAll(pedestrianCrossings.keys)
+       }
+       if(loadedCameras.isNotEmpty()){
+        speedCameras.putAll(loadedCameras)
+        warnedCameraIds.retainAll(speedCameras.keys)
+       }
+       map?.getStyle{style->
+        style.getSourceAs<GeoJsonSource>("osm-parking-source")?.setGeoJson(FeatureCollection.fromFeatures(parking.values.toList()))
+        style.getSourceAs<GeoJsonSource>("osm-signals-source")?.setGeoJson(FeatureCollection.fromFeatures(lights.values.toList()))
+        style.getSourceAs<GeoJsonSource>("osm-crossings-source")?.setGeoJson(FeatureCollection.fromFeatures(crossings.values.toList()))
+        style.getSourceAs<GeoJsonSource>("osm-speed-cameras-source")?.setGeoJson(FeatureCollection.fromFeatures(cameras.values.toList()))
+       }
+       Log.i("BAKE_POI","Loaded crossings=${loadedCrossings.size}, cameras=${loadedCameras.size}")
+      }
      }
-     if(highway=="speed_camera" || tags.optString("enforcement")=="maxspeed"){
-      val id=item.optString("type","osm")+":"+item.optString("id","$lat,$lon")
-      loadedCameras[id]=LatLng(lat,lon)
-      cameras.add(Feature.fromGeometry(Point.fromLngLat(lon,lat)).apply{addStringProperty("label","КАМЕРА")})
-     }
-    }
-    withContext(Dispatchers.Main){
-     pedestrianCrossings.clear();pedestrianCrossings.putAll(loadedCrossings)
-     warnedCrossingIds.retainAll(pedestrianCrossings.keys)
-     speedCameras.clear();speedCameras.putAll(loadedCameras)
-     warnedCameraIds.retainAll(speedCameras.keys)
-     map?.getStyle{s->s.getSourceAs<GeoJsonSource>("osm-parking-source")?.setGeoJson(FeatureCollection.fromFeatures(parking));s.getSourceAs<GeoJsonSource>("osm-signals-source")?.setGeoJson(FeatureCollection.fromFeatures(lights));s.getSourceAs<GeoJsonSource>("osm-crossings-source")?.setGeoJson(FeatureCollection.fromFeatures(crossings));s.getSourceAs<GeoJsonSource>("osm-speed-cameras-source")?.setGeoJson(FeatureCollection.fromFeatures(cameras))}
-    }
+   }catch(error:Exception){
+    Log.w("BAKE_POI","OSM warning data load failed: ${error.message}",error)
+   }finally{
+    poiLoadInFlight=false
    }
-  }catch(_:Exception){}}
+  }
  }
 
  private fun checkPedestrianCrossing(latitude:Double,longitude:Double,speedMetersPerSecond:Float){
-  if(speedMetersPerSecond<1.0f || pedestrianCrossings.isEmpty()) return
-  var nearestId:String?=null;var nearestMeters=Double.MAX_VALUE
+  if(speedMetersPerSecond<0.7f || pedestrianCrossings.isEmpty()) return
+  var nearestId:String?=null
+  var nearestMeters=Double.MAX_VALUE
   for((id,point) in pedestrianCrossings){
    val distance=distanceMeters(latitude,longitude,point.latitude,point.longitude)
    if(distance<nearestMeters){nearestMeters=distance;nearestId=id}
   }
-  if(nearestMeters>220.0) warnedCrossingIds.clear()
-  if(nearestId!=null && nearestMeters<=100.0 && warnedCrossingIds.add(nearestId)){
+  if(nearestMeters>300.0) warnedCrossingIds.clear()
+  if(nearestId!=null && nearestMeters<=140.0 && warnedCrossingIds.add(nearestId)){
    onPedestrianCrossingWarning?.invoke(nearestMeters.toInt().coerceAtLeast(1))
   }
  }
 
  private fun checkSpeedCamera(latitude:Double,longitude:Double,speedMetersPerSecond:Float,heading:Float){
-  if(speedMetersPerSecond<5.5f || speedCameras.isEmpty()) return
-  var nearestId:String?=null;var nearestMeters=Double.MAX_VALUE;var nearestBearing=0.0
+  if(speedMetersPerSecond<2.0f || speedCameras.isEmpty()) return
+  var nearestId:String?=null
+  var nearestMeters=Double.MAX_VALUE
   for((id,point) in speedCameras){
    val distance=distanceMeters(latitude,longitude,point.latitude,point.longitude)
-   if(distance<nearestMeters){nearestMeters=distance;nearestId=id;nearestBearing=bearingTo(latitude,longitude,point.latitude,point.longitude)}
+   if(distance>650.0) continue
+   val bearing=bearingTo(latitude,longitude,point.latitude,point.longitude)
+   val angle=kotlin.math.abs(((bearing-heading+540.0)%360.0)-180.0)
+   // Ignore cameras clearly behind or on a parallel road; continue searching
+   // so a farther camera in the direction of travel is not masked by one behind.
+   if(angle<=100.0 && distance<nearestMeters){
+    nearestMeters=distance
+    nearestId=id
+   }
   }
-  if(nearestMeters>700.0) warnedCameraIds.clear()
-  val hasHeading=heading.isFinite()
-  val angle=if(hasHeading) kotlin.math.abs(((nearestBearing-heading+540.0)%360.0)-180.0) else 0.0
-  if(nearestId!=null && nearestMeters<=500.0 && angle<=75.0 && warnedCameraIds.add(nearestId)){
+  if(nearestId!=null && warnedCameraIds.add(nearestId)){
    onSpeedCameraWarning?.invoke(nearestMeters.toInt().coerceAtLeast(1))
   }
  }
