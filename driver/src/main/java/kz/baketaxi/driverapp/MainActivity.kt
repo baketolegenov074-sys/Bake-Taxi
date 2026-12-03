@@ -56,6 +56,15 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.*
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.Point
 
 /**
  * Native Android driver application.
@@ -79,6 +88,10 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var navigationStreetLabel: TextView
     private lateinit var navigationIconLabel: TextView
     private var navigationVoice: NativeNavigationVoice? = null
+    private lateinit var roadWarnings: CityRoadWarnings
+    private var warningDataStatus: TextView? = null
+    private var warningBanner: LinearLayout? = null
+    private var warningBannerJob: Job? = null
     private var activeStepIndex = 0
     private var announcedStepStage = -1
     private var previousStepDistance: Float? = null
@@ -215,7 +228,8 @@ class MainActivity : Activity(), LocationListener {
         )
         navigator = prefs.getString("driver_default_navigator", "bake") ?: "bake"
         navigationLanguage = prefs.getString("navigation_voice_language", "ru") ?: "ru"
-        navigationVoice = NativeNavigationVoice(this, navigationLanguage)
+        navigationVoice = NativeNavigationVoice(this, "ru")
+        roadWarnings = CityRoadWarnings(this)
         buildScreen(savedInstanceState)
         ContextCompat.registerReceiver(this, driverLocationReceiver, IntentFilter(DriverForegroundService.ACTION_LOCATION), ContextCompat.RECEIVER_NOT_EXPORTED)
         locationReceiverRegistered = true
@@ -235,22 +249,14 @@ class MainActivity : Activity(), LocationListener {
         mapEngine.onAlternativeRouteTap = { routeIndex ->
             availableRoutes.getOrNull(routeIndex)?.let { showRoute(it) }
         }
-        mapEngine.onPedestrianCrossingWarning = { distanceMeters ->
-            val warning = "Впереди пешеходный переход. До него $distanceMeters метров. Снизьте скорость."
-            navigationVoice?.speak(warning)
-            Toast.makeText(this, "⚠ Пешеходный переход через $distanceMeters м", Toast.LENGTH_LONG).show()
-        }
-        mapEngine.onSpeedCameraWarning = { distanceMeters ->
-            val warning = "Впереди камера контроля скорости. До неё $distanceMeters метров. Соблюдайте скоростной режим."
-            navigationVoice?.speak(warning)
-            Toast.makeText(this, "⚠ Камера контроля скорости через $distanceMeters м", Toast.LENGTH_LONG).show()
-        }
         mapEngine.initialize(mapView, onLongPress = { point ->
             selectDestination(NativeNavigationManager.Place("Точка на карте", point.latitude, point.longitude))
         }, onReady = {
             map = mapEngine.map
             map?.uiSettings?.isCompassEnabled = false
             map?.uiSettings?.isAttributionEnabled = true
+            setupRoadWarningLayers()
+            loadRoadWarningData()
             map?.addOnCameraMoveStartedListener { reason ->
                 if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
                     followGps = false
@@ -310,6 +316,29 @@ class MainActivity : Activity(), LocationListener {
         }
         ViewCompat.requestApplyInsets(topHud)
         updateOnlineButton()
+        warningDataStatus = text("Точки: загрузка…", 10f, navy, true).apply {
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = panel(Color.WHITE, 12)
+            elevation = dp(7).toFloat()
+        }
+        root.addView(warningDataStatus, FrameLayout.LayoutParams(-2, dp(26), Gravity.TOP or Gravity.END).apply {
+            setMargins(0, dp(49), dp(10), 0)
+        })
+        warningBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(170, 20, 25))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(22).toFloat()
+            visibility = View.GONE
+        }
+        root.addView(warningBanner, FrameLayout.LayoutParams(-1, dp(64), Gravity.TOP).apply {
+            setMargins(dp(12), dp(170), dp(12), 0)
+        })
         searchInput = AutoCompleteTextView(this).apply {
             hint = "Куда едем?"
             isSingleLine = true
@@ -1253,6 +1282,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun toggleOnline() {
+        loadRoadWarningData()
         if (!online && activeServices.isEmpty()) {
             Toast.makeText(this, "Выберите хотя бы одну услугу", Toast.LENGTH_LONG).show()
             return
@@ -2541,6 +2571,8 @@ class MainActivity : Activity(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
+        // Road warnings use every fresh GPS fix, independently of route snapping and route state.
+        roadWarnings.check(location)?.let { showRoadWarning(it) }
         // Reject weak, stale and out-of-order fixes instead of moving the driver marker
         // to a coarse network position.
         if (!location.hasAccuracy() || location.accuracy > 35f) return
@@ -2602,6 +2634,93 @@ class MainActivity : Activity(), LocationListener {
             }
             hasCenteredOnGps = true
         }
+    }
+
+    private fun setupRoadWarningLayers() {
+        map?.getStyle { style ->
+            if (style.getSource("city-warning-cameras") == null) style.addSource(GeoJsonSource("city-warning-cameras"))
+            if (style.getSource("city-warning-crossings") == null) style.addSource(GeoJsonSource("city-warning-crossings"))
+            if (style.getSource("city-warning-speeds") == null) style.addSource(GeoJsonSource("city-warning-speeds"))
+            if (style.getLayer("city-warning-camera-circles") == null) {
+                style.addLayer(CircleLayer("city-warning-camera-circles", "city-warning-cameras").withProperties(
+                    circleColor(Color.rgb(205, 0, 0)), circleRadius(10f), circleStrokeColor(Color.WHITE), circleStrokeWidth(2.5f)
+                ))
+                style.addLayer(SymbolLayer("city-warning-camera-labels", "city-warning-cameras").withProperties(
+                    textField(Expression.get("label")), textSize(10f), textColor(Color.WHITE),
+                    textHaloColor(Color.rgb(120, 0, 0)), textHaloWidth(2f), textOffset(arrayOf(0f, 1.4f)),
+                    textAllowOverlap(true), textIgnorePlacement(true)
+                ))
+                style.addLayer(CircleLayer("city-warning-crossing-circles", "city-warning-crossings").withProperties(
+                    circleColor(Color.rgb(255, 143, 0)), circleRadius(9f), circleStrokeColor(Color.WHITE), circleStrokeWidth(2f)
+                ))
+                style.addLayer(SymbolLayer("city-warning-crossing-labels", "city-warning-crossings").withProperties(
+                    textField(Expression.get("label")), textSize(9f), textColor(Color.rgb(110, 55, 0)),
+                    textHaloColor(Color.WHITE), textHaloWidth(2f), textOffset(arrayOf(0f, 1.4f)),
+                    textAllowOverlap(true), textIgnorePlacement(true)
+                ))
+                style.addLayer(CircleLayer("city-warning-speed-circles", "city-warning-speeds").withProperties(
+                    circleColor(Color.WHITE), circleRadius(12f), circleStrokeColor(Color.rgb(205, 0, 0)), circleStrokeWidth(3f)
+                ))
+                style.addLayer(SymbolLayer("city-warning-speed-labels", "city-warning-speeds").withProperties(
+                    textField(Expression.get("label")), textSize(12f), textColor(Color.rgb(160, 0, 0)),
+                    textHaloColor(Color.WHITE), textHaloWidth(1f), textAllowOverlap(true), textIgnorePlacement(true)
+                ))
+            }
+            renderRoadWarningPoints(roadWarnings.cachedPoints())
+        }
+    }
+
+    private fun renderRoadWarningPoints(points: List<RoadWarningPoint>) {
+        map?.getStyle { style ->
+            fun features(type: RoadWarningType) = FeatureCollection.fromFeatures(
+                points.filter { it.type == type }.map { point ->
+                    Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude)).apply {
+                        addStringProperty("label", point.label)
+                    }
+                }
+            )
+            style.getSourceAs<GeoJsonSource>("city-warning-cameras")?.setGeoJson(features(RoadWarningType.CAMERA))
+            style.getSourceAs<GeoJsonSource>("city-warning-crossings")?.setGeoJson(features(RoadWarningType.CROSSING))
+            val speedFeatures = points.filter {
+                it.type == RoadWarningType.SPEED_40 || it.type == RoadWarningType.SPEED_50 || it.type == RoadWarningType.SPEED_60
+            }.map { point -> Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude)).apply { addStringProperty("label", point.label) } }
+            style.getSourceAs<GeoJsonSource>("city-warning-speeds")?.setGeoJson(FeatureCollection.fromFeatures(speedFeatures))
+        }
+    }
+
+    private fun loadRoadWarningData() {
+        renderRoadWarningPoints(roadWarnings.cachedPoints())
+        screenScope.launch {
+            roadWarnings.loadOnce { points, source ->
+                renderRoadWarningPoints(points)
+                warningDataStatus?.text = "Точек: ${points.size} · $source"
+                android.util.Log.i("BAKE_ROAD_WARNINGS", "UI received ${points.size} points from $source")
+            }
+        }
+    }
+
+    private fun showRoadWarning(event: RoadWarningEvent) {
+        val (icon, phrase, title) = when (event.type) {
+            RoadWarningType.CAMERA -> Triple("📷", "Впереди камера", "ВПЕРЕДИ КАМЕРА")
+            RoadWarningType.SPEED_40 -> Triple("40", "Ограничение скорости сорок", "ОГРАНИЧЕНИЕ СКОРОСТИ 40")
+            RoadWarningType.SPEED_50 -> Triple("50", "Ограничение скорости пятьдесят", "ОГРАНИЧЕНИЕ СКОРОСТИ 50")
+            RoadWarningType.SPEED_60 -> Triple("60", "Ограничение скорости шестьдесят", "ОГРАНИЧЕНИЕ СКОРОСТИ 60")
+            RoadWarningType.CROSSING -> Triple("🚸", "Пешеходный переход", "ПЕШЕХОДНЫЙ ПЕРЕХОД")
+        }
+        navigationVoice?.speak(phrase)
+        warningBannerJob?.cancel()
+        warningBanner?.let { banner ->
+            banner.removeAllViews()
+            banner.addView(text(icon, 25f, Color.WHITE, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(48), -1))
+            banner.addView(text(title, 17f, Color.WHITE, true).apply { gravity = Gravity.CENTER_VERTICAL; maxLines = 2 }, LinearLayout.LayoutParams(0, -1, 1f))
+            banner.visibility = View.VISIBLE
+            banner.bringToFront()
+        }
+        warningBannerJob = screenScope.launch {
+            delay(5_000L)
+            warningBanner?.visibility = View.GONE
+        }
+        android.util.Log.i("BAKE_ROAD_WARNINGS", "Alert ${event.type} ${event.id} at ${event.distanceMeters}m")
     }
 
     private fun updateSpeedLimit(location: Location) {
