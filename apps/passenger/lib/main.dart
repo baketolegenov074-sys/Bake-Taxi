@@ -497,8 +497,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       final cleaned = value.trim().replaceAll(RegExp(r'\s+'), ' ');
       if (cleaned.isNotEmpty && !variants.contains(cleaned)) {
         variants.add(cleaned);
-      }
-    }
+      }    }
 
     add(query);
     final normalized = _normalizeGeocodeText(query);
@@ -997,8 +996,7 @@ out center tags;
           return collection['features'] as List<dynamic>? ?? <dynamic>[];
         } catch (_) {
           return <dynamic>[];
-        }
-      }),
+        }      }),
     );
 
     for (final features in photonFeatureGroups) {
@@ -1497,8 +1495,7 @@ out center tags;
               properties['district']?.toString() ?? areaFallback;
           final formatted = _formatAddressParts(
             street: street,
-            house: house,
-            area: area,
+            house: house,            area: area,
             objectName: properties['name']?.toString() ?? '',
             city: properties['city']?.toString() ?? 'Шымкент',
           );
@@ -1997,8 +1994,7 @@ out center tags;
     );
   }
 
-  LatLng? get _animatedDriverPosition {
-    final from = _driverMarkerFrom;
+  LatLng? get _animatedDriverPosition {    final from = _driverMarkerFrom;
     final to = _driverMarkerTo;
     if (to == null) return null;
     if (from == null) return to;
@@ -2497,8 +2493,7 @@ out center tags;
     LatLng? point;
     try {
       point = await _getCurrentPassengerPoint();
-    } catch (_) {
-      point = lastKnownPoint;
+    } catch (_) {      point = lastKnownPoint;
     }
     if (!mounted || resetGeneration != _tripResetGeneration || point == null) return;
     final freshPoint = point;
@@ -2592,14 +2587,14 @@ out center tags;
     }
   }
 
-  String _activeOrderStatusTitle(BakeOrderStatus status) => switch (status) {
-        BakeOrderStatus.draft => 'Черновик',
-        BakeOrderStatus.searching => 'Ищем водителя',
-        BakeOrderStatus.accepted => 'Водитель найден',
-        BakeOrderStatus.driverArriving => 'Водитель едет к вам',
-        BakeOrderStatus.inProgress => 'Поездка началась',
-        BakeOrderStatus.completed => 'Поездка завершена',
-        BakeOrderStatus.cancelled => 'Заказ отменён',
+  String _activeOrderStatusTitle(BuildContext context, BakeOrderStatus status) => switch (status) {
+        BakeOrderStatus.draft => passengerText(context, 'Черновик', 'Жоба'),
+        BakeOrderStatus.searching => passengerText(context, 'Ищем водителя', 'Жүргізуші ізделуде'),
+        BakeOrderStatus.accepted => passengerText(context, 'Водитель найден', 'Жүргізуші табылды'),
+        BakeOrderStatus.driverArriving => passengerText(context, 'Водитель едет к вам', 'Жүргізуші сізге келе жатыр'),
+        BakeOrderStatus.inProgress => passengerText(context, 'Поездка началась', 'Сапар басталды'),
+        BakeOrderStatus.completed => passengerText(context, 'Поездка завершена', 'Сапар аяқталды'),
+        BakeOrderStatus.cancelled => passengerText(context, 'Заказ отменён', 'Тапсырыс тоқтатылды'),
       };
 
   Widget _activeOrderPanel() {
@@ -2623,8 +2618,9 @@ out center tags;
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 12, offset: Offset(0, -3))],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Center(child: Container(
             width: 36, height: 4,
@@ -2633,26 +2629,26 @@ out center tags;
           const SizedBox(height: 18),
           Text(
             order.status == BakeOrderStatus.searching
-                ? 'Ищем ближайшего водителя...'
-                : _activeOrderStatusTitle(order.status),
+                ? passengerText(context, 'Ищем ближайшего водителя...', 'Жақын жүргізушіні іздеп жатырмыз...')
+                : _activeOrderStatusTitle(context, order.status),
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
           ),
           if (order.status == BakeOrderStatus.searching) ...[
             const SizedBox(height: 12),
             const LinearProgressIndicator(minHeight: 4),
             const SizedBox(height: 8),
-            Text('Тариф: ' + (order.vehicleClass ?? 'Эконом'), style: const TextStyle(fontSize: 13)),
+            Text(passengerText(context, 'Тариф: ', 'Тариф: ') + (order.vehicleClass ?? 'Эконом'), style: const TextStyle(fontSize: 13)),
           ],
           if (_orderActionMessage != null) ...[
             const SizedBox(height: 8),
             Text(_orderActionMessage!, style: const TextStyle(color: Colors.red, fontSize: 12)),
           ],
           const SizedBox(height: 8),
-          Text('Куда: ${order.destination.address ?? 'Адрес назначения'}',
+          Text('${passengerText(context, 'Куда:', 'Қайда:')} ${order.destination.address ?? 'Адрес назначения'}',
               maxLines: 2, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 14, color: Color(0xFF475569))),
           const SizedBox(height: 5),
-          Text('Стоимость: ${order.priceKzt} ₸',
+          Text('${passengerText(context, 'Стоимость:', 'Бағасы:')} ${order.priceKzt} ₸',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
           if (order.status == BakeOrderStatus.accepted ||
               order.status == BakeOrderStatus.driverArriving ||
@@ -2669,7 +2665,7 @@ out center tags;
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(driverName.isEmpty ? 'Данные водителя' : driverName,
+                  Text(driverName.isEmpty ? passengerText(context, 'Данные водителя', 'Жүргізуші туралы мәлімет') : driverName,
                       style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
                   if (_loadingDriverDetails && _activeDriverDetails == null)
                     const Padding(
@@ -2684,7 +2680,7 @@ out center tags;
                   if (vehiclePlate.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
-                      child: Text('Госномер: $vehiclePlate',
+                      child: Text('${passengerText(context, 'Госномер:', 'Мемлекеттік нөмір:')} $vehiclePlate',
                           style: const TextStyle(fontWeight: FontWeight.w800)),
                     ),
                   if (_activeDriverDetails != null) ...[
@@ -2694,7 +2690,7 @@ out center tags;
                         child: OutlinedButton.icon(
                           onPressed: driverPhone.isEmpty ? null : () => _callDriver(driverPhone),
                           icon: const Icon(Icons.call_rounded, size: 18),
-                          label: const Text('Позвонить'),
+                          label: Text(passengerText(context, 'Позвонить', 'Қоңырау шалу')),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -2702,7 +2698,7 @@ out center tags;
                         child: FilledButton.icon(
                           onPressed: () => _openOrderChat(order),
                           icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
-                          label: const Text('Чат'),
+                          label: Text(passengerText(context, 'Чат', 'Чат')),
                         ),
                       ),
                     ]),
@@ -2711,14 +2707,14 @@ out center tags;
               ),
             ),
           ],
-          const Spacer(),
+          const SizedBox(height: 12),
           if (canEditDestination)
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
                 onPressed: _searching ? null : () => _openRouteAddressEditor(destination: true),
                 icon: const Icon(Icons.edit_location_alt_outlined),
-                label: const Text('Изменить адрес'),
+                label: Text(passengerText(context, 'Изменить адрес', 'Мекенжайды өзгерту')),
               ),
             ),
           if (canCancel)
@@ -2732,8 +2728,8 @@ out center tags;
                 label: Text(_cancellingOrder
                     ? 'Отменяем…'
                     : order.status == BakeOrderStatus.searching
-                        ? 'Отменить поиск'
-                        : 'Отменить заказ'),
+                        ? passengerText(context, 'Отменить поиск', 'Іздеуді тоқтату')
+                        : passengerText(context, 'Отменить заказ', 'Тапсырысты тоқтату')),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: Colors.red,
                   side: const BorderSide(color: Colors.red),
@@ -2750,13 +2746,14 @@ out center tags;
                   backgroundColor: const Color(0xFFFFC928),                  foregroundColor: const Color(0xFF172B3A),
                   padding: const EdgeInsets.symmetric(vertical: 13),
                 ),
-                child: const Text('Новый заказ'),
+                child: Text(passengerText(context, 'Новый заказ', 'Жаңа тапсырыс')),
               ),
             ),
           if (!canCancel && !terminal)
-            const Text('Заказ завершён.',
+            Text(passengerText(context, 'Заказ завершён.', 'Тапсырыс аяқталды.')),
                 style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -2776,7 +2773,7 @@ out center tags;
                   Text(_orderActionMessage!, style: const TextStyle(color: Colors.red, fontSize: 12)),
                   const SizedBox(height: 6),
                 ],
-                const Text('Адреса поездки', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+                Text(passengerText(context, 'Адреса поездки', 'Сапар мекенжайлары'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
                 Center(
                   child: Container(
                     width: 34,
@@ -2786,23 +2783,23 @@ out center tags;
                 ),
                 const SizedBox(height: 5),
                 _routeAddressButton(
-                  label: 'Откуда',
+                  label: passengerText(context, 'Откуда', 'Қайдан'),
                   value: _from.text,
                   destination: false,
                   trailing: TextButton(
                     onPressed: () => _openMapPicker(destination: false),
-                    child: const Text('Карта', style: TextStyle(color: Color(0xFF1769D2), fontWeight: FontWeight.w800)),
+                    child: Text(passengerText(context, 'Карта', 'Карта'), style: const TextStyle(color: Color(0xFF1769D2), fontWeight: FontWeight.w800)),
                   ),
                 ),
                 const SizedBox(height: 8),
                 _routeAddressButton(
-                  label: 'Куда',
+                  label: passengerText(context, 'Куда', 'Қайда'),
                   value: _to.text,
                   destination: true,
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     TextButton(
                       onPressed: () => _openMapPicker(destination: true),
-                      child: const Text('Карта', style: TextStyle(color: Color(0xFF1769D2), fontWeight: FontWeight.w800)),
+                      child: Text(passengerText(context, 'Карта', 'Карта'), style: const TextStyle(color: Color(0xFF1769D2), fontWeight: FontWeight.w800)),
                     ),
                     if (_toPoint != null)
                       IconButton(
@@ -2830,10 +2827,10 @@ out center tags;
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
-                      _categoryChip('Такси', Icons.local_taxi_rounded, BakeServiceType.cityTaxi),
-                      _categoryChip('Доставка / Груз', Icons.local_shipping_rounded, BakeServiceType.freight),
-                      _categoryChip('Спецтехника', Icons.car_repair_rounded, BakeServiceType.towTruck),
-                      _categoryChip('Межгород', Icons.route_rounded, BakeServiceType.intercity),
+                      _categoryChip(passengerText(context, 'Такси', 'Такси'), Icons.local_taxi_rounded, BakeServiceType.cityTaxi),
+                      _categoryChip(passengerText(context, 'Доставка / Груз', 'Жеткізу / Жүк'), Icons.local_shipping_rounded, BakeServiceType.freight),
+                      _categoryChip(passengerText(context, 'Спецтехника', 'Арнайы техника'), Icons.car_repair_rounded, BakeServiceType.towTruck),
+                      _categoryChip(passengerText(context, 'Межгород', 'Қалааралық'), Icons.route_rounded, BakeServiceType.intercity),
                     ],
                   ),
                 ),
@@ -2867,7 +2864,7 @@ out center tags;
                 const SizedBox(height: 5),
                 Row(children: [
                   const Expanded(
-                    child: Text('Выберите тариф', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
+                    child: Text(passengerText(context, 'Выберите тариф', 'Тарифті таңдаңыз'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
                   ),
                   Text(_serviceTitle, style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
                 ]),
@@ -2899,7 +2896,7 @@ out center tags;
             child: Row(children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () => setState(() => _payment = _payment == 'Наличные' ? 'Карта' : 'Наличные'),
+                  onPressed: () => setState(() => _payment = _payment == 'Наличные' ? passengerText(context, 'Карта', 'Карта') : passengerText(context, 'Наличные', 'Қолма-қол')),
                   icon: Icon(_payment == 'Наличные' ? Icons.payments_outlined : Icons.credit_card_rounded, size: 15),
                   label: Text(_payment, maxLines: 1, softWrap: false, overflow: TextOverflow.clip,
                       style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
@@ -2922,7 +2919,7 @@ out center tags;
                   ),
                   child: _sending
                       ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : Text('Заказать • $_fare ₸', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
+                      : Text('${passengerText(context, 'Заказать', 'Тапсырыс беру')} • $_fare ₸', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
                 ),
               ),
             ]),
@@ -2997,8 +2994,7 @@ class _RouteAddressPageState extends State<RouteAddressPage> {
     _activeDestination = widget.initialDestination;
     _loadRecent();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      (_activeDestination ? _toFocus : _fromFocus).requestFocus();
+      if (!mounted) return;      (_activeDestination ? _toFocus : _fromFocus).requestFocus();
       _refreshSuggestions(_activeController.text);
     });
   }
@@ -3597,8 +3593,7 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
               ),
             ),
           ),
-        ),
-        Positioned(
+        ),        Positioned(
           left: 12,
           right: 12,
           bottom: 12,
