@@ -122,7 +122,7 @@ class CityRoadWarnings(private val context: Context) {
             val crossing = tags.optString("crossing")
             val manMade = tags.optString("man_made")
             val trafficSign = tags.optString("traffic_sign")
-            val maxSpeed = tags.optString("maxspeed").trim().lowercase()
+            val maxSpeed = listOf(tags.optString("maxspeed"), tags.optString("maxspeed:forward"), tags.optString("maxspeed:backward")).filter { it.isNotBlank() }.joinToString(" ").trim().lowercase()
             val type = when {
                 highway == "speed_camera" || manMade == "surveillance" -> RoadWarningType.CAMERA
                 highway == "crossing" || crossing.isNotBlank() -> RoadWarningType.CROSSING
