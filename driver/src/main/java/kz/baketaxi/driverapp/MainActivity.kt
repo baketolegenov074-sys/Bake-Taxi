@@ -509,7 +509,7 @@ class MainActivity : Activity(), LocationListener {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        routePreviewTitle = text("", 13f, navy, true).apply {
+        routePreviewTitle = text("", 15f, navy, true).apply {
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
             includeFontPadding = false
@@ -521,15 +521,16 @@ class MainActivity : Activity(), LocationListener {
         routePreviewAction = Button(this).apply {
             text = "ПОЕХАТЬ"; isAllCaps = false; textSize = 12f
             minHeight = dp(56)
+            minWidth = 0
             includeFontPadding = false
-            setPadding(dp(4), 0, dp(4), 0)
+            setPadding(dp(18), 0, dp(18), 0)
             setTextColor(Color.WHITE)
             background = panel(Color.rgb(25, 105, 190), 13)
             setOnClickListener {
                 if (isGuidanceActive) clearNavigationRoute() else startRouteGuidance()
             }
         }
-        routePreviewPanel.addView(routePreviewAction, LinearLayout.LayoutParams(dp(178), dp(56)))
+        routePreviewPanel.addView(routePreviewAction, LinearLayout.LayoutParams(-2, dp(56)))
         routePreviewClose = action("×") { clearNavigationRoute() }.apply {
             textSize = 23f; setTextColor(muted); minWidth = dp(34); minHeight = dp(44)
         }
@@ -598,10 +599,20 @@ class MainActivity : Activity(), LocationListener {
             .filter { it.visibility == View.VISIBLE && it.height > 0 }
         val overlayTop = visibleBottomPanels.minOfOrNull { it.top } ?: rootHeight
         val bottomUiHeight = (rootHeight - overlayTop).coerceAtLeast(0)
-        mapEngine.setViewportPadding(
-            statusBarInsetPixels + dp(145),
-            bottomUiHeight + dp(56)
-        )
+        if (isGuidanceActive) {
+            // Keep the driver arrow visible above the active-route card.
+            val desiredArrowY = minOf(rootHeight * 0.70f, overlayTop.toFloat() - dp(70))
+                .coerceAtLeast(rootHeight * 0.55f)
+            val cameraCenterY = desiredArrowY - rootHeight * 0.055f
+            val bottomPadding = (rootHeight - overlayTop + dp(24)).coerceAtLeast(0)
+            val topPadding = (2f * cameraCenterY - rootHeight + bottomPadding).toInt().coerceAtLeast(0)
+            mapEngine.setViewportPadding(topPadding, bottomPadding)
+        } else {
+            mapEngine.setViewportPadding(
+                statusBarInsetPixels + dp(145),
+                bottomUiHeight + dp(56)
+            )
+        }
     }
 
     private fun selectDriverTab(tab: String) {
@@ -986,7 +997,7 @@ class MainActivity : Activity(), LocationListener {
     private fun updateTripChrome() {
         mapSearchRow?.visibility = if (currentOrderId.isNotBlank() || isGuidanceActive) View.GONE else View.VISIBLE
         routePreviewPanel.visibility = if (currentOrderId.isBlank() && (isRoutePreview || isGuidanceActive)) View.VISIBLE else View.GONE
-        routePreviewAction.text = if (isGuidanceActive) "ЗАВЕРШИТЬ МАРШРУТ" else "ПОЕХАТЬ"
+        routePreviewAction.text = if (isGuidanceActive) "ЗАВЕРШИТЬ" else "ПОЕХАТЬ"
         updateOnlineButton()
         clearRouteButton?.visibility = if (selectedRoute != null) View.VISIBLE else View.GONE
         syncDriverForegroundService()
