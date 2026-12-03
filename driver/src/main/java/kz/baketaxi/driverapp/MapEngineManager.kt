@@ -361,30 +361,6 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   return LatLng(Math.toDegrees(lat2),Math.toDegrees(lon2))
  }
  
- private fun animateCourseCamera(target:LatLng,bearing:Double){
-  val m=map?:return
-  val start=m.cameraPosition
-  val startTarget=start.target?:target
-  val startBearing=start.bearing.toFloat()
-  val endBearing=((bearing%360.0)+360.0)%360.0
-  val delta=((endBearing-startBearing+540.0)%360.0)-180.0
-  cameraAnimator?.cancel()
-  cameraAnimator=ValueAnimator.ofFloat(0f,1f).apply{
-   duration=600L
-   interpolator=LinearInterpolator()
-   addUpdateListener{anim->
-    val f=anim.animatedValue as Float
-    val pos=LatLng(
-     startTarget.latitude+(target.latitude-startTarget.latitude)*f,
-     startTarget.longitude+(target.longitude-startTarget.longitude)*f
-    )
-    val nextBearing=((startBearing+delta*f+360f)%360f).toDouble()
-    m.moveCamera(CameraUpdateFactory.newCameraPosition(
-     CameraPosition.Builder().target(pos).zoom(18.0).tilt(45.0).bearing(nextBearing).build()
-    ))
-   }
-  }.also{it.start()}
- }
  fun loadLogo(image:ImageView){scope.launch(Dispatchers.IO){try{
   val bytes=http.newCall(Request.Builder().url("https://www.maptoolkit.org/assets/maptoolkit-attribution.png").header("User-Agent","BAKE-Navigator/1.0").build()).execute().use{if(!it.isSuccessful)return@launch;it.body?.bytes()?:return@launch}
   val bitmap=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)?:return@launch
