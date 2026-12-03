@@ -173,6 +173,9 @@ class MainActivity : Activity(), LocationListener {
     private var incomingOrderTimerLabel: TextView? = null
     private var incomingOrderCountdownJob: Job? = null
     private val skippedOrderIds = linkedSetOf<String>()
+    private val nearbyTripDistanceCache = mutableMapOf<String, Double>()
+    private val nearbyTripDistanceInFlight = linkedSetOf<String>()
+    private val nearbyTripDistanceLabels = mutableMapOf<String, TextView>()
     private var hasLoadedAvailableOrders = false
     private val orderAlertTone = ToneGenerator(AudioManager.STREAM_ALARM, 100)
     private lateinit var searchInput: AutoCompleteTextView
@@ -1356,6 +1359,7 @@ class MainActivity : Activity(), LocationListener {
                 }
 
                 ordersContainer.removeAllViews()
+                nearbyTripDistanceLabels.clear()
                 if (orders.length() == 0) {
                     ordersContainer.addView(text("Свободных заказов пока нет", 14f, muted, false))
                 }
@@ -1375,7 +1379,7 @@ class MainActivity : Activity(), LocationListener {
                         setPadding(dp(14), dp(12), dp(14), dp(12))
                         background = panel(Color.rgb(246, 248, 251), 18)
                     }
-                    val tariff = serviceLabel(order.optString("service"))
+                    val tariff = orderTariffLabel(order)
                     card.addView(text(
                         if (price > 0) "$tariff • $price ₸" else "$tariff • Цена уточняется",
                         16f, navy, true
@@ -1388,10 +1392,15 @@ class MainActivity : Activity(), LocationListener {
                     ).apply { setPadding(0, dp(2), 0, dp(5)) })
                     card.addView(text("КУДА", 10f, muted, true))
                     card.addView(text(destinationAddress, 14f, ink, false))
-                    card.addView(text(
-                        tripDistance?.let { "Длина поездки: ${formatDistanceKm(it)}" } ?: "Длина поездки уточняется",
+                    val tripLabel = text(
+                        nearbyTripDistanceCache[orderId]?.let { "Длина поездки: ${formatDistanceKm(it)}" }
+                            ?: tripDistance?.let { "Длина поездки: ~${formatDistanceKm(it)} по прямой" }
+                            ?: "Рассчитываем длину маршрута…",
                         12f, muted, false
-                    ).apply { setPadding(0, dp(2), 0, dp(8)) })
+                    ).apply { setPadding(0, dp(2), 0, dp(8)) }
+                    nearbyTripDistanceLabels[orderId] = tripLabel
+                    card.addView(tripLabel)
+                    requestNearbyTripDistance(orderId, order)
                     val accept = Button(this@MainActivity).apply {
                         text = "ПРИНЯТЬ"
                         textSize = 14f
@@ -1421,6 +1430,51 @@ class MainActivity : Activity(), LocationListener {
                 if (::balanceLabel.isInitialized) balanceLabel.text = "$amount ₸"
             } catch (_: Exception) {
                 // Keep the last displayed balance if the network is temporarily unavailable.
+            }
+        }
+    }
+
+    private fun orderTariffLabel(order: JSONObject): String {
+        val service = order.optString("service")
+        if (service == "cityTaxi") {
+            val vehicleClass = order.optString("vehicle_class").trim().lowercase()
+            return when {
+                vehicleClass.contains("business") || vehicleClass.contains("бизнес") -> "Бизнес"
+                vehicleClass.contains("comfort") || vehicleClass.contains("комфорт") -> "Комфорт"
+                vehicleClass.contains("econom") || vehicleClass.contains("эконом") -> "Эконом"
+                else -> "Городское такси"
+            }
+        }
+        return serviceLabel(service)
+    }
+
+    private fun requestNearbyTripDistance(orderId: String, order: JSONObject) {
+        if (nearbyTripDistanceCache.containsKey(orderId) ||
+            nearbyTripDistanceInFlight.contains(orderId) ||
+            nearbyTripDistanceInFlight.size >= 3) return
+        val pickup = orderCoordinates(order, "pickup", "pickup") ?: return
+        val destination = orderCoordinates(order, "destination", "dropoff") ?: return
+        nearbyTripDistanceInFlight.add(orderId)
+        screenScope.launch {
+            val distanceKm = try {
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    navigationManager.buildRoutes(
+                        LatLng(pickup.first, pickup.second),
+                        LatLng(destination.first, destination.second)
+                    ).firstOrNull()?.distanceMeters?.div(1000.0)
+                }
+            } catch (_: Exception) {
+                null
+            }
+            nearbyTripDistanceInFlight.remove(orderId)
+            if (distanceKm != null && distanceKm.isFinite() && distanceKm > 0.0) {
+                nearbyTripDistanceCache[orderId] = distanceKm
+                while (nearbyTripDistanceCache.size > 250) {
+                    nearbyTripDistanceCache.remove(nearbyTripDistanceCache.keys.first())
+                }
+                nearbyTripDistanceLabels[orderId]?.text = "Длина поездки: ${formatDistanceKm(distanceKm)}"
+            } else if (nearbyTripDistanceLabels.containsKey(orderId)) {
+                nearbyTripDistanceLabels[orderId]?.text = "Длина маршрута временно недоступна"
             }
         }
     }
