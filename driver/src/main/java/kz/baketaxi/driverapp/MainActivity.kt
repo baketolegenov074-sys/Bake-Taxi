@@ -143,6 +143,13 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var activeOrderPanel: LinearLayout
     private lateinit var activeOrderAddress: TextView
     private lateinit var activeOrderAction: Button
+    private lateinit var activeOrderStageIcon: TextView
+    private lateinit var activeOrderStageTitle: TextView
+    private lateinit var activeOrderStageAddress: TextView
+    private lateinit var activeOrderTimeValue: TextView
+    private lateinit var activeOrderDistanceValue: TextView
+    private lateinit var activeOrderArrivalValue: TextView
+    private var activeOrderPhone: String = ""
     private var followGps = true
     private var activeSectionDialog: Dialog? = null
     private var compassControl: TextView? = null
@@ -425,30 +432,29 @@ class MainActivity : Activity(), LocationListener {
         navigationCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(6), dp(9), dp(6))
-            background = panel(Color.WHITE, 14)
-            elevation = dp(8).toFloat()
+            setPadding(dp(9), dp(8), dp(12), dp(8))
+            background = panel(Color.rgb(30, 34, 41), 16)
+            elevation = dp(12).toFloat()
             visibility = View.GONE
         }
         navigationIconLabel = TextView(this).apply {
             text = "↑"
-            textSize = 25f
+            textSize = 34f
             gravity = Gravity.CENTER
             includeFontPadding = false
             setTextColor(Color.WHITE)
-            background = panel(Color.rgb(25, 105, 190), 11)
+            background = panel(Color.rgb(25, 105, 190), 10)
         }
-        navigationCard.addView(navigationIconLabel, LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(6) })
-        // Keep instruction strings for voice/accessibility; the map overlay shows only arrow + distance.
+        navigationCard.addView(navigationIconLabel, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(11) })
+        val navigationTextColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        navigationDistanceLabel = text("—", 25f, Color.WHITE, true).apply { maxLines = 1; includeFontPadding = false }
+        navigationStreetLabel = text("Следующий манёвр", 14f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; includeFontPadding = false }
         navigationLabel = text("", 1f, ink, true).apply { visibility = View.GONE }
-        navigationStreetLabel = text("", 1f, muted, false).apply { visibility = View.GONE }
         navigationNextLabel = text("", 1f, muted, false).apply { visibility = View.GONE }
-        navigationDistanceLabel = text("—", 14f, Color.rgb(25, 91, 165), true).apply {
-            gravity = Gravity.CENTER
-            maxLines = 1
-        }
-        navigationCard.addView(navigationDistanceLabel, LinearLayout.LayoutParams(-2, dp(34)))
-        root.addView(navigationCard, FrameLayout.LayoutParams(dp(112), dp(48), Gravity.TOP or Gravity.START).apply {
+        navigationTextColumn.addView(navigationDistanceLabel)
+        navigationTextColumn.addView(navigationStreetLabel)
+        navigationCard.addView(navigationTextColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(navigationCard, FrameLayout.LayoutParams(dp(278), dp(76), Gravity.TOP or Gravity.START).apply {
             setMargins(dp(10), dp(54), 0, 0)
         })
 
@@ -572,29 +578,88 @@ class MainActivity : Activity(), LocationListener {
             setMargins(dp(8), 0, dp(8), dp(74))
         })
 
-        activeOrderPanel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(13),dp(9),dp(13),dp(9));background=panel(Color.WHITE,18);elevation=dp(16).toFloat();visibility=View.GONE }
-        activeOrderAddress=text("",13f,navy,true).apply { maxLines=2 }
-        activeOrderPanel.addView(activeOrderAddress,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(6)})
-        val activeOrderActions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        activeOrderPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(10), dp(13), dp(10))
+            background = panel(Color.WHITE, 20)
+            elevation = dp(18).toFloat()
+            visibility = View.GONE
         }
-        val cancelActiveOrderButton = Button(this).apply {
-            text = "ОТМЕНИТЬ"
-            isAllCaps = false
-            textSize = 11f
-            minHeight = dp(46)
-            setTextColor(Color.rgb(170, 55, 55))
-            background = panel(Color.rgb(255, 242, 242), 14)
-            setOnClickListener { confirmCancelOrder() }
+        val routeOverviewButton = TextView(this).apply {
+            text = "Весь маршрут  ⤢"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = panel(Color.rgb(30, 34, 41), 22)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setOnClickListener { showWholeRoute() }
         }
-        activeOrderActions.addView(cancelActiveOrderButton, LinearLayout.LayoutParams(dp(108), dp(46)).apply {
-            rightMargin = dp(7)
+        activeOrderPanel.addView(routeOverviewButton, LinearLayout.LayoutParams(-2, dp(36)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(8)
         })
-        activeOrderAction=Button(this).apply { text="НА МЕСТЕ";isAllCaps=false;textSize=15f;minHeight=dp(46);setTextColor(Color.WHITE);background=panel(Color.rgb(25,105,190),14);setOnClickListener{performActiveOrderAction()} }
-        activeOrderActions.addView(activeOrderAction, LinearLayout.LayoutParams(0, dp(46), 1f))
-        activeOrderPanel.addView(activeOrderActions, LinearLayout.LayoutParams(-1, dp(46)))
-        root.addView(activeOrderPanel,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply{setMargins(dp(8),0,dp(8),dp(72))})
+        val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        fun metric(label: String): TextView {
+            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+            val value = text("—", 20f, navy, true).apply { includeFontPadding = false; gravity = Gravity.CENTER }
+            column.addView(value)
+            column.addView(text(label, 11f, muted, false).apply { gravity = Gravity.CENTER })
+            metrics.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
+            return value
+        }
+        activeOrderTimeValue = metric("Осталось")
+        activeOrderDistanceValue = metric("Путь")
+        activeOrderArrivalValue = metric("Прибытие")
+        activeOrderPanel.addView(metrics, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        val stageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        activeOrderStageIcon = text("А", 18f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(25,105,190)) }
+        }
+        stageRow.addView(activeOrderStageIcon, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(10) })
+        val stageText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        activeOrderStageTitle = text("Точка посадки", 11f, muted, true)
+        activeOrderStageAddress = text("Адрес подачи", 16f, navy, true).apply {
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        stageText.addView(activeOrderStageTitle)
+        stageText.addView(activeOrderStageAddress)
+        stageRow.addView(stageText, LinearLayout.LayoutParams(0, -2, 1f))
+        stageRow.addView(TextView(this).apply {
+            text = "⋮"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(muted)
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setItems(arrayOf("Отменить заказ")) { _, _ -> confirmCancelOrder() }.show()
+            }
+        }, LinearLayout.LayoutParams(dp(36), dp(42)))
+        activeOrderPanel.addView(stageRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        val contactRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        contactRow.addView(Button(this).apply {
+            text = "Позвонить"; isAllCaps = false; textSize = 12f; minHeight = dp(38)
+            setTextColor(navy); background = panel(Color.rgb(239,244,250), 12)
+            setOnClickListener {
+                if (activeOrderPhone.isNotBlank()) startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$activeOrderPhone")))
+                else Toast.makeText(this@MainActivity, "Телефон пассажира не указан", Toast.LENGTH_SHORT).show()
+            }
+        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(7) })
+        contactRow.addView(Button(this).apply {
+            text = "Чат"; isAllCaps = false; textSize = 12f; minHeight = dp(38)
+            setTextColor(navy); background = panel(Color.rgb(239,244,250), 12)
+            setOnClickListener {
+                if (activeOrderPhone.isNotBlank()) startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:$activeOrderPhone")))
+                else Toast.makeText(this@MainActivity, "Телефон пассажира не указан", Toast.LENGTH_SHORT).show()
+            }
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        activeOrderPanel.addView(contactRow, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(8) })
+        activeOrderAction = Button(this).apply {
+            text = "На месте"; isAllCaps = false; textSize = 16f; minHeight = dp(50)
+            setTextColor(Color.WHITE); background = panel(Color.rgb(25,105,190), 15)
+            setOnClickListener { performActiveOrderAction() }
+        }
+        activeOrderPanel.addView(activeOrderAction, LinearLayout.LayoutParams(-1, dp(50)))
+        root.addView(activeOrderPanel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            setMargins(dp(8), 0, dp(8), dp(12))
+        })
 
         setContentView(root)
         mapSearchRow?.elevation = dp(23).toFloat()
@@ -617,7 +682,7 @@ class MainActivity : Activity(), LocationListener {
             (searchSettingsButton.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(136) }.also { searchSettingsButton.layoutParams = it }
             (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(5) }.also { bottomPanel.layoutParams = it }
             (routePreviewPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(74) }.also { routePreviewPanel.layoutParams = it }
-            (activeOrderPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(70) }.also { activeOrderPanel.layoutParams = it }
+            (activeOrderPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(8) }.also { activeOrderPanel.layoutParams = it }
             windowInsets
         }
         ViewCompat.requestApplyInsets(root)
@@ -1206,6 +1271,8 @@ class MainActivity : Activity(), LocationListener {
             else -> "↑"
         }
         navigationDistanceLabel.text = if (distance >= 1000f) "${"%.1f".format(distance / 1000f)} км" else "${distance.toInt()} м"
+        navigationStreetLabel.text = step.roadName.takeIf { it.isNotBlank() } ?: instruction
+        updateActiveOrderMetrics(location)
         val nextStep = route.steps.getOrNull(activeStepIndex + 1)
         navigationNextLabel.text = nextStep?.let {
             val nextInstruction = if (navigationLanguage == "kk") it.instructionKazakh else it.instruction
@@ -1763,13 +1830,14 @@ class MainActivity : Activity(), LocationListener {
         updateTripChrome()
         activeOrderPanel.visibility = if (status == "completed" || status == "cancelled") View.GONE else View.VISIBLE
 
-        val panelAddress = when (status) {
-            "accepted" -> "Подача: $pickupAddress"
-            "driverArriving" -> "Ожидание клиента · $pickupAddress"
-            "inProgress" -> "Назначение: $destinationAddress"
-            else -> destinationAddress
-        }
-        activeOrderAddress.text = panelAddress
+        activeOrderPhone = listOf("passenger_phone", "customer_phone", "phone").firstNotNullOfOrNull { key ->
+            order.optString(key).takeIf { it.isNotBlank() && it != "null" }
+        }.orEmpty()
+        activeOrderStageIcon.text = if (status == "inProgress") "В" else "А"
+        activeOrderStageTitle.text = if (status == "inProgress") "Пункт назначения" else if (status == "driverArriving") "Ожидание пассажира" else "Точка посадки"
+        activeOrderStageAddress.text = if (status == "inProgress") destinationAddress.ifBlank { "Адрес назначения не указан" } else pickupAddress.ifBlank { "Адрес подачи не указан" }
+        activeOrderAddress.text = if (status == "inProgress") destinationAddress else pickupAddress
+        updateActiveOrderMetrics(lastGpsLocation)
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1802,9 +1870,9 @@ class MainActivity : Activity(), LocationListener {
         }
         if (next.isNotBlank()) {
             activeOrderAction.text = when (next) {
-                "driverArriving" -> "НА МЕСТЕ"
-                "inProgress" -> "ПОЕХАЛИ"
-                else -> "ЗАВЕРШИТЬ ЗАКАЗ • $price ₸"
+                "driverArriving" -> "На месте"
+                "inProgress" -> "Поехали"
+                else -> "Завершить"
             }
             activeOrderAction.tag = next
             activeOrderAction.isEnabled = true
@@ -1812,14 +1880,6 @@ class MainActivity : Activity(), LocationListener {
         if (status == "completed") {
             ordersContainer.addView(text("ЗАКАЗ ЗАВЕРШЁН", 15f, Color.rgb(35, 145, 85), true))
             ordersContainer.addView(text("К оплате: $price ₸", 18f, navy, true))
-        } else if (currentOrderId.isNotBlank()) {
-            ordersContainer.addView(Button(this).apply {
-                text = "ОТМЕНИТЬ ЗАКАЗ"
-                textSize = 11f
-                setTextColor(Color.rgb(170, 55, 55))
-                background = panel(Color.rgb(255, 242, 242), 13)
-                setOnClickListener { confirmCancelOrder() }
-            }, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(5) })
         }
     }
 
@@ -2642,38 +2702,26 @@ class MainActivity : Activity(), LocationListener {
             if (style.getSource("city-warning-signals") == null) style.addSource(GeoJsonSource("city-warning-signals"))
             if (style.getSource("city-warning-crossings") == null) style.addSource(GeoJsonSource("city-warning-crossings"))
             if (style.getSource("city-warning-speeds") == null) style.addSource(GeoJsonSource("city-warning-speeds"))
-            if (style.getLayer("city-warning-camera-circles") == null) {
-                style.addLayer(CircleLayer("city-warning-camera-circles", "city-warning-cameras").withProperties(
-                    circleColor(Color.rgb(205, 0, 0)), circleRadius(10f), circleStrokeColor(Color.WHITE), circleStrokeWidth(2.5f)
-                ))
-                style.addLayer(SymbolLayer("city-warning-camera-labels", "city-warning-cameras").withProperties(
-                    textField(Expression.get("label")), textSize(10f), textColor(Color.WHITE),
-                    textHaloColor(Color.rgb(120, 0, 0)), textHaloWidth(2f), textOffset(arrayOf(0f, 1.4f)),
-                    textAllowOverlap(true), textIgnorePlacement(true)
-                ))
-                style.addLayer(CircleLayer("city-warning-signal-circles", "city-warning-signals").withProperties(
-                    circleColor(Color.rgb(210, 35, 35)), circleRadius(8f), circleStrokeColor(Color.WHITE), circleStrokeWidth(2.5f)
-                ))
-                style.addLayer(SymbolLayer("city-warning-signal-labels", "city-warning-signals").withProperties(
-                    textField("●"), textSize(12f), textColor(Color.rgb(190, 0, 0)),
-                    textHaloColor(Color.WHITE), textHaloWidth(2f), textAllowOverlap(true), textIgnorePlacement(true)
-                ))
-                style.addLayer(CircleLayer("city-warning-crossing-circles", "city-warning-crossings").withProperties(
-                    circleColor(Color.rgb(255, 143, 0)), circleRadius(9f), circleStrokeColor(Color.WHITE), circleStrokeWidth(2f)
-                ))
-                style.addLayer(SymbolLayer("city-warning-crossing-labels", "city-warning-crossings").withProperties(
-                    textField(Expression.get("label")), textSize(9f), textColor(Color.rgb(110, 55, 0)),
-                    textHaloColor(Color.WHITE), textHaloWidth(2f), textOffset(arrayOf(0f, 1.4f)),
-                    textAllowOverlap(true), textIgnorePlacement(true)
-                ))
-                style.addLayer(CircleLayer("city-warning-speed-circles", "city-warning-speeds").withProperties(
-                    circleColor(Color.WHITE), circleRadius(12f), circleStrokeColor(Color.rgb(205, 0, 0)), circleStrokeWidth(3f)
-                ))
-                style.addLayer(SymbolLayer("city-warning-speed-labels", "city-warning-speeds").withProperties(
-                    textField(Expression.get("label")), textSize(12f), textColor(Color.rgb(160, 0, 0)),
-                    textHaloColor(Color.WHITE), textHaloWidth(1f), textAllowOverlap(true), textIgnorePlacement(true)
-                ))
-            }
+            if (style.getLayer("city-warning-camera-circles") == null) style.addLayer(CircleLayer("city-warning-camera-circles", "city-warning-cameras").withProperties(
+                circleColor(Color.rgb(205, 0, 0)), circleRadius(10f), circleStrokeColor(Color.WHITE), circleStrokeWidth(2.5f)))
+            if (style.getLayer("city-warning-camera-labels") == null) style.addLayer(SymbolLayer("city-warning-camera-labels", "city-warning-cameras").withProperties(
+                textField(Expression.get("label")), textSize(10f), textColor(Color.WHITE), textHaloColor(Color.rgb(120, 0, 0)),
+                textHaloWidth(2f), textOffset(arrayOf(0f, 1.4f)), textAllowOverlap(true), textIgnorePlacement(true)))
+            if (style.getLayer("city-warning-signal-circles") == null) style.addLayer(CircleLayer("city-warning-signal-circles", "city-warning-signals").withProperties(
+                circleColor(Color.rgb(210, 35, 35)), circleRadius(8f), circleStrokeColor(Color.WHITE), circleStrokeWidth(2.5f)))
+            if (style.getLayer("city-warning-signal-labels") == null) style.addLayer(SymbolLayer("city-warning-signal-labels", "city-warning-signals").withProperties(
+                textField("🚦"), textSize(17f), textColor(Color.WHITE), textHaloColor(Color.WHITE), textHaloWidth(1f),
+                textAllowOverlap(true), textIgnorePlacement(true)))
+            if (style.getLayer("city-warning-crossing-circles") == null) style.addLayer(CircleLayer("city-warning-crossing-circles", "city-warning-crossings").withProperties(
+                circleColor(Color.rgb(255, 143, 0)), circleRadius(9f), circleStrokeColor(Color.WHITE), circleStrokeWidth(2f)))
+            if (style.getLayer("city-warning-crossing-labels") == null) style.addLayer(SymbolLayer("city-warning-crossing-labels", "city-warning-crossings").withProperties(
+                textField("🚸"), textSize(17f), textColor(Color.WHITE), textHaloColor(Color.WHITE), textHaloWidth(1f),
+                textAllowOverlap(true), textIgnorePlacement(true)))
+            if (style.getLayer("city-warning-speed-circles") == null) style.addLayer(CircleLayer("city-warning-speed-circles", "city-warning-speeds").withProperties(
+                circleColor(Color.WHITE), circleRadius(12f), circleStrokeColor(Color.rgb(205, 0, 0)), circleStrokeWidth(3f)))
+            if (style.getLayer("city-warning-speed-labels") == null) style.addLayer(SymbolLayer("city-warning-speed-labels", "city-warning-speeds").withProperties(
+                textField(Expression.get("label")), textSize(12f), textColor(Color.rgb(160, 0, 0)), textHaloColor(Color.WHITE),
+                textHaloWidth(1f), textAllowOverlap(true), textIgnorePlacement(true)))
             renderRoadWarningPoints(roadWarnings.cachedPoints())
         }
     }
@@ -2723,6 +2771,27 @@ class MainActivity : Activity(), LocationListener {
                 android.util.Log.i("BAKE_ROAD_WARNINGS", "UI received ${points.size} points from $source")
             }
         }
+    }
+
+    private fun updateActiveOrderMetrics(location: Location?) {
+        val route = selectedRoute ?: return
+        if (currentOrderId.isBlank() || route.steps.isEmpty()) return
+        val remainingDistance = route.steps.drop(activeStepIndex).sumOf { it.distanceMeters }.coerceAtLeast(0.0)
+        val ratio = if (route.distanceMeters > 0.0) (remainingDistance / route.distanceMeters).coerceIn(0.0, 1.0) else 0.0
+        val remainingSeconds = route.durationSeconds * ratio
+        activeOrderTimeValue.text = "${kotlin.math.ceil(remainingSeconds / 60.0).toInt().coerceAtLeast(0)} мин"
+        activeOrderDistanceValue.text = if (remainingDistance >= 1000.0) "${"%.1f".format(remainingDistance / 1000.0)} км" else "${remainingDistance.toInt()} м"
+        activeOrderArrivalValue.text = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date(System.currentTimeMillis() + (remainingSeconds * 1000).toLong()))
+    }
+
+    private fun showWholeRoute() {
+        val points = selectedRoute?.points ?: return
+        if (points.size < 2) return
+        val bounds = org.maplibre.android.geometry.LatLngBounds.Builder()
+        points.forEach { bounds.include(LatLng(it.latitude(), it.longitude())) }
+        followGps = false
+        map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds.build(), dp(90)), 650)
     }
 
     private fun showRoadWarning(event: RoadWarningEvent) {
