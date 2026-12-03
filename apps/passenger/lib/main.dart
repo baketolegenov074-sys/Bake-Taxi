@@ -2860,8 +2860,8 @@ out center tags;
                 ],
                 const SizedBox(height: 5),
                 Row(children: [
-                  const Expanded(
-                    child: Text(passengerText(context, 'Выберите тариф', 'Тарифті таңдаңыз'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
+                  Expanded(
+                    child: Text(passengerText(context, 'Выберите тариф', 'Тарифті таңдаңыз'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
                   ),
                   Text(_serviceTitle, style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
                 ]),
