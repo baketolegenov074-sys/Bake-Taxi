@@ -48,6 +48,9 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  private var smoothBearing: Float? = null
  private var activeRoutePoints: List<Point> = emptyList()
  private var styleReady: Boolean = false
+ private val pedestrianCrossings = LinkedHashMap<String, LatLng>()
+ private val warnedCrossingIds = LinkedHashSet<String>()
+ var onPedestrianCrossingWarning: ((Int) -> Unit)? = null
 
  private var pendingGpsCamera: LatLng? = null
 
@@ -85,6 +88,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   // Called with a road-correlated point, or with raw GPS only after locate failure.
   val target=roadSnap?.let { LatLng(it.latitude,it.longitude) }
       ?: LatLng(location.latitude,location.longitude)
+  checkPedestrianCrossing(target.latitude,target.longitude,location.speed)
   val targetBearing=when {
    roadSnap!=null && roadSnap.heading.isFinite() -> roadSnap.heading
    location.hasBearing() && location.speed>=0.8f -> location.bearing
@@ -339,7 +343,9 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    else s.addLayer(gpsArrowLayer)
   }
   s.addSource(GeoJsonSource("sim-marker-source"));s.addLayer(CircleLayer("sim-marker-layer","sim-marker-source").withProperties(circleColor(Color.parseColor("#FF9800")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
-  s.addSource(GeoJsonSource("osm-parking-source"));s.addSource(GeoJsonSource("osm-signals-source"))
+  s.addSource(GeoJsonSource("osm-parking-source"));s.addSource(GeoJsonSource("osm-signals-source"));s.addSource(GeoJsonSource("osm-crossings-source"))
+  val crossing=CircleLayer("osm-crossings-circles","osm-crossings-source").withProperties(circleColor(Color.parseColor("#F57C00")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2f));crossing.setMinZoom(14f);s.addLayer(crossing)
+  val crossingLabel=SymbolLayer("osm-crossings-labels","osm-crossings-source").withProperties(textField("ПЕРЕХОД"),textSize(9f),textColor(Color.parseColor("#E65100")),textHaloColor(Color.WHITE),textHaloWidth(2f),textIgnorePlacement(true),textAllowOverlap(true));crossingLabel.setMinZoom(16f);s.addLayer(crossingLabel)
   val p=CircleLayer("osm-parking-circles","osm-parking-source").withProperties(circleColor(Color.parseColor("#1565C0")),circleRadius(7f),circleStrokeColor(Color.WHITE),circleStrokeWidth(1.5f));p.setMinZoom(14f);s.addLayer(p)
   val pt=SymbolLayer("osm-parking-labels","osm-parking-source").withProperties(textField("P"),textSize(10f),textColor(Color.WHITE),textIgnorePlacement(true),textAllowOverlap(true));pt.setMinZoom(14f);s.addLayer(pt)
   val l=CircleLayer("osm-signal-circles","osm-signals-source").withProperties(circleColor(Color.parseColor("#D32F2F")),circleRadius(6f),circleStrokeColor(Color.WHITE),circleStrokeWidth(1.5f));l.setMinZoom(14f);s.addLayer(l)
@@ -349,19 +355,48 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   val m=map?:return;if(m.cameraPosition.zoom<13.0||System.currentTimeMillis()-lastPoiLoad<60_000L)return
   val b=m.projection.visibleRegion.latLngBounds;val south=b.latitudeSouth;val west=b.longitudeWest;val north=b.latitudeNorth;val east=b.longitudeEast;lastPoiLoad=System.currentTimeMillis()
   scope.launch(Dispatchers.IO){try{
-   val q="[out:json][timeout:20];(node[\"amenity\"=\"parking\"]($south,$west,$north,$east);way[\"amenity\"=\"parking\"]($south,$west,$north,$east);node[\"highway\"=\"traffic_signals\"]($south,$west,$north,$east););out center;"
+   val q="[out:json][timeout:20];(node[\"amenity\"=\"parking\"]($south,$west,$north,$east);way[\"amenity\"=\"parking\"]($south,$west,$north,$east);node[\"highway\"=\"traffic_signals\"]($south,$west,$north,$east);node[\"highway\"=\"crossing\"]($south,$west,$north,$east);node[\"crossing\"]($south,$west,$north,$east);way[\"footway\"=\"crossing\"]($south,$west,$north,$east););out center;"
    val body="data="+URLEncoder.encode(q,"UTF-8")
    http.newCall(Request.Builder().url("https://overpass-api.de/api/interpreter").post(body.toRequestBody("application/x-www-form-urlencoded".toMediaType())).header("User-Agent","BAKE-Navigator/1.0").build()).execute().use{r->
     if(!r.isSuccessful)error("Overpass HTTP ${r.code}")
     val arr=JSONObject(r.body?.string()?:"{}").optJSONArray("elements")?:return@use
-    val parking=ArrayList<Feature>();val lights=ArrayList<Feature>()
+    val parking=ArrayList<Feature>();val lights=ArrayList<Feature>();val crossings=ArrayList<Feature>()
+    val loadedCrossings=LinkedHashMap<String,LatLng>()
     for(i in 0 until arr.length()){val item=arr.optJSONObject(i)?:continue;val tags=item.optJSONObject("tags")?:JSONObject();val c=item.optJSONObject("center")
      val lat=if(item.has("lat"))item.optDouble("lat")else c?.optDouble("lat")?:continue
      val lon=if(item.has("lon"))item.optDouble("lon")else c?.optDouble("lon")?:continue
      val f=Feature.fromGeometry(Point.fromLngLat(lon,lat));if(tags.optString("amenity")=="parking")parking.add(f);if(tags.optString("highway")=="traffic_signals")lights.add(f)
+     val highway=tags.optString("highway");val crossingTag=tags.optString("crossing");val footway=tags.optString("footway")
+     if(highway=="crossing" || crossingTag.isNotBlank() || footway=="crossing"){
+      val id=item.optString("type","osm")+":"+item.optString("id","$lat,$lon")
+      loadedCrossings[id]=LatLng(lat,lon)
+      crossings.add(Feature.fromGeometry(Point.fromLngLat(lon,lat)).apply{addStringProperty("label","ПЕРЕХОД")})
+     }
     }
-    withContext(Dispatchers.Main){map?.getStyle{s->s.getSourceAs<GeoJsonSource>("osm-parking-source")?.setGeoJson(FeatureCollection.fromFeatures(parking));s.getSourceAs<GeoJsonSource>("osm-signals-source")?.setGeoJson(FeatureCollection.fromFeatures(lights))}}
+    withContext(Dispatchers.Main){
+     pedestrianCrossings.clear();pedestrianCrossings.putAll(loadedCrossings)
+     warnedCrossingIds.retainAll(pedestrianCrossings.keys)
+     map?.getStyle{s->s.getSourceAs<GeoJsonSource>("osm-parking-source")?.setGeoJson(FeatureCollection.fromFeatures(parking));s.getSourceAs<GeoJsonSource>("osm-signals-source")?.setGeoJson(FeatureCollection.fromFeatures(lights));s.getSourceAs<GeoJsonSource>("osm-crossings-source")?.setGeoJson(FeatureCollection.fromFeatures(crossings))}
+    }
    }
   }catch(_:Exception){}}
+
+ private fun checkPedestrianCrossing(latitude:Double,longitude:Double,speedMetersPerSecond:Float){
+  if(speedMetersPerSecond<1.0f || pedestrianCrossings.isEmpty()) return
+  var nearestId:String?=null;var nearestMeters=Double.MAX_VALUE
+  for((id,point) in pedestrianCrossings){
+   val distance=distanceMeters(latitude,longitude,point.latitude,point.longitude)
+   if(distance<nearestMeters){nearestMeters=distance;nearestId=id}
+  }
+  if(nearestMeters>220.0) warnedCrossingIds.clear()
+  if(nearestId!=null && nearestMeters<=100.0 && warnedCrossingIds.add(nearestId)){
+   onPedestrianCrossingWarning?.invoke(nearestMeters.toInt().coerceAtLeast(1))
+  }
+ }
+
+ private fun distanceMeters(lat1:Double,lon1:Double,lat2:Double,lon2:Double):Double{
+  val dLat=Math.toRadians(lat2-lat1);val dLon=Math.toRadians(lon2-lon1)
+  val a=kotlin.math.sin(dLat/2)*kotlin.math.sin(dLat/2)+kotlin.math.cos(Math.toRadians(lat1))*Math.cos(Math.toRadians(lat2))*kotlin.math.sin(dLon/2)*kotlin.math.sin(dLon/2)
+  return 6371000.0*2*kotlin.math.atan2(kotlin.math.sqrt(a),kotlin.math.sqrt(1-a))
  }
 }
