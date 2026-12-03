@@ -231,6 +231,11 @@ class MainActivity : Activity(), LocationListener {
         mapEngine.onAlternativeRouteTap = { routeIndex ->
             availableRoutes.getOrNull(routeIndex)?.let { showRoute(it) }
         }
+        mapEngine.onPedestrianCrossingWarning = { distanceMeters ->
+            val warning = "Впереди пешеходный переход. До него $distanceMeters метров. Снизьте скорость."
+            navigationVoice?.speak(warning)
+            Toast.makeText(this, "⚠ Пешеходный переход через $distanceMeters м", Toast.LENGTH_LONG).show()
+        }
         mapEngine.initialize(mapView, onLongPress = { point ->
             selectDestination(NativeNavigationManager.Place("Точка на карте", point.latitude, point.longitude))
         }, onReady = {
