@@ -43,7 +43,7 @@ class BakePassengerApp extends StatelessWidget {
           theme: BakeTheme.light(),
           home: const BakeTaxiSplash(
             gifAsset: 'assets/bake_intro.gif',
-            subtitle: 'Ваш надёжный путь по Шымкенту',
+            subtitle: passengerText(context, 'Ваш надёжный путь по Шымкенту', 'Шымкенттегі сенімді жолыңыз'),
             child: PassengerMapPage(),
           ),
         ),
@@ -1317,7 +1317,7 @@ out center tags;
   }
 
   Future<void> _callDriver(String phone) async {
-    final normalized = phone.trim();
+    final normalized = phone.trim().replaceAll(RegExp(r'[^0-9+]'), '');
     if (normalized.isEmpty) {
       _message('Телефон водителя пока не указан');
       return;
@@ -2125,7 +2125,7 @@ out center tags;
           Positioned(
             left: 12,
             top: 62,
-            child: _mapLabel('Подача', '2 мин', Icons.local_taxi_rounded),
+            child: _mapLabel(passengerText(context, 'Подача', 'Көлік келуі'), '2 мин', Icons.local_taxi_rounded),
           ),
           Positioned(
             right: 12,
@@ -2138,7 +2138,7 @@ out center tags;
           Positioned(
             left: 12,
             bottom: 12,
-            child: _mapLabel('Машины на линии', '${_onlineDrivers.length}', Icons.local_taxi_rounded),
+            child: _mapLabel(passengerText(context, 'Машины на линии', 'Жолдағы көліктер'), '${_onlineDrivers.length}', Icons.local_taxi_rounded),
           ),
         Positioned(
           right: 12,
