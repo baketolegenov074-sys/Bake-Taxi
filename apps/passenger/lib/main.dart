@@ -68,7 +68,7 @@ String _formatAreaName(String value) {
 }) {
   final rawRoad = _cleanDisplayAddressPart(street);
   final road = rawRoad.isEmpty ||
-          RegExp(r'^(улица|ул\\.?|проспект|пр-т|шоссе|переулок|пер\\.?|бульвар|проезд|набережная)\\b',
+          RegExp(r'^(улица|ул\.?|проспект|пр-т|шоссе|переулок|пер\.?|бульвар|проезд|набережная)\b',
               caseSensitive: false).hasMatch(rawRoad)
       ? rawRoad
       : 'улица $rawRoad';
