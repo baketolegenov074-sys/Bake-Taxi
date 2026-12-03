@@ -2027,6 +2027,13 @@ out center tags;
     final nameController = TextEditingController(text: prefs.getString('bake_passenger_name') ?? '');
     final phoneController = TextEditingController(text: prefs.getString('bake_passenger_phone') ?? '');
     final history = prefs.getStringList('bake_taxi_order_history') ?? const <String>[];
+    final completedHistory = history.where((entry) {
+      try {
+        return (jsonDecode(entry) as Map)['status'] == 'completed';
+      } catch (_) {
+        return false;
+      }
+    }).toList(growable: false);
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
@@ -2076,8 +2083,8 @@ out center tags;
               const SizedBox(height: 8),
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
-                title: Text('История поездок (${history.length})'),
-                children: history.take(20).map((entry) {
+                title: Text('История поездок (${completedHistory.length})'),
+                children: completedHistory.take(20).map((entry) {
                   try {
                     final data = jsonDecode(entry) as Map<String, dynamic>;
                     final from = (data['pickup'] as Map?)?['address']?.toString() ?? 'Откуда не указано';
