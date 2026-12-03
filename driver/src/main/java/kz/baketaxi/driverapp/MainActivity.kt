@@ -1283,7 +1283,6 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun toggleOnline() {
-        loadRoadWarningData()
         if (!online && activeServices.isEmpty()) {
             Toast.makeText(this, "Выберите хотя бы одну услугу", Toast.LENGTH_LONG).show()
             return
