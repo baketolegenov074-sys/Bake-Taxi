@@ -34,7 +34,16 @@ class CityRoadWarnings(private val context: Context) {
     fun cachedPoints(): List<RoadWarningPoint> {
         if (points.isNotEmpty()) return synchronized(points) { points.values.toList() }
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CACHE_KEY, null) ?: return emptyList()
-        return runCatching { parse(JSONObject(raw)) }.getOrDefault(emptyList())
+        return runCatching {
+            val array = JSONObject(raw).optJSONArray("elements") ?: return@runCatching emptyList()
+            buildList {
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val type = runCatching { RoadWarningType.valueOf(item.optString("type")) }.getOrNull() ?: continue
+                    add(RoadWarningPoint(item.optString("id"), item.optDouble("lat"), item.optDouble("lon"), type, item.optString("label")))
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 
     suspend fun loadOnce(onUpdated: (List<RoadWarningPoint>, String) -> Unit) {
