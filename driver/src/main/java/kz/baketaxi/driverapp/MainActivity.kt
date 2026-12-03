@@ -1786,30 +1786,38 @@ class MainActivity : Activity(), LocationListener {
     private fun navigateToActiveOrder(order: JSONObject) {
         isRoutePreview = false
         isGuidanceActive = true
-        val targetObject = if (order.optString("status") == "inProgress") order.optJSONObject("destination") else order.optJSONObject("pickup")
-        val point = targetObject ?: return
-        val lat = point.optDouble("latitude", Double.NaN)
-        val lon = point.optDouble("longitude", Double.NaN)
-        if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) return
-        val target = LatLng(lat, lon)
+        val status = order.optString("status")
+        val isDropoff = status == "driverArriving" || status == "inProgress"
+        val targetKey = if (isDropoff) "destination" else "pickup"
+        val targetCoordinates = orderCoordinates(order, targetKey, if (isDropoff) "dropoff" else "pickup")
+        if (targetCoordinates == null) {
+            pendingOrderTarget = null
+            Toast.makeText(this, if (isDropoff) "В заказе нет координат пункта Б" else "В заказе нет координат подачи А", Toast.LENGTH_LONG).show()
+            return
+        }
+        val target = LatLng(targetCoordinates.first, targetCoordinates.second)
         activeNavigationTarget = target
-        val isDropoff = order.optString("status") == "inProgress"
-        val pointKey = if (isDropoff) "destination" else "pickup"
-        val flatAddressKey = if (isDropoff) "dropoff_address" else "pickup_address"
-        routeDestinationLabel = shortOrderAddress(order, pointKey, flatAddressKey)
-            .takeIf { isUsableRouteAddress(it) }.orEmpty()
-        if (routeDestinationLabel.isBlank()) routeDestinationLabel = "Определяем адрес…"
+        routeDestinationLabel = shortOrderAddress(order, targetKey, if (isDropoff) "dropoff_address" else "pickup_address")
+            .takeIf { isUsableRouteAddress(it) }.orEmpty().ifBlank { "Определяем адрес…" }
         resolveRouteDestinationAddress(target)
         mapEngine.setDestination(target)
-        val start = lastGpsLocation
-        if (start == null) { pendingOrderTarget = target; return }
+        val start = if (isDropoff) orderCoordinates(order, "pickup", "pickup")?.let { LatLng(it.first, it.second) }
+            else lastGpsLocation?.let { LatLng(it.latitude, it.longitude) }
+        if (start == null) {
+            pendingOrderTarget = target
+            Toast.makeText(this, "Ожидание GPS для построения маршрута", Toast.LENGTH_SHORT).show()
+            return
+        }
         pendingOrderTarget = null
         screenScope.launch {
             try {
-                val routes = kotlinx.coroutines.withContext(Dispatchers.IO) { navigationManager.buildRoutes(LatLng(start.latitude, start.longitude), target) }
-                routes.firstOrNull()?.let { showRoute(it) }
+                val routes = withContext(Dispatchers.IO) { navigationManager.buildRoutes(start, target) }
+                val route = routes.firstOrNull() ?: error("Маршрут не найден")
+                availableRoutes = routes
+                showRoute(route)
+                startRouteGuidance()
             } catch (error: Exception) {
-                Toast.makeText(this@MainActivity, error.message ?: "Не удалось построить маршрут к заказу", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, error.message ?: "Не удалось построить маршрут заказа", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1998,7 +2006,10 @@ class MainActivity : Activity(), LocationListener {
         activeOrderAction.isEnabled = false
         screenScope.launch {
             try {
-                val result = repository.updateOrderStatus(currentOrderId, next)
+                val orderId = currentOrderId
+                repository.updateOrderStatus(orderId, next)
+                val result = repository.orderById(orderId)
+                    ?: if (next == "completed") JSONObject().put("price_kzt", 0) else error("Сервер не вернул обновлённый заказ")
                 if (next == "completed") {
                     val amount = result.optInt("price_kzt", 0)
                     stopDriverLocationUpload()
@@ -2014,7 +2025,13 @@ class MainActivity : Activity(), LocationListener {
                     if (online) refreshOrders(false)
                 } else {
                     renderActiveOrder(result)
-                    navigateToActiveOrder(result)
+                    if (next == "driverArriving") navigateToActiveOrder(result)
+                    else if (next == "inProgress") {
+                        isGuidanceActive = true
+                        followGps = true
+                        updateTripChrome()
+                        lastGpsLocation?.let { updateNavigationGuidance(it) }
+                    }
                 }
             } catch (error: Exception) {
                 activeOrderAction.isEnabled = true
@@ -2679,8 +2696,11 @@ class MainActivity : Activity(), LocationListener {
             pendingOrderTarget = null
             screenScope.launch {
                 try {
-                    val routes = kotlinx.coroutines.withContext(Dispatchers.IO) { navigationManager.buildRoutes(LatLng(location.latitude, location.longitude), target) }
-                    routes.firstOrNull()?.let { showRoute(it) }
+                    val routes = withContext(Dispatchers.IO) { navigationManager.buildRoutes(LatLng(location.latitude, location.longitude), target) }
+                    val route = routes.firstOrNull() ?: error("Маршрут не найден")
+                    availableRoutes = routes
+                    showRoute(route)
+                    startRouteGuidance()
                 } catch (error: Exception) {
                     Toast.makeText(this@MainActivity, error.message ?: "Не удалось построить маршрут к заказу", Toast.LENGTH_LONG).show()
                 }
