@@ -89,6 +89,7 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var navigationIconLabel: TextView
     private var navigationVoice: NativeNavigationVoice? = null
     private lateinit var roadWarnings: CityRoadWarnings
+    // City warning data is fetched once per app session and reused from local cache.
     private var warningDataStatus: TextView? = null
     private var warningBanner: LinearLayout? = null
     private var warningBannerJob: Job? = null
