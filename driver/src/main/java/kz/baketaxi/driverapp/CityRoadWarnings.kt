@@ -108,7 +108,7 @@ class CityRoadWarnings(private val context: Context) {
                 }
         } }
         finally {
-            synchronized(this) { loaded = true; loading = false }
+            synchronized(this) { loaded = cached.isNotEmpty() || synchronized(points) { points.isNotEmpty() }; loading = false }
         }
     }
 
