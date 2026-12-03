@@ -2571,14 +2571,13 @@ class MainActivity : Activity(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
-        // Road warnings use every fresh GPS fix, independently of route snapping and route state.
-        roadWarnings.check(location)?.let { showRoadWarning(it) }
         // Reject weak, stale and out-of-order fixes instead of moving the driver marker
         // to a coarse network position.
         if (!location.hasAccuracy() || location.accuracy > 35f) return
         if (System.currentTimeMillis() - location.time > 30_000L) return
         val previous = lastGpsLocation
         if (previous != null && location.elapsedRealtimeNanos <= previous.elapsedRealtimeNanos) return
+        roadWarnings.check(location)?.let { showRoadWarning(it) }
         lastGpsLocation = Location(location)
         if (online && !presenceSynced) {
             presenceSynced = true
