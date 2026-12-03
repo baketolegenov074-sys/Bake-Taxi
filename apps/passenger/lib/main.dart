@@ -363,6 +363,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   bool _cancellingOrder = false;
   bool _refreshingActiveOrder = false;
   String? _orderActionMessage;
+  String _passengerName = '';
+  String _passengerPhone = '';
   StreamSubscription<Position>? _locationSubscription;
   LatLng? _passengerLocation;
   bool _locationPermissionReady = false;
@@ -2000,6 +2002,99 @@ out center tags;
         ]),
       );
 
+
+  Future<void> _openPassengerMenu() async {
+    final prefs = await SharedPreferences.getInstance();
+    final nameController = TextEditingController(text: prefs.getString('bake_passenger_name') ?? '');
+    final phoneController = TextEditingController(text: prefs.getString('bake_passenger_phone') ?? '');
+    final history = prefs.getStringList('bake_taxi_order_history') ?? const <String>[];
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.of(sheetContext).viewInsets.bottom),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Профиль пассажира', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 14),
+              TextField(
+                controller: nameController,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Имя', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: phoneController,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(labelText: 'Телефон (+7 ...)', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () async {
+                    final name = nameController.text.trim();
+                    final phone = phoneController.text.trim();
+                    if (name.isEmpty || phone.replaceAll(RegExp(r'\D'), '').length < 10) {
+                      ScaffoldMessenger.of(sheetContext).showSnackBar(
+                        const SnackBar(content: Text('Укажите имя и корректный номер телефона')),
+                      );
+                      return;
+                    }
+                    await prefs.setString('bake_passenger_name', name);
+                    await prefs.setString('bake_passenger_phone', phone);
+                    if (mounted) setState(() {
+                      _passengerName = name;
+                      _passengerPhone = phone;
+                    });
+                    if (sheetContext.mounted) Navigator.pop(sheetContext);
+                  },
+                  child: const Text('Сохранить профиль'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text('История поездок (${history.length})'),
+                children: history.take(20).map((entry) {
+                  try {
+                    final data = jsonDecode(entry) as Map<String, dynamic>;
+                    final from = (data['pickup'] as Map?)?['address']?.toString() ?? 'Откуда не указано';
+                    final to = (data['destination'] as Map?)?['address']?.toString() ?? 'Куда не указано';
+                    final price = data['priceKzt'] ?? 0;
+                    final created = DateTime.tryParse(data['createdAt']?.toString() ?? '');
+                    return ListTile(
+                      dense: true,
+                      title: Text('$from → $to', maxLines: 2, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(created == null ? 'Поездка' : '${created.toLocal().day.toString().padLeft(2, '0')}.${created.toLocal().month.toString().padLeft(2, '0')}.${created.toLocal().year}'),
+                      trailing: Text('$price ₸', style: const TextStyle(fontWeight: FontWeight.w800)),
+                    );
+                  } catch (_) {
+                    return const SizedBox.shrink();
+                  }
+                }).toList(growable: false),
+              ),
+              const SizedBox(height: 6),
+              const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.support_agent_rounded),
+                title: Text('Служба поддержки'),
+                subtitle: Text('Связь с диспетчером парка BAKE TAXI'),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+    nameController.dispose();
+    phoneController.dispose();
+  }
 
   Future<void> _loadActiveOrder() async {
     final prefs = await SharedPreferences.getInstance();
