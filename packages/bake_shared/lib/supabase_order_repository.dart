@@ -24,6 +24,8 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
       'vehicleClass': row['vehicle_class'],
       'note': row['note'],
       'passengerId': row['passenger_id'],
+      'passengerName': row['passenger_name'],
+      'passengerPhone': row['passenger_phone'],
       'status': row['status'],
       'priceKzt': row['price_kzt'],
       'boostCount': row['boost_count'],
@@ -35,6 +37,8 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
 
   Map<String, dynamic> _createPayload(BakeOrderRequest order, String userId) => {
         'passenger_id': userId,
+        'passenger_name': order.passengerName,
+        'passenger_phone': order.passengerPhone,
         'service': order.service.name,
         'pickup': order.pickup.toJson(),
         'destination': order.destination.toJson(),
