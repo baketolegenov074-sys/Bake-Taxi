@@ -223,9 +223,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   if(!styleReady) return
   val point=Point.fromLngLat(position.longitude,position.latitude)
   val feature=Feature.fromGeometry(point).apply { addNumberProperty("bearing",bearing.toDouble()) }
-  map?.getStyle { style ->
-   style.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(feature)
-  }
+  gpsSource?.setGeoJson(feature)
  }
  fun setSimulationMarker(point:LatLng){
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(point.longitude,point.latitude)))}
