@@ -380,6 +380,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
     }
    }
   }catch(_:Exception){}}
+ }
 
  private fun checkPedestrianCrossing(latitude:Double,longitude:Double,speedMetersPerSecond:Float){
   if(speedMetersPerSecond<1.0f || pedestrianCrossings.isEmpty()) return
