@@ -431,7 +431,41 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   bool _withinPassengerSearchRadius(LatLng point) =>
       _distanceFromPassengerKm(point) <= 250.0;
 
+  Map<String, String> _nominatimBoundsParams(LatLng center) {
+    const radiusKm = 250.0;
+    const kmPerDegreeLatitude = 111.32;
+    final latitudeDelta = radiusKm / kmPerDegreeLatitude;
+    final longitudeDelta = radiusKm /
+        (kmPerDegreeLatitude * math.cos(center.latitude * math.pi / 180));
+    final west = center.longitude - longitudeDelta;
+    final east = center.longitude + longitudeDelta;
+    final north = (center.latitude + latitudeDelta).clamp(-90.0, 90.0);
+    final south = (center.latitude - latitudeDelta).clamp(-90.0, 90.0);
+    return {
+      'viewbox': '${west.toStringAsFixed(6)},${north.toStringAsFixed(6)},'
+          '${east.toStringAsFixed(6)},${south.toStringAsFixed(6)}',
+      'bounded': '1',
+    };
+  }
+
+  bool _isKazakhstanResult(Map<String, dynamic> properties) {
+    final address = properties['address'];
+    final rawCode = properties['countrycode'] ??
+        (address is Map ? address['country_code'] : null);
+    final code = rawCode?.toString().toLowerCase().trim();
+    if (code != null && code.isNotEmpty) return code == 'kz';
+    final country = properties['country']?.toString().toLowerCase().trim();
+    if (country != null && country.isNotEmpty) {
+      return country == 'казахстан' || country == 'kazakhstan';
+    }
+    return true;
+  }
+
   Future<List<PlaceResult>> _fetchAddressSuggestions(String query) async {
+    if (_passengerLocation == null) {
+      await _getCurrentPassengerPoint();
+    }
+    final searchCenter = _passengerLocation ?? _shymkent;
     final searchText = _normalizeShymkentQuery(query.trim());
     if (searchText.length < 2) return const [];
     final localMatches = _shymkentLandmarks.where((place) =>
@@ -474,7 +508,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             : <String, dynamic>{};
         final coordinates = geometry['coordinates'];
         if (coordinates is! List || coordinates.length < 2 ||
-            coordinates[0] is! num || coordinates[1] is! num) continue;
+            coordinates[0] is! num || coordinates[1] is! num ||
+            !_isKazakhstanResult(properties)) continue;
 
         final lon = (coordinates[0] as num).toDouble();
         final lat = (coordinates[1] as num).toDouble();
@@ -508,7 +543,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       if (payload is! List) return output;
 
       for (final item in payload) {
-        if (item is! Map<String, dynamic>) continue;
+        if (item is! Map<String, dynamic> ||
+            !_isKazakhstanResult(item)) continue;
         final lat = double.tryParse(item['lat']?.toString() ?? '');
         final lon = double.tryParse(item['lon']?.toString() ?? '');
         if (lat == null || lon == null || !lat.isFinite || !lon.isFinite ||
@@ -530,13 +566,15 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
 
     Future<List<PlaceResult>> photonSearch(String text) async {
       try {
-        final center = _passengerLocation ?? _shymkent;
+        final center = _passengerLocation ?? searchCenter;
+        final viewbox = _nominatimBoundsParams(center)['viewbox']!.split(',');
         final uri = Uri.https('photon.komoot.io', '/api/', {
           'q': text,
           'lat': center.latitude.toString(),
           'lon': center.longitude.toString(),
           'zoom': '8',
           'countrycode': 'KZ',
+          'bbox': '${viewbox[0]},${viewbox[3]},${viewbox[2]},${viewbox[1]}',
           'limit': '20',
         });
         final response = await http.get(uri, headers: headers)
@@ -558,6 +596,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           'countrycodes': 'kz',
           'addressdetails': '1',
           'accept-language': 'ru,kk',
+          ..._nominatimBoundsParams(searchCenter),
         });
         final response = await http.get(uri, headers: headers)
             .timeout(const Duration(seconds: 12));
@@ -667,6 +706,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             'lon': searchCenter.longitude.toString(),
             'zoom': '8',
             'countrycode': 'KZ',
+            'bbox': (() {
+              final box = _nominatimBoundsParams(searchCenter)['viewbox']!.split(',');
+              return '${box[0]},${box[3]},${box[2]},${box[1]}';
+            })(),
           });
           final response = await http.get(uri, headers: headers)
               .timeout(const Duration(seconds: 8));
@@ -739,6 +782,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           'accept-language': 'ru,kk',
           'addressdetails': '1',
           'namedetails': '1',
+          ..._nominatimBoundsParams(searchCenter),
         });
         final response = await http.get(uri, headers: headers)
             .timeout(const Duration(seconds: 12));
@@ -750,6 +794,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
             final longitude = double.tryParse(rawItem['lon']?.toString() ?? '');
             if (latitude == null || longitude == null) continue;
             final address = rawItem['address'] as Map<String, dynamic>? ?? {};
+            if (!_isKazakhstanResult(rawItem) ||
+                !_withinPassengerSearchRadius(LatLng(latitude, longitude))) continue;
             final namedetails = rawItem['namedetails'] as Map<String, dynamic>? ?? {};
             final score = _geocodeCandidateScore(cleanedQuery, [
               rawItem['name'], rawItem['display_name'],
