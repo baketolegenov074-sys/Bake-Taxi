@@ -972,6 +972,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun updateTripChrome() {
+        mapEngine.setCameraFocusShiftCoefficient(if (isGuidanceActive || currentOrderId.isNotBlank()) 45.0 else 25.0)
         mapSearchRow?.visibility = if (currentOrderId.isNotBlank() || isGuidanceActive) View.GONE else View.VISIBLE
         routePreviewPanel.visibility = if (currentOrderId.isBlank() && (isRoutePreview || isGuidanceActive)) View.VISIBLE else View.GONE
         routePreviewAction.text = if (isGuidanceActive) "ЗАВЕРШИТЬ" else "ПОЕХАТЬ"
