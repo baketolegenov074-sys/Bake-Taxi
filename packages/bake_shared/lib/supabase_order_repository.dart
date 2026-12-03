@@ -183,6 +183,27 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
   }
 
   @override
+  Future<BakeOrderRequest> updateOrderDestination({
+    required String orderId,
+    required BakeGeoPoint destination,
+    required int priceKzt,
+  }) async {
+    try {
+      final row = await _client.rpc(
+        'taxi_update_order_destination',
+        params: {
+          'p_order_id': orderId,
+          'p_destination': destination.toJson(),
+          'p_price_kzt': priceKzt,
+        },
+      );
+      return _fromRow(Map<String, dynamic>.from(row as Map));
+    } on PostgrestException catch (error) {
+      throw BakeApiException(error.message);
+    }
+  }
+
+  @override
   Future<BakeOrderRequest> updateDriverLocation({
     required String orderId,
     required double latitude,
