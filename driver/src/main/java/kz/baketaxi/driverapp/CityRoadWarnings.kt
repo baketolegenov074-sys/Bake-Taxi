@@ -170,7 +170,8 @@ class CityRoadWarnings(private val context: Context) {
                 .let { ((it + 360f) % 360f).toDouble() }
             val difference = kotlin.math.abs(((targetBearing - bearing + 540.0) % 360.0) - 180.0)
             if (difference > 45.0 || meters >= bestDistance) continue
-            if (now - (lastAlertAt[point.id] ?: 0L) < COOLDOWN_MS) continue
+            val lastAlert = lastAlertAt[point.id]
+            if (lastAlert != null && now - lastAlert < COOLDOWN_MS) continue
             bestDistance = meters
             best = RoadWarningEvent(point.id, point.type, point.label, meters.toInt().coerceAtLeast(1))
         }
