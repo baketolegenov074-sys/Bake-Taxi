@@ -66,6 +66,12 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  private var gpsSource: GeoJsonSource? = null
  private var frameLoopActive = false
  private var frameCallback: Choreographer.FrameCallback? = null
+ private var cameraFocusShiftCoefficient = 25.0
+
+ fun setCameraFocusShiftCoefficient(value: Double) {
+  cameraFocusShiftCoefficient = value.coerceIn(0.0, 100.0)
+ }
+
  private var followCourseUp = false
  private var gpsAnchor: LatLng? = null
  private var gpsAnchorElapsedMs = 0L
@@ -202,12 +208,9 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   setGpsPoint(position,displayedBearing)
   if(followCourseUp){
    val m=map?:return
-   // Course-Up camera is fixed at zoom 17; shift its focus behind the
-   // vehicle marker remains above the driver's bottom action card.
+   // Backward focus offset raises the vehicle glyph above the bottom action card.
    val currentZoom = 17.0
-   // Backward offset raises the vehicle glyph on screen (forward offset lowers it).
-   // 300 m at zoom 17 is about 85-90 dp on the target Android density.
-   val shiftMeters = 300.0 * Math.pow(2.0, 16.5 - currentZoom)
+   val shiftMeters = cameraFocusShiftCoefficient * Math.pow(2.0, 16.5 - currentZoom)
    val cameraCenter = offsetLocation(position, -shiftMeters, displayedBearing.toDouble())
    // Update the vehicle glyph and shifted camera center in the same 60 FPS frame.
    m.moveCamera(CameraUpdateFactory.newCameraPosition(
