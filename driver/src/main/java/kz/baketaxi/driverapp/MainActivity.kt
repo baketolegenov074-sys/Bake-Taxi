@@ -1357,42 +1357,50 @@ class MainActivity : Activity(), LocationListener {
 
                 ordersContainer.removeAllViews()
                 if (orders.length() == 0) {
-                    ordersContainer.addView(text("Новых заказов пока нет", 14f, muted, false))
+                    ordersContainer.addView(text("Свободных заказов пока нет", 14f, muted, false))
                 }
                 for (i in 0 until orders.length()) {
                     val order = orders.getJSONObject(i)
                     val orderId = order.optString("id")
-                    if (skippedOrderIds.contains(orderId)) continue
-                    val pickup = order.optJSONObject("pickup") ?: JSONObject()
-                    val destination = order.optJSONObject("destination") ?: JSONObject()
+                    if (orderId.isBlank()) continue
+                    val pickupAddress = shortOrderAddress(order, "pickup", "pickup_address")
+                        .ifBlank { "Адрес подачи уточняется" }
+                    val destinationAddress = shortOrderAddress(order, "destination", "dropoff_address")
+                        .ifBlank { "Адрес назначения уточняется" }
+                    val pickupDistance = distanceFromDriverToPickup(order)
+                    val tripDistance = estimatedTripDistanceKm(order)
+                    val price = order.optInt("price_kzt", 0)
                     val card = LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL
-                        setPadding(dp(13), dp(10), dp(13), dp(10))
+                        setPadding(dp(14), dp(12), dp(14), dp(12))
                         background = panel(Color.rgb(246, 248, 251), 18)
                     }
-                    card.addView(text("НОВЫЙ ЗАКАЗ · ${serviceLabel(order.optString("service"))}", 12f, muted, true))
-                    card.addView(text(pickup.optString("address", "Точка подачи"), 14f, navy, true))
-                    card.addView(text("↓  ${destination.optString("address", "Назначение")}", 12f, ink, false))
-                    val price = order.optInt("price_kzt", 0)
-                    card.addView(text(if (price > 0) "$price ₸" else "Цена уточняется", 19f, navy, true))
-                    val actions = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-                    val skip = Button(this@MainActivity).apply {
-                        text = "ПРОПУСТИТЬ"; textSize = 12f; isAllCaps = false
-                        setTextColor(navy); background = panel(Color.rgb(232, 236, 242), 14)
-                        setOnClickListener {
-                            skippedOrderIds.add(orderId)
-                            if (incomingOrderId == orderId) dismissIncomingOrder(false)
-                            card.visibility = View.GONE
-                        }
-                    }
+                    val tariff = serviceLabel(order.optString("service"))
+                    card.addView(text(
+                        if (price > 0) "$tariff • $price ₸" else "$tariff • Цена уточняется",
+                        16f, navy, true
+                    ))
+                    card.addView(text("ОТКУДА", 10f, muted, true).apply { setPadding(0, dp(7), 0, 0) })
+                    card.addView(text(pickupAddress, 14f, ink, true))
+                    card.addView(text(
+                        pickupDistance?.let { "${formatDistanceKm(it)} до подачи" } ?: "Расстояние до подачи уточняется",
+                        12f, Color.rgb(25, 105, 190), true
+                    ).apply { setPadding(0, dp(2), 0, dp(5)) })
+                    card.addView(text("КУДА", 10f, muted, true))
+                    card.addView(text(destinationAddress, 14f, ink, false))
+                    card.addView(text(
+                        tripDistance?.let { "Длина поездки: ${formatDistanceKm(it)}" } ?: "Длина поездки уточняется",
+                        12f, muted, false
+                    ).apply { setPadding(0, dp(2), 0, dp(8)) })
                     val accept = Button(this@MainActivity).apply {
-                        text = "ПРИНЯТЬ"; textSize = 14f; isAllCaps = false
-                        setTextColor(Color.WHITE); background = panel(Color.rgb(25, 130, 80), 15)
+                        text = "ПРИНЯТЬ"
+                        textSize = 14f
+                        isAllCaps = false
+                        setTextColor(Color.WHITE)
+                        background = panel(Color.rgb(25, 130, 80), 15)
                         setOnClickListener { acceptOrder(orderId, this) }
                     }
-                    actions.addView(skip, LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(5) })
-                    actions.addView(accept, LinearLayout.LayoutParams(0, dp(46), 1f))
-                    card.addView(actions)
+                    card.addView(accept, LinearLayout.LayoutParams(-1, dp(46)))
                     val params = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
                     ordersContainer.addView(card, params)
                 }
@@ -1415,6 +1423,40 @@ class MainActivity : Activity(), LocationListener {
                 // Keep the last displayed balance if the network is temporarily unavailable.
             }
         }
+    }
+
+    private fun distanceFromDriverToPickup(order: JSONObject): Double? {
+        val driver = lastGpsLocation ?: return null
+        val pickup = orderCoordinates(order, "pickup", "pickup") ?: return null
+        val target = Location("nearby-order-pickup").apply {
+            latitude = pickup.first
+            longitude = pickup.second
+        }
+        return (driver.distanceTo(target).toDouble() / 1000.0).takeIf { it.isFinite() && it >= 0.0 }
+    }
+
+    private fun estimatedTripDistanceKm(order: JSONObject): Double? {
+        val keys = listOf("route_distance_km", "trip_distance_km", "distance_km", "estimated_distance_km")
+        for (key in keys) {
+            val value = order.optDouble(key, Double.NaN)
+            if (value.isFinite() && value > 0.0) return value
+        }
+        val meters = listOf("route_distance_m", "trip_distance_m", "distance_m", "estimated_distance_m")
+        for (key in meters) {
+            val value = order.optDouble(key, Double.NaN)
+            if (value.isFinite() && value > 0.0) return value / 1000.0
+        }
+        val pickup = orderCoordinates(order, "pickup", "pickup") ?: return null
+        val destination = orderCoordinates(order, "destination", "dropoff") ?: return null
+        val start = Location("nearby-order-start").apply { latitude = pickup.first; longitude = pickup.second }
+        val end = Location("nearby-order-end").apply { latitude = destination.first; longitude = destination.second }
+        return (start.distanceTo(end).toDouble() / 1000.0).takeIf { it.isFinite() && it > 0.0 }
+    }
+
+    private fun formatDistanceKm(kilometers: Double): String {
+        val digits = if (kilometers < 10.0) 1 else 0
+        return java.text.DecimalFormat(if (digits == 1) "0.0" else "0").format(kilometers)
+            .replace('.', ',') + " км"
     }
 
     private fun cleanOrderAddress(raw: String): String {
@@ -1596,7 +1638,7 @@ class MainActivity : Activity(), LocationListener {
                 delay(1000)
             }
             if (incomingOrderId == orderId) {
-                skippedOrderIds.add(orderId)
+                // Popup timeout only hides the overlay; the free order stays in the nearby list.
                 dismissIncomingOrder(false)
                 refreshOrders(false)
             }
@@ -1813,7 +1855,20 @@ class MainActivity : Activity(), LocationListener {
             } catch (error: Exception) {
                 button.isEnabled = true
                 if (incomingOrderId == orderId) startIncomingOrderCountdown(orderId)
-                Toast.makeText(this@MainActivity, error.message ?: "Не удалось принять заказ", Toast.LENGTH_LONG).show()
+                val detail = error.message.orEmpty()
+                val alreadyTaken = detail.contains("already", ignoreCase = true) ||
+                    detail.contains("taken", ignoreCase = true) ||
+                    detail.contains("not available", ignoreCase = true) ||
+                    detail.contains("не свобод", ignoreCase = true) ||
+                    detail.contains("уже принят", ignoreCase = true) ||
+                    detail.contains("driver_id", ignoreCase = true)
+                if (alreadyTaken) {
+                    if (incomingOrderId == orderId) dismissIncomingOrder(false)
+                    Toast.makeText(this@MainActivity, "Заказ уже принят другим водителем", Toast.LENGTH_LONG).show()
+                    refreshOrders(false)
+                } else {
+                    Toast.makeText(this@MainActivity, detail.ifBlank { "Не удалось принять заказ" }, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -1989,7 +2044,7 @@ class MainActivity : Activity(), LocationListener {
         polling = true
         screenScope.launch {
             while (polling && (online || currentOrderId.isNotBlank())) {
-                delay(3000)
+                delay(4000)
                 if (!polling) break
                 val activeId = currentOrderId
                 if (activeId.isNotBlank()) {
