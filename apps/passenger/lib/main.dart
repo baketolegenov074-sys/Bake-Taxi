@@ -38,38 +38,90 @@ class BakePassengerApp extends StatelessWidget {
 }
 
 
-String _shortNominatimAddress(Map<String, dynamic> data) {
-  final address = data['address'] as Map<String, dynamic>? ?? const {};
-  String? firstValue(List<String> keys) {
-    for (final key in keys) {
-      final value = address[key]?.toString().trim();
-      if (value != null && value.isNotEmpty) return value;
-    }
-    return null;
+String _formatAreaName(String value) {
+  final area = _cleanRouteAddressPart(value);
+  if (area.isEmpty) return '';
+  if (RegExp(r'^(мкр\.?|микрорайон|массив|жилмассив|район)\b',
+      caseSensitive: false).hasMatch(area)) {
+    return area;
   }
-
-  final streetOrArea = _cleanRouteAddressPart(firstValue([
-    'road',
-    'suburb',
-    'neighbourhood',
-    'quarter',
-    'residential',
-  ]) ?? '');
-  final house = address['house_number']?.toString().trim();
-  final name = _cleanRouteAddressPart(data['name']?.toString() ?? '');
-
-  if (streetOrArea != null) {
-    if (house != null && house.isNotEmpty) {
-      return '$streetOrArea, $house';
-    }
-    if (name != null && name.isNotEmpty && name != streetOrArea) {
-      return '$name, $streetOrArea';
-    }
-    return streetOrArea;
-  }
-  if (name != null && name.isNotEmpty) return name;
-  return 'Точка на карте';
+  return 'мкр. $area';
 }
+
+({String title, String subtitle}) _formatAddressParts({
+  String street = '',
+  String house = '',
+  String area = '',
+  String objectName = '',
+  String city = 'Шымкент',
+}) {
+  final road = _cleanRouteAddressPart(street);
+  final number = house.trim();
+  final district = _cleanRouteAddressPart(area);
+  final poi = _cleanRouteAddressPart(objectName);
+  final cityName = _cleanRouteAddressPart(city).isEmpty
+      ? 'Шымкент'
+      : _cleanRouteAddressPart(city);
+
+  String title;
+  if (road.isNotEmpty && number.isNotEmpty) {
+    title = '$road, $number';
+  } else if (road.isNotEmpty) {
+    title = poi.isNotEmpty && poi != road ? poi : road;
+  } else if (district.isNotEmpty && number.isNotEmpty) {
+    title = '${_formatAreaName(district)}, $number';
+  } else if (poi.isNotEmpty && poi != district) {
+    title = poi;
+  } else if (district.isNotEmpty) {
+    title = _formatAreaName(district);
+  } else if (number.isNotEmpty) {
+    title = 'дом $number';
+  } else {
+    title = 'Точка на карте';
+  }
+
+  final formattedArea = district.isEmpty ? '' : _formatAreaName(district);
+  final subtitle = [
+    if (formattedArea.isNotEmpty && formattedArea != title) formattedArea,
+    if (cityName.isNotEmpty && cityName != formattedArea) cityName,
+  ].join(', ');
+  return (title: title, subtitle: subtitle.isEmpty ? 'Шымкент' : subtitle);
+}
+
+({String title, String subtitle}) _formatNominatimAddress(
+    Map<String, dynamic> data) {
+  final address = data['address'] is Map<String, dynamic>
+      ? data['address'] as Map<String, dynamic>
+      : <String, dynamic>{};
+
+  String firstValue(List<String> keys) {
+    for (final key in keys) {
+      final value = _cleanRouteAddressPart(address[key]?.toString() ?? '');
+      if (value.isNotEmpty) return value;
+    }
+    return '';
+  }
+
+  final street = firstValue([
+    'road', 'pedestrian', 'living_street', 'service', 'unclassified',
+    'tertiary', 'secondary', 'primary', 'residential', 'street',
+  ]);
+  final area = firstValue([
+    'suburb', 'city_district', 'quarter', 'neighbourhood',
+    'residential', 'village',
+  ]);
+  final city = firstValue(['city', 'town', 'municipality', 'village']);
+  return _formatAddressParts(
+    street: street,
+    house: address['house_number']?.toString() ?? '',
+    area: area,
+    objectName: data['name']?.toString() ?? '',
+    city: city.isEmpty ? 'Шымкент' : city,
+  );
+}
+
+String _shortNominatimAddress(Map<String, dynamic> data) =>
+    _formatNominatimAddress(data).title;
 
 class PlaceResult {
   const PlaceResult(this.title, this.point, {this.subtitle = ''});
@@ -452,31 +504,21 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         if (!lat.isFinite || !lon.isFinite ||
             lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
 
-        final name = _cleanRouteAddressPart(properties['name']?.toString() ?? '');
-        final street = _cleanRouteAddressPart(properties['street']?.toString() ?? '');
-        final house = properties['housenumber']?.toString().trim() ?? '';
-        final district = _cleanRouteAddressPart(properties['district']?.toString() ??
-            properties['locality']?.toString() ??
-            properties['suburb']?.toString() ?? '');
-        final displayName = _cleanRouteAddressPart(
-            properties['display_name']?.toString() ?? '');
-        final streetWithHouse = [street, house]
-            .where((part) => part.isNotEmpty).join(', ');
-        final title = name.isNotEmpty
-            ? name
-            : (streetWithHouse.isNotEmpty
-                ? streetWithHouse
-                : (district.isNotEmpty ? district : displayName));
-        final subtitle = district.isNotEmpty && district != title
-            ? district
-            : (streetWithHouse.isNotEmpty && streetWithHouse != title
-                ? streetWithHouse : 'Шымкент');
-
-        if (title.trim().isNotEmpty) {
+        final formatted = _formatAddressParts(
+          street: properties['street']?.toString() ?? '',
+          house: properties['housenumber']?.toString() ?? '',
+          area: properties['district']?.toString() ??
+              properties['locality']?.toString() ??
+              properties['suburb']?.toString() ?? '',
+          objectName: properties['name']?.toString() ?? '',
+          city: properties['city']?.toString() ?? 'Шымкент',
+        );
+        if (formatted.title.isNotEmpty &&
+            formatted.title != 'Точка на карте') {
           output.add(PlaceResult(
-            title.trim(),
+            formatted.title,
             LatLng(lat, lon),
-            subtitle: subtitle.trim().isEmpty ? 'Шымкент' : subtitle.trim(),
+            subtitle: formatted.subtitle,
           ));
         }
       }
@@ -494,44 +536,13 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         if (lat == null || lon == null || !lat.isFinite || !lon.isFinite ||
             lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
 
-        final address = item['address'] is Map<String, dynamic>
-            ? item['address'] as Map<String, dynamic>
-            : <String, dynamic>{};
-        String firstAddressValue(List<String> keys) {
-          for (final key in keys) {
-            final value = _cleanRouteAddressPart(address[key]?.toString() ?? '');
-            if (value.isNotEmpty) return value;
-          }
-          return '';
-        }
-
-        final name = _cleanRouteAddressPart(item['name']?.toString() ?? '');
-        final road = firstAddressValue([
-          'road', 'pedestrian', 'residential', 'living_street',
-          'service', 'unclassified', 'tertiary', 'secondary', 'primary',
-        ]);
-        final house = address['house_number']?.toString().trim() ?? '';
-        final district = firstAddressValue([
-          'suburb', 'city_district', 'quarter', 'neighbourhood',
-        ]);
-        final displayName = _cleanRouteAddressPart(
-            item['display_name']?.toString() ?? '');
-        final streetWithHouse = [road, house]
-            .where((part) => part.isNotEmpty).join(', ');
-        final title = name.isNotEmpty
-            ? name
-            : (streetWithHouse.isNotEmpty
-                ? streetWithHouse
-                : (district.isNotEmpty ? district : displayName));
-        final subtitle = district.isNotEmpty && district != title
-            ? district
-            : (road.isNotEmpty && road != title ? road : 'Шымкент');
-
-        if (title.trim().isNotEmpty) {
+        final formatted = _formatNominatimAddress(item);
+        if (formatted.title.isNotEmpty &&
+            formatted.title != 'Точка на карте') {
           output.add(PlaceResult(
-            title.trim(),
+            formatted.title,
             LatLng(lat, lon),
-            subtitle: subtitle.trim().isEmpty ? 'Шымкент' : subtitle.trim(),
+            subtitle: formatted.subtitle,
           ));
         }
       }
