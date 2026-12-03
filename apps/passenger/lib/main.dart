@@ -64,9 +64,10 @@ bool _isAdministrativeDistrictName(String value) {
     title = poi.isNotEmpty && poi != road ? poi : road;
   } else if (district.isNotEmpty && number.isNotEmpty) {
     title = _formatAreaName(district) + ', ' + number;
-  } else if (poi.isNotEmpty && poi != district) {
+  } else if (poi.isNotEmpty && poi != district &&
+      !_isAdministrativeDistrictName(poi)) {
     title = poi;
-  } else if (district.isNotEmpty) {
+  } else if (district.isNotEmpty && _formatAreaName(district).isNotEmpty) {
     title = _formatAreaName(district);
   } else if (number.isNotEmpty) {
     title = 'дом $number';
@@ -100,10 +101,17 @@ bool _isAdministrativeDistrictName(String value) {
     'road', 'pedestrian', 'living_street', 'service', 'unclassified',
     'tertiary', 'secondary', 'primary', 'residential', 'street',
   ]);
-  final area = firstValue([
-    'suburb', 'city_district', 'quarter', 'neighbourhood',
-    'residential', 'village',
-  ]);
+  var area = '';
+  for (final key in [
+    'suburb', 'neighbourhood', 'quarter', 'residential',
+    'city_district', 'village',
+  ]) {
+    final candidate = _cleanDisplayAddressPart(address[key]?.toString() ?? '');
+    if (candidate.isNotEmpty && !_isAdministrativeDistrictName(candidate)) {
+      area = candidate;
+      break;
+    }
+  }
   final city = firstValue(['city', 'town', 'municipality']);
   return _formatAddressParts(
     street: street,
@@ -130,7 +138,7 @@ String _formatReverseAddress(String title, String area) {
   final formattedArea = _formatAreaName(area);
   if (formattedArea.isEmpty) return cleanTitle;
   if (cleanTitle.isEmpty || cleanTitle == 'Точка на карте') return formattedArea;
-  return '$cleanTitle\\n$formattedArea, Шымкент';
+  return '$cleanTitle\n$formattedArea, Шымкент';
 }
 
 Future<String?> _findNearbyOverpassStreet(LatLng point) async {
