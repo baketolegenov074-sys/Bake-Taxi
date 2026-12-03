@@ -52,63 +52,21 @@ class CityRoadWarnings(private val context: Context) {
             if (loading || loaded) return
             loading = true
         }
-        val cached = withContext(Dispatchers.IO) { cachedPoints() }
-        if (cached.isNotEmpty()) {
-            synchronized(points) { points.clear(); cached.forEach { points[it.id] = it } }
-            withContext(Dispatchers.Main) { onUpdated(cached, "Кэш") }
-        }
         try {
-            withContext(Dispatchers.IO) {
-        val query = """[out:json][timeout:30];(
- nwr["highway"="speed_camera"]($BBOX);
- nwr["man_made"="surveillance"]($BBOX);
- nwr["highway"="traffic_signals"]($BBOX);
- nwr["highway"="crossing"]($BBOX);
- nwr["crossing"]($BBOX);
- nwr["footway"="crossing"]($BBOX);
- nwr["traffic_sign"="maxspeed"]($BBOX);
- way["maxspeed"~"^(40|50|60)( ?km/h)?$"]($BBOX);
-);out center;"""
-        val encoded = "data=" + URLEncoder.encode(query, "UTF-8")
-        val mirrors = listOf("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
-        var success: List<RoadWarningPoint>? = null
-        var lastError: String? = null
-            for (endpoint in mirrors) {
-                try {
-                    val request = Request.Builder().url(endpoint)
-                        .post(encoded.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
-                        .header("User-Agent", "BAKE-Taxi-Driver/2.0").build()
-                    val parsed = http.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) error("HTTP \${response.code}")
-                        parse(JSONObject(response.body?.string() ?: error("Empty Overpass response")))
-                    }
-                    if (parsed.isEmpty()) error("Overpass returned zero warning points")
-                    success = parsed
-                    break
-                } catch (error: Exception) {
-                    lastError = "$endpoint: \${error.message}"
-                    Log.w(TAG, lastError ?: "Overpass failed")
-                }
+            // Map startup is cache-only: never trigger an Overpass download here.
+            val cached = withContext(Dispatchers.IO) { cachedPoints() }
+            synchronized(points) {
+                points.clear()
+                cached.forEach { points[it.id] = it }
             }
-            val result = success
-            if (result != null) {
-                synchronized(points) { points.clear(); result.forEach { points[it.id] = it } }
-                val json = JSONObject().put("elements", org.json.JSONArray().apply {
-                    result.forEach { point ->
-                        put(JSONObject().put("id", point.id).put("lat", point.latitude).put("lon", point.longitude)
-                            .put("type", point.type.name).put("label", point.label))
-                    }
-                }).toString()
-                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(CACHE_KEY, json).apply()
-                withContext(Dispatchers.Main) { onUpdated(result, "Онлайн") }
-                Log.i(TAG, "Shymkent warning points loaded: \${result.size}")
-            } else {
-                Log.e(TAG, "Overpass mirrors failed: $lastError")
-                if (cached.isEmpty()) withContext(Dispatchers.Main) { onUpdated(emptyList(), "Нет данных") }
-                }
-        } }
-        finally {
-            synchronized(this) { loaded = cached.isNotEmpty() || synchronized(points) { points.isNotEmpty() }; loading = false }
+            withContext(Dispatchers.Main) {
+                onUpdated(cached, if (cached.isEmpty()) "Локально" else "Кэш")
+            }
+        } finally {
+            synchronized(this) {
+                loaded = true
+                loading = false
+            }
         }
     }
 

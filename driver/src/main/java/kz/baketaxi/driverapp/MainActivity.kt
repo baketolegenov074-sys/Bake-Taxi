@@ -1171,6 +1171,7 @@ class MainActivity : Activity(), LocationListener {
         activeStepIndex = route.steps.indexOfFirst { it.maneuverType != "depart" }.let { if (it < 0) 0 else it }
         announcedStepStage = -1
         previousStepDistance = null
+        updateActiveOrderMetrics(lastGpsLocation)
         navigationLabel.text = route.steps.getOrNull(activeStepIndex)?.instruction ?: "Следуйте по маршруту"
         if (!isUsableRouteAddress(routeDestinationLabel)) {
             routeDestinationLabel = route.steps.asReversed()
@@ -1817,8 +1818,10 @@ class MainActivity : Activity(), LocationListener {
             .takeIf { isUsableRouteAddress(it) }.orEmpty().ifBlank { "Определяем адрес…" }
         resolveRouteDestinationAddress(target)
         mapEngine.setDestination(target)
-        val start = if (isDropoff) orderCoordinates(order, "pickup", "pickup")?.let { LatLng(it.first, it.second) }
-            else lastGpsLocation?.let { LatLng(it.latitude, it.longitude) }
+        // Every order leg starts from the driver's latest GPS fix.
+        // For a restored order without a fix, fall back to pickup only on the first leg.
+        val start = lastGpsLocation?.let { LatLng(it.latitude, it.longitude) }
+            ?: if (!isDropoff) null else orderCoordinates(order, "pickup", "pickup")?.let { LatLng(it.first, it.second) }
         if (start == null) {
             pendingOrderTarget = target
             Toast.makeText(this, "Ожидание GPS для построения маршрута", Toast.LENGTH_SHORT).show()
@@ -1858,9 +1861,10 @@ class MainActivity : Activity(), LocationListener {
             order.optString(key).takeIf { it.isNotBlank() && it != "null" }
         }.orEmpty()
         activeOrderStageIcon.text = if (status == "inProgress") "В" else "А"
-        activeOrderStageTitle.text = if (status == "inProgress") "Пункт назначения" else if (status == "driverArriving") "Ожидание пассажира" else "Точка посадки"
-        activeOrderStageAddress.text = if (status == "inProgress") destinationAddress.ifBlank { "Адрес назначения не указан" } else pickupAddress.ifBlank { "Адрес подачи не указан" }
-        activeOrderAddress.text = if (status == "inProgress") destinationAddress else pickupAddress
+        val destinationLeg = status == "driverArriving" || status == "inProgress"
+        activeOrderStageTitle.text = if (destinationLeg) "Пункт назначения" else "Точка посадки"
+        activeOrderStageAddress.text = if (destinationLeg) destinationAddress.ifBlank { "Адрес назначения не указан" } else pickupAddress.ifBlank { "Адрес подачи не указан" }
+        activeOrderAddress.text = if (destinationLeg) destinationAddress else pickupAddress
         updateActiveOrderMetrics(lastGpsLocation)
 
         val card = LinearLayout(this).apply {
@@ -1876,13 +1880,15 @@ class MainActivity : Activity(), LocationListener {
         if (price > 0) card.addView(text("$price ₸", 17f, navy, true))
         resolveOrderAddressIfMissing(order, "pickup", "pickup_address", "pickup") { address ->
             pickupAddressLabel.text = address
-            if (order.optString("status") == "accepted" || order.optString("status") == "driverArriving") {
-                activeOrderAddress.text = if (order.optString("status") == "accepted") "Подача: $address" else "Ожидание клиента · $address"
+            if (order.optString("status") == "accepted") {
+                activeOrderAddress.text = "Подача: $address"
             }
         }
         resolveOrderAddressIfMissing(order, "destination", "dropoff_address", "dropoff") { address ->
             destinationAddressLabel.text = "↓  $address"
-            if (order.optString("status") == "inProgress") activeOrderAddress.text = "Назначение: $address"
+            if (order.optString("status") == "driverArriving" || order.optString("status") == "inProgress") {
+                activeOrderAddress.text = "Назначение: $address"
+            }
         }
         ordersContainer.addView(card)
 
@@ -2024,7 +2030,8 @@ class MainActivity : Activity(), LocationListener {
             try {
                 val orderId = currentOrderId
                 val statusResult = repository.updateOrderStatus(orderId, next)
-                val result = repository.orderById(orderId) ?: statusResult
+                // Completion RPC returns the final order and credits the wallet atomically.
+                val result = if (next == "completed") statusResult else repository.orderById(orderId) ?: statusResult
                 if (next == "completed") {
                     val amount = result.optInt("price_kzt", 0)
                     stopDriverLocationUpload()
