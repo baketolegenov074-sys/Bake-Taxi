@@ -1645,6 +1645,9 @@ out center tags;
     setState(() => _sending = true);
     final repository = SupabaseBakeOrderRepository();
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final passengerName = prefs.getString('bake_passenger_name') ?? '';
+      final passengerPhone = prefs.getString('bake_passenger_phone') ?? '';
       final order = await repository.createOrder(BakeOrderRequest(
         id: 'bake-${DateTime.now().microsecondsSinceEpoch}',
         service: _service,
@@ -1670,10 +1673,11 @@ out center tags;
         createdAt: DateTime.now(),
         vehicleClass: _service == BakeServiceType.cityTaxi ? _vehicleClass : null,
         note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+        passengerName: passengerName.isEmpty ? null : passengerName,
+        passengerPhone: passengerPhone.isEmpty ? null : passengerPhone,
         priceKzt: _fare,
         boostCount: 0,
       ));
-      final prefs = await SharedPreferences.getInstance();
       await prefs.setString('jibek_passenger_active_order_id', order.id);
       if (mounted) {
         setState(() => _activeOrder = order);
@@ -1955,6 +1959,17 @@ out center tags;
               ]),
             MarkerLayer(markers: markers),
           ],
+        ),
+        Positioned(
+          left: 12,
+          top: 12,
+          child: FloatingActionButton.small(
+            heroTag: 'passenger_profile_menu',
+            backgroundColor: Colors.white,
+            foregroundColor: const Color(0xFF172B3A),
+            onPressed: _openPassengerMenu,
+            child: const Icon(Icons.menu_rounded),
+          ),
         ),
         if (_toPoint != null && _route.length > 1) ...[
           Positioned(
