@@ -2818,14 +2818,14 @@ class ServiceSelectionPage extends StatelessWidget {
 String _cleanDisplayAddressPart(String value) => value
     .replaceAll(
       RegExp(
-        r'\\s*,?\\s*(Туркестанская область|Казахстан|город Шымкент|Шымкент)\\s*',
+        r'\s*,?\\s*(Туркестанская область|Казахстан|город Шымкент|Шымкент)\\s*',
         caseSensitive: false,
       ),
       ' ',
     )
-    .replaceAll(RegExp(r'\\b\\d{6}\\b'), '')
-    .replaceAll(RegExp(r'\\s*,\\s*'), ', ')
-    .replaceAll(RegExp(r'\\s+'), ' ')
+    .replaceAll(RegExp(r'\b\\d{6}\\b'), '')
+    .replaceAll(RegExp(r'\s*,\\s*'), ', ')
+    .replaceAll(RegExp(r'\s+'), ' ')
     .replaceAll(RegExp(r'^,|,
 
 class PassengerMapPage extends StatefulWidget {
