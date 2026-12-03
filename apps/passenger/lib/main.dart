@@ -156,6 +156,14 @@ const _shymkentLandmarks = <({List<String> aliases, String title, LatLng point, 
   (aliases: ['областная клиническая больница', 'обл больница', 'областная больница', 'окб'], title: 'Областная клиническая больница', point: LatLng(42.30882, 69.60628), subtitle: 'Улица Майлы Кожа, 4'),
 ];
 
+bool _isKazakhstanPhotonProperties(Map<String, dynamic> properties) {
+  final rawCode = properties['countrycode'] ?? properties['country_code'];
+  final code = rawCode?.toString().toLowerCase().trim();
+  if (code != null && code.isNotEmpty) return code == 'kz';
+  final country = properties['country']?.toString().toLowerCase().trim();
+  return country == 'казахстан' || country == 'kazakhstan';
+}
+
 class RouteAddressSelection {
   const RouteAddressSelection({required this.destination, required this.place});
   final bool destination;
@@ -525,7 +533,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         final coordinates = geometry['coordinates'];
         if (coordinates is! List || coordinates.length < 2 ||
             coordinates[0] is! num || coordinates[1] is! num ||
-            !_isKazakhstanResult(properties)) continue;
+            !_isKazakhstanPhotonProperties(properties)) continue;
 
         final lon = (coordinates[0] as num).toDouble();
         final lat = (coordinates[1] as num).toDouble();
@@ -743,7 +751,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         if (coordinates == null || coordinates.length < 2) continue;
         final longitude = (coordinates[0] as num).toDouble();
         final latitude = (coordinates[1] as num).toDouble();
-        if (!_isKazakhstanResult(properties) ||
+        if (!_isKazakhstanPhotonProperties(properties) ||
             !_withinPassengerSearchRadius(LatLng(latitude, longitude))) continue;
         final name = properties['name']?.toString();
         final street = properties['street']?.toString();
@@ -1032,7 +1040,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           for (final feature in features) {
             if (feature is! Map<String, dynamic>) continue;
             final properties = feature['properties'] as Map<String, dynamic>? ?? {};
-            if (!_isKazakhstanResult(properties)) continue;
+            if (!_isKazakhstanPhotonProperties(properties)) continue;
             final street = properties['street']?.toString() ?? '';
             final house = properties['housenumber']?.toString() ?? '';
             if (street.trim().isEmpty && house.trim().isEmpty) continue;
@@ -2601,7 +2609,6 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
     var resolvedAddress = 'Точка на карте • '
         '${point.latitude.toStringAsFixed(6)}, '
         '${point.longitude.toStringAsFixed(6)}';
-    var areaFallback = '';
     var needsPhoton = true;
     const headers = {
       'User-Agent': 'BakeTaxiPassenger/1.0',
@@ -2633,7 +2640,6 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
           resolvedAddress = shortAddress;
           needsPhoton = false;
         } else if (shortAddress != 'Точка на карте') {
-          areaFallback = shortAddress;
           resolvedAddress = shortAddress;
         }
       }
@@ -2656,7 +2662,7 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
           for (final feature in features) {
             if (feature is! Map<String, dynamic>) continue;
             final properties = feature['properties'] as Map<String, dynamic>? ?? {};
-            if (!_isKazakhstanResult(properties)) continue;
+            if (!_isKazakhstanPhotonProperties(properties)) continue;
             final street = properties['street']?.toString() ?? '';
             final house = properties['housenumber']?.toString() ?? '';
             if (street.trim().isEmpty && house.trim().isEmpty) continue;
