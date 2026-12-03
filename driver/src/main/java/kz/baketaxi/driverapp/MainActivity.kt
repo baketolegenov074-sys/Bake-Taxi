@@ -2638,6 +2638,7 @@ class MainActivity : Activity(), LocationListener {
     private fun setupRoadWarningLayers() {
         map?.getStyle { style ->
             if (style.getSource("city-warning-cameras") == null) style.addSource(GeoJsonSource("city-warning-cameras"))
+            if (style.getSource("city-warning-signals") == null) style.addSource(GeoJsonSource("city-warning-signals"))
             if (style.getSource("city-warning-crossings") == null) style.addSource(GeoJsonSource("city-warning-crossings"))
             if (style.getSource("city-warning-speeds") == null) style.addSource(GeoJsonSource("city-warning-speeds"))
             if (style.getLayer("city-warning-camera-circles") == null) {
@@ -2648,6 +2649,13 @@ class MainActivity : Activity(), LocationListener {
                     textField(Expression.get("label")), textSize(10f), textColor(Color.WHITE),
                     textHaloColor(Color.rgb(120, 0, 0)), textHaloWidth(2f), textOffset(arrayOf(0f, 1.4f)),
                     textAllowOverlap(true), textIgnorePlacement(true)
+                ))
+                style.addLayer(CircleLayer("city-warning-signal-circles", "city-warning-signals").withProperties(
+                    circleColor(Color.rgb(210, 35, 35)), circleRadius(8f), circleStrokeColor(Color.WHITE), circleStrokeWidth(2.5f)
+                ))
+                style.addLayer(SymbolLayer("city-warning-signal-labels", "city-warning-signals").withProperties(
+                    textField("●"), textSize(12f), textColor(Color.rgb(190, 0, 0)),
+                    textHaloColor(Color.WHITE), textHaloWidth(2f), textAllowOverlap(true), textIgnorePlacement(true)
                 ))
                 style.addLayer(CircleLayer("city-warning-crossing-circles", "city-warning-crossings").withProperties(
                     circleColor(Color.rgb(255, 143, 0)), circleRadius(9f), circleStrokeColor(Color.WHITE), circleStrokeWidth(2f)
@@ -2679,6 +2687,7 @@ class MainActivity : Activity(), LocationListener {
                 }
             )
             style.getSourceAs<GeoJsonSource>("city-warning-cameras")?.setGeoJson(features(RoadWarningType.CAMERA))
+            style.getSourceAs<GeoJsonSource>("city-warning-signals")?.setGeoJson(features(RoadWarningType.TRAFFIC_SIGNAL))
             style.getSourceAs<GeoJsonSource>("city-warning-crossings")?.setGeoJson(features(RoadWarningType.CROSSING))
             val speedFeatures = points.filter {
                 it.type == RoadWarningType.SPEED_40 || it.type == RoadWarningType.SPEED_50 || it.type == RoadWarningType.SPEED_60
