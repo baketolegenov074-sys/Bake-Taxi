@@ -281,9 +281,9 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   val position=positionOverride?:LatLng(location.latitude,location.longitude)
   trimRouteBehind(position.latitude,position.longitude)
   if(!enabled) return
-  val routeBearing=routeBearingNear(position.latitude,position.longitude)
+  val routeBearing=if(location.speed>=0.833f) routeBearingNear(position.latitude,position.longitude) else null
   val candidate=when {
-   location.speed < 1.5f -> null
+   location.speed < 0.833f -> null
    routeBearing != null -> routeBearing
    location.hasBearing() -> location.bearing
    else -> null
@@ -296,9 +296,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
     ((previous+delta*0.38f)%360f+360f)%360f
    }
   }
-  val bearing=smoothBearing ?: map?.cameraPosition?.bearing?.toFloat() ?: 0f
-  val ahead=destinationPoint(position.latitude,position.longitude,bearing.toDouble(),65.0)
-  animateCourseCamera(ahead,bearing.toDouble())
+  acceptGpsFix(location,position,true,0)
  }
  
  private fun routeBearingNear(latitude:Double,longitude:Double):Float?{
