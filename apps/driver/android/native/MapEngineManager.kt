@@ -25,6 +25,26 @@ import org.maplibre.geojson.*
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+private const val EARTH_RADIUS_METERS = 6371000.0
+
+fun offsetLocation(origin: LatLng, distanceMeters: Double, bearingDegrees: Double): LatLng {
+    val angularDistance = distanceMeters / EARTH_RADIUS_METERS
+    val bearing = Math.toRadians(bearingDegrees)
+    val originLatitude = Math.toRadians(origin.latitude)
+    val originLongitude = Math.toRadians(origin.longitude)
+
+    val targetLatitude = Math.asin(
+        Math.sin(originLatitude) * Math.cos(angularDistance) +
+            Math.cos(originLatitude) * Math.sin(angularDistance) * Math.cos(bearing)
+    )
+    val targetLongitude = originLongitude + Math.atan2(
+        Math.sin(bearing) * Math.sin(angularDistance) * Math.cos(originLatitude),
+        Math.cos(angularDistance) - Math.sin(originLatitude) * Math.sin(targetLatitude)
+    )
+    val normalizedLongitude = ((Math.toDegrees(targetLongitude) + 540.0) % 360.0) - 180.0
+    return LatLng(Math.toDegrees(targetLatitude), normalizedLongitude)
+}
+
 class MapEngineManager(private val context: Context, private val scope: CoroutineScope) {
     companion object {
         const val STYLE_URL = "https://styles.maptoolkit.org/street.json"
@@ -152,9 +172,13 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
         return points
     }
     fun followLocation(point: LatLng, bearing: Double = 0.0) {
-        map?.animateCamera(
+        val currentMap = map ?: return
+        val currentZoom = currentMap.cameraPosition.zoom.takeIf { it.isFinite() } ?: 17.0
+        val shiftMeters = 130.0 * Math.pow(2.0, 16.5 - currentZoom)
+        val cameraCenter = offsetLocation(point, shiftMeters, bearing)
+        currentMap.animateCamera(
             CameraUpdateFactory.newCameraPosition(
-                CameraPosition.Builder().target(point).zoom(17.0).tilt(48.0).bearing(bearing).build()
+                CameraPosition.Builder().target(cameraCenter).zoom(17.0).tilt(48.0).bearing(bearing).build()
             ), 450
         )
     }
