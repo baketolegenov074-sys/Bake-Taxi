@@ -2770,19 +2770,19 @@ class MainActivity : Activity(), LocationListener {
         // Build GeoJSON away from the UI thread; only update MapLibre sources on Main.
         roadWarningRenderJob?.cancel()
         roadWarningRenderJob = screenScope.launch(Dispatchers.Default) {
+            val renderPoints = visiblePoints
             fun features(type: RoadWarningType) = FeatureCollection.fromFeatures(
-                points.asSequence().filter { it.type == type }.map { point ->
+                renderPoints.asSequence().filter { it.type == type }.map { point ->
                     Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude)).apply {
                         addStringProperty("label", point.label)
                     }
                 }.toList()
             )
-            val points = visiblePoints
             val cameras = features(RoadWarningType.CAMERA)
             val signals = features(RoadWarningType.TRAFFIC_SIGNAL)
             val crossings = features(RoadWarningType.CROSSING)
             val speeds = FeatureCollection.fromFeatures(
-                points.asSequence().filter {
+                renderPoints.asSequence().filter {
                     it.type == RoadWarningType.SPEED_40 || it.type == RoadWarningType.SPEED_50 || it.type == RoadWarningType.SPEED_60
                 }.map { point ->
                     Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude)).apply {
