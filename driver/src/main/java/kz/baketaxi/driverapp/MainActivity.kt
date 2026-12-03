@@ -259,7 +259,6 @@ class MainActivity : Activity(), LocationListener {
                 }
             }
             map?.addOnCameraMoveListener { compassControl?.rotation = -((map?.cameraPosition?.bearing ?: 0.0).toFloat()) }
-            updateMapViewportPadding()
             if (!hasCenteredOnGps) {
                 lastGpsLocation?.let { firstFix ->
                     mapEngine.centerOnGps(LatLng(firstFix.latitude, firstFix.longitude))
@@ -976,7 +975,6 @@ class MainActivity : Activity(), LocationListener {
         mapSearchRow?.visibility = if (currentOrderId.isNotBlank() || isGuidanceActive) View.GONE else View.VISIBLE
         routePreviewPanel.visibility = if (currentOrderId.isBlank() && (isRoutePreview || isGuidanceActive)) View.VISIBLE else View.GONE
         routePreviewAction.text = if (isGuidanceActive) "ЗАВЕРШИТЬ" else "ПОЕХАТЬ"
-        updateMapViewportPadding()
         updateOnlineButton()
         clearRouteButton?.visibility = if (selectedRoute != null) View.VISIBLE else View.GONE
         syncDriverForegroundService()
