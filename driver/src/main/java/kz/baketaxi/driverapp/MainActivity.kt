@@ -68,6 +68,7 @@ class MainActivity : Activity(), LocationListener {
     private val muted = Color.rgb(105, 116, 128)
     private lateinit var mapView: MapView
     private lateinit var screenRoot: FrameLayout
+    private var statusBarInsetPixels = 0
     private var map: MapLibreMap? = null
     private lateinit var mapEngine: MapEngineManager
     private lateinit var gpsLabel: TextView
@@ -255,6 +256,7 @@ class MainActivity : Activity(), LocationListener {
                 }
             }
             map?.addOnCameraMoveListener { compassControl?.rotation = -((map?.cameraPosition?.bearing ?: 0.0).toFloat()) }
+            updateMapViewportPadding()
             if (!hasCenteredOnGps) {
                 lastGpsLocation?.let { firstFix ->
                     mapEngine.centerOnGps(LatLng(firstFix.latitude, firstFix.longitude))
@@ -570,6 +572,7 @@ class MainActivity : Activity(), LocationListener {
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
             val statusBars = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars())
             val navigationBars = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            statusBarInsetPixels = statusBars.top
             (topHud.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(8) }
                 .also { topHud.layoutParams = it }
             (mapSearchRow.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(78) }.also { mapSearchRow.layoutParams = it }
@@ -584,6 +587,21 @@ class MainActivity : Activity(), LocationListener {
             windowInsets
         }
         ViewCompat.requestApplyInsets(root)
+        screenRoot.viewTreeObserver.addOnGlobalLayoutListener { updateMapViewportPadding() }
+    }
+
+    private fun updateMapViewportPadding() {
+        if (!::screenRoot.isInitialized || !::mapEngine.isInitialized) return
+        val rootHeight = screenRoot.height
+        if (rootHeight <= 0) return
+        val visibleBottomPanels = listOf(bottomPanel, routePreviewPanel, activeOrderPanel)
+            .filter { it.visibility == View.VISIBLE && it.height > 0 }
+        val overlayTop = visibleBottomPanels.minOfOrNull { it.top } ?: rootHeight
+        val bottomUiHeight = (rootHeight - overlayTop).coerceAtLeast(0)
+        mapEngine.setViewportPadding(
+            statusBarInsetPixels + dp(145),
+            bottomUiHeight + dp(56)
+        )
     }
 
     private fun selectDriverTab(tab: String) {
