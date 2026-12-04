@@ -1795,7 +1795,7 @@ out center tags;
     final prefs = await SharedPreferences.getInstance();
     final savedName = (prefs.getString('bake_passenger_name') ?? '').trim();
     final savedPhone = (prefs.getString('bake_passenger_phone') ?? '').trim();
-    final savedPhoneDigits = savedPhone.replaceAll(RegExp(r'\\D'), '');
+    final savedPhoneDigits = savedPhone.replaceAll(RegExp(r'\D'), '');
     if (savedName.isNotEmpty &&
         savedPhoneDigits.length >= 7 &&
         savedPhoneDigits.length <= 24) {
