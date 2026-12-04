@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.inputmethod.EditorInfo
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -72,13 +73,26 @@ class NativeOrderChatSession(
             setPadding(14, 10, 14, 12)
             setBackgroundColor(Color.WHITE)
         }
-        root.addView(TextView(activity).apply {
+        val header = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(2, 0, 0, 8)
+        }
+        header.addView(TextView(activity).apply {
             text = "Чат с пассажиром"
             textSize = 19f
             setTextColor(Color.rgb(16, 39, 69))
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(2, 2, 2, 8)
-        })
+        }, LinearLayout.LayoutParams(0, 48, 1f))
+        header.addView(TextView(activity).apply {
+            text = "×"
+            textSize = 30f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(90, 100, 112))
+            contentDescription = "Закрыть чат"
+            setOnClickListener { dialog?.dismiss() }
+        }, LinearLayout.LayoutParams(44, 48))
+        root.addView(header, LinearLayout.LayoutParams(-1, 48))
         messageColumn = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(4, 4, 4, 4)
@@ -91,7 +105,12 @@ class NativeOrderChatSession(
 
         val quickScroll = HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false }
         val quickRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Я на месте, выходите", "Буду через 2 минуты", "Подойдите к дороге").forEach { phrase ->
+        listOf(
+            "Я на месте, выходите",
+            "Буду через 2 минуты",
+            "Не могу подъехать ближе, подойдите к дороге",
+            "Где вы стоите?"
+        ).forEach { phrase ->
             quickRow.addView(Button(activity).apply {
                 text = phrase
                 textSize = 11f
@@ -111,11 +130,26 @@ class NativeOrderChatSession(
             minLines = 1
             maxLines = 3
             textSize = 14f
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) {
+                    send(text?.toString().orEmpty())
+                    true
+                } else false
+            }
         }
         compose.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         compose.addView(Button(activity).apply {
-            text = "Отправить"
+            text = "➤ Отправить"
+            textSize = 13f
             isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = 14f
+                setColor(Color.rgb(25, 111, 190))
+            }
+            minWidth = 0
+            setPadding(12, 0, 12, 0)
             setOnClickListener { send(input?.text?.toString().orEmpty()) }
         }, LinearLayout.LayoutParams(-2, 48).apply { leftMargin = 6 })
         root.addView(compose)
@@ -253,12 +287,14 @@ class NativeOrderChatSession(
             Toast.makeText(activity, "Максимум 1000 символов", Toast.LENGTH_SHORT).show()
             return
         }
+        val composeInput = input
+        if (composeInput?.text?.toString()?.trim() == body) composeInput.setText("")
         scope.launch {
             try {
                 val sent = withContext(Dispatchers.IO) { repository.sendOrderMessage(orderId, body) }
                 addMessage(sent, true)
-                input?.setText("")
             } catch (error: Exception) {
+                if (composeInput != null && composeInput.text.isNullOrEmpty()) composeInput.setText(body)
                 Toast.makeText(activity, error.message ?: "Не удалось отправить сообщение", Toast.LENGTH_LONG).show()
             }
         }
