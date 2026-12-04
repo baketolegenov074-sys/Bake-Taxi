@@ -1860,7 +1860,7 @@ out center tags;
               child: Text(passengerText(dialogContext, 'Отмена', 'Болдырмау')),
             ),
             FilledButton(
-              onPressed: () {
+              onPressed: () async {
                 final name = nameController.text.trim();
                 final phone = phoneController.text.trim();
                 final digits = phone.replaceAll(RegExp(r'\D'), '');
