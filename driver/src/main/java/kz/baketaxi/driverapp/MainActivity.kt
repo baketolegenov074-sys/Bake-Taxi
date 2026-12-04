@@ -1912,7 +1912,14 @@ class MainActivity : Activity(), LocationListener {
             activeOrderAction.tag = next
             activeOrderAction.isEnabled = true
             activeOrderAction.isClickable = true
+            activeOrderAction.isFocusable = true
+            activeOrderAction.isFocusableInTouchMode = true
             activeOrderAction.visibility = View.VISIBLE
+            // Rebind the action whenever an order state is rendered. The "+" map
+            // control has no relationship to this order-status action.
+            activeOrderAction.setOnClickListener { performActiveOrderAction() }
+            activeOrderPanel.isEnabled = true
+            activeOrderPanel.isClickable = true
             activeOrderPanel.visibility = View.VISIBLE
             activeOrderPanel.bringToFront()
         }
@@ -2049,7 +2056,17 @@ class MainActivity : Activity(), LocationListener {
                 // The status RPC returns the authoritative updated order row.
                 // Do not re-fetch it: a delayed read can return the previous status
                 // and leave the driver on the same action instead of advancing.
-                val result = repository.updateOrderStatus(orderId, next)
+                val rpcResult = repository.updateOrderStatus(orderId, next)
+                // Accept the transition only when Supabase confirms the requested
+                // state. If the RPC response is incomplete, read the assigned row
+                // once before updating the screen.
+                val result = if (rpcResult.optString("status") == next) {
+                    rpcResult
+                } else {
+                    repository.orderById(orderId)
+                        ?.takeIf { it.optString("status") == next }
+                        ?: throw IOException("Сервер не подтвердил переход заказа в статус $next")
+                }
                 if (next == "completed") {
                     val amount = result.optInt("price_kzt", 0)
                     stopDriverLocationUpload()
