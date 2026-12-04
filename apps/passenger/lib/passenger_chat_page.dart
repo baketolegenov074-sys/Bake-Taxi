@@ -35,12 +35,22 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
     super.dispose();
   }
 
+  Future<void> _sendQuickPhrase(String phrase) async {
+    if (_sending) return;
+    _controller.text = phrase;
+    await _send();
+  }
+
   Future<void> _send() async {
     final body = _controller.text.trim();
     if (body.isEmpty || _sending) return;
     final userId = Supabase.instance.client.auth.currentUser?.id;
     if (userId == null) {
-      setState(() => _sendError = passengerText(context, 'Нет активной сессии', 'Белсенді сессия жоқ'));
+      setState(() => _sendError = passengerText(
+            context,
+            'Нет активной сессии. Перезапустите приложение и повторите.',
+            'Белсенді сессия жоқ. Қолданбаны қайта іске қосып көріңіз.',
+          ));
       return;
     }
     setState(() {
@@ -64,7 +74,13 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
     } on PostgrestException catch (error) {
       if (mounted) setState(() => _sendError = error.message);
     } catch (_) {
-      if (mounted) setState(() => _sendError = passengerText(context, 'Не удалось отправить сообщение', 'Хабарламаны жіберу мүмкін болмады'));
+      if (mounted) {
+        setState(() => _sendError = passengerText(
+              context,
+              'Не удалось отправить сообщение',
+              'Хабарламаны жіберу мүмкін болмады',
+            ));
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -79,6 +95,12 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
   @override
   Widget build(BuildContext context) {
     final userId = Supabase.instance.client.auth.currentUser?.id;
+    final quickPhrases = <String>[
+      passengerText(context, 'Я на месте', 'Мен келдім'),
+      passengerText(context, 'Подъедьте, пожалуйста', 'Өтінемін, жақындаңыз'),
+      passengerText(context, 'Не вижу вашу машину', 'Көлігіңізді көрмей тұрмын'),
+      passengerText(context, 'Буду через 2 минуты', '2 минутта жетемін'),
+    ];
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
@@ -94,7 +116,13 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
               stream: _messages,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return Center(child: Text(passengerText(context, 'Не удалось загрузить сообщения', 'Хабарламаларды жүктеу мүмкін болмады')));
+                  return Center(
+                    child: Text(passengerText(
+                      context,
+                      'Не удалось загрузить сообщения',
+                      'Хабарламаларды жүктеу мүмкін болмады',
+                    )),
+                  );
                 }
                 if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator());
@@ -102,7 +130,11 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
                 final messages = snapshot.data!;
                 if (messages.isEmpty) {
                   return Center(
-                    child: Text(passengerText(context, 'Напишите водителю — сообщения появятся здесь', 'Жүргізушіге жазыңыз — хабарламалар осында көрінеді')),
+                    child: Text(passengerText(
+                      context,
+                      'Напишите водителю — сообщения появятся здесь',
+                      'Жүргізушіге жазыңыз — хабарламалар осында көрінеді',
+                    )),
                   );
                 }
                 final ordered = messages.reversed.toList(growable: false);
@@ -133,13 +165,19 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
                               alignment: Alignment.centerLeft,
                               child: Text(
                                 message['body']?.toString() ?? '',
-                                style: const TextStyle(fontSize: 15, color: Color(0xFF172B3A)),
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  color: Color(0xFF172B3A),
+                                ),
                               ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               _timeLabel(message['created_at']),
-                              style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: Color(0xFF64748B),
+                              ),
                             ),
                           ],
                         ),
@@ -153,39 +191,82 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
           if (_sendError != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              child: Text(_sendError!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+              child: Text(
+                _sendError!,
+                style: const TextStyle(color: Colors.red, fontSize: 12),
+              ),
             ),
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _controller,
-                      minLines: 1,
-                      maxLines: 4,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        hintText: passengerText(context, 'Сообщение водителю', 'Жүргізушіге хабарлама'),
-                        filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      ),
-                      onSubmitted: (_) => _send(),
+                  Text(
+                    passengerText(context, 'Быстрые фразы', 'Дайын хабарламалар'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF64748B),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    onPressed: _sending ? null : _send,
-                    icon: _sending
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.send_rounded),
+                  const SizedBox(height: 5),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 2,
+                    children: quickPhrases
+                        .map((phrase) => ActionChip(
+                              label: Text(phrase),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: _sending
+                                  ? null
+                                  : () => _sendQuickPhrase(phrase),
+                            ))
+                        .toList(growable: false),
+                  ),
+                  const SizedBox(height: 5),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _controller,
+                          minLines: 1,
+                          maxLines: 4,
+                          textCapitalization: TextCapitalization.sentences,
+                          decoration: InputDecoration(
+                            hintText: passengerText(
+                              context,
+                              'Сообщение водителю',
+                              'Жүргізушіге хабарлама',
+                            ),
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(22),
+                              borderSide: BorderSide.none,
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                          ),
+                          onSubmitted: (_) => _send(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.filled(
+                        onPressed: _sending ? null : _send,
+                        icon: _sending
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.send_rounded),
+                      ),
+                    ],
                   ),
                 ],
               ),
