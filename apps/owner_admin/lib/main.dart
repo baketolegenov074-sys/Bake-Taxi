@@ -226,9 +226,7 @@ class _OwnerShellState extends State<OwnerShell> {
         Text('КАБИНЕТ ВЛАДЕЛЬЦА • ШЫМКЕНТ',
           style: TextStyle(fontSize: 10, letterSpacing: 1.1, color: _muted)),
       ]),
-      actions: [IconButton(onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Сервер владельца пока не подключён'))),
-        icon: const Icon(Icons.sync_rounded))],
+      actions: const [],
     ),
     body: SafeArea(child: IndexedStack(index: tab, children: pages)),
     bottomNavigationBar: NavigationBar(
