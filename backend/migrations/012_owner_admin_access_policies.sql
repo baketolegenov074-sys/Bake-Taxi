@@ -43,6 +43,14 @@ create policy taxi_orders_read_participants on public.taxi_orders
     or exists (select 1 from public.taxi_admins a where a.user_id = (select auth.uid()))
   );
 
+drop policy if exists taxi_sos_alerts_driver_insert on public.taxi_sos_alerts;
+create policy taxi_sos_alerts_driver_insert on public.taxi_sos_alerts
+  for insert to authenticated with check (driver_id = (select auth.uid()));
+
+drop policy if exists taxi_sos_alerts_driver_read_own on public.taxi_sos_alerts;
+create policy taxi_sos_alerts_driver_read_own on public.taxi_sos_alerts
+  for select to authenticated using (driver_id = (select auth.uid()));
+
 drop policy if exists taxi_sos_alerts_owner_read on public.taxi_sos_alerts;
 create policy taxi_sos_alerts_owner_read on public.taxi_sos_alerts
   for select to authenticated
