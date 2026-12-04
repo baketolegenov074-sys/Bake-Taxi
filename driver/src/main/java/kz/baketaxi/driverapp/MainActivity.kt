@@ -4,9 +4,6 @@ import java.io.IOException
 
 import android.Manifest
 import androidx.activity.ComponentActivity
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.content.BroadcastReceiver
@@ -2317,50 +2314,46 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     /**
-     * Network polling and coordinate uploads are owned by the visible Activity.
-     * repeatOnLifecycle cancels both workers at STOPPED and starts one fresh pair
-     * when the driver returns to the app.
+     * Keep order polling and active-trip coordinate uploads alive while the
+     * foreground location service keeps the driver process running in background.
+     * The single screenScope is cancelled only when this Activity is destroyed.
      */
     private fun startLifecycleTasks() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    while (isActive) {
-                        delay(4_000L)
-                        if (!polling || !(online || currentOrderId.isNotBlank())) continue
-                        val activeId = currentOrderId
-                        if (activeId.isNotBlank()) {
-                            pollActiveOrderStatus(activeId)
-                        } else if (online) {
-                            refreshOrders(false)
-                        } else {
-                            polling = false
-                        }
-                    }
+        screenScope.launch {
+            while (isActive) {
+                delay(4_000L)
+                if (!polling || !(online || currentOrderId.isNotBlank())) continue
+                val activeId = currentOrderId
+                if (activeId.isNotBlank()) {
+                    pollActiveOrderStatus(activeId)
+                } else if (online) {
+                    refreshOrders(false)
+                } else {
+                    polling = false
                 }
-                launch {
-                    while (isActive) {
-                        delay(3_000L)
-                        val orderId = currentOrderId
-                        if (orderId.isBlank() || uploadingOrderId != orderId) continue
-                        val fix = lastRoadSnappedLocation?.let { Location(it) } ?: continue
-                        if (System.currentTimeMillis() - fix.time !in 0..15_000L) continue
-                        if (!fix.latitude.isFinite() || !fix.longitude.isFinite() ||
-                            fix.latitude !in -90.0..90.0 || fix.longitude !in -180.0..180.0) continue
-                        val previous = lastDriverLocationSent
-                        if (previous != null && previous.distanceTo(fix) < 2f) continue
-                        val bearing = if (fix.hasBearing()) fix.bearing else previous?.bearing ?: 0f
-                        try {
-                            withContext(Dispatchers.IO) {
-                                repository.updateDriverLocation(orderId, fix.latitude, fix.longitude, bearing)
-                            }
-                            if (currentOrderId == orderId && uploadingOrderId == orderId) {
-                                lastDriverLocationSent = Location(fix).apply { this.bearing = bearing }
-                            }
-                        } catch (_: Exception) {
-                            // Retry on the next lifecycle-bound 3-second tick.
-                        }
+            }
+        }
+        screenScope.launch {
+            while (isActive) {
+                delay(3_000L)
+                val orderId = currentOrderId
+                if (orderId.isBlank() || uploadingOrderId != orderId) continue
+                val fix = lastRoadSnappedLocation?.let { Location(it) } ?: continue
+                if (System.currentTimeMillis() - fix.time !in 0..15_000L) continue
+                if (!fix.latitude.isFinite() || !fix.longitude.isFinite() ||
+                    fix.latitude !in -90.0..90.0 || fix.longitude !in -180.0..180.0) continue
+                val previous = lastDriverLocationSent
+                if (previous != null && previous.distanceTo(fix) < 2f) continue
+                val bearing = if (fix.hasBearing()) fix.bearing else previous?.bearing ?: 0f
+                try {
+                    withContext(Dispatchers.IO) {
+                        repository.updateDriverLocation(orderId, fix.latitude, fix.longitude, bearing)
                     }
+                    if (currentOrderId == orderId && uploadingOrderId == orderId) {
+                        lastDriverLocationSent = Location(fix).apply { this.bearing = bearing }
+                    }
+                } catch (_: Exception) {
+                    // Retry on the next 3-second tick, including while backgrounded.
                 }
             }
         }
@@ -3388,15 +3381,22 @@ class MainActivity : ComponentActivity(), LocationListener {
     override fun onPause() { mapView.onPause(); super.onPause() }
     override fun onStop() {
         mapView.onStop()
-        if (driverServiceStarted) {
-            stopService(Intent(this, DriverForegroundService::class.java))
-            driverServiceStarted = false
-        }
-        locationManager?.removeUpdates(this)
-        locationUpdatesStarted = false
-        if (locationReceiverRegistered) {
-            unregisterReceiver(driverLocationReceiver)
-            locationReceiverRegistered = false
+        val backgroundWorkRequired = online || isGuidanceActive || currentOrderId.isNotBlank()
+        if (backgroundWorkRequired) {
+            // Keep the foreground GPS service and its receiver alive when the
+            // driver locks the phone or switches to another application.
+            syncDriverForegroundService()
+        } else {
+            if (driverServiceStarted) {
+                stopService(Intent(this, DriverForegroundService::class.java))
+                driverServiceStarted = false
+            }
+            locationManager?.removeUpdates(this)
+            locationUpdatesStarted = false
+            if (locationReceiverRegistered) {
+                unregisterReceiver(driverLocationReceiver)
+                locationReceiverRegistered = false
+            }
         }
         super.onStop()
     }
