@@ -2039,8 +2039,8 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun performActiveOrderAction() {
-        val next = activeOrderAction.tag as? String
-        if (next.isNullOrBlank()) {
+        val displayedNext = activeOrderAction.tag as? String
+        if (displayedNext.isNullOrBlank()) {
             Toast.makeText(this, "Статус заказа не загружен. Обновите заказ.", Toast.LENGTH_LONG).show()
             return
         }
@@ -2053,20 +2053,35 @@ class MainActivity : Activity(), LocationListener {
         screenScope.launch {
             try {
                 val orderId = currentOrderId
-                // The status RPC returns the authoritative updated order row.
-                // Do not re-fetch it: a delayed read can return the previous status
-                // and leave the driver on the same action instead of advancing.
-                val rpcResult = repository.updateOrderStatus(orderId, next)
-                // Accept the transition only when Supabase confirms the requested
-                // state. If the RPC response is incomplete, read the assigned row
-                // once before updating the screen.
-                val result = if (rpcResult.optString("status") == next) {
-                    rpcResult
-                } else {
-                    repository.orderById(orderId)
-                        ?.takeIf { it.optString("status") == next }
-                        ?: throw IOException("Сервер не подтвердил переход заказа в статус $next")
+                // Read the authoritative server state immediately before the transition.
+                // A stale screen tag can otherwise send a valid status for the wrong
+                // current state and Supabase correctly rejects it with HTTP 403.
+                val currentOrder = repository.orderById(orderId)
+                    ?: throw IOException("Активный заказ не найден на сервере")
+                val currentStatus = currentOrder.optString("status")
+                val next = when (currentStatus) {
+                    "accepted" -> "driverArriving"
+                    "driverArriving" -> "inProgress"
+                    "inProgress" -> "completed"
+                    else -> throw IOException("Сервер вернул неподдерживаемый статус заказа: $currentStatus")
                 }
+
+                if (next != displayedNext) {
+                    // The order changed elsewhere (e.g. a delayed update). Refresh the
+                    // action and route instead of sending a transition based on stale UI.
+                    renderActiveOrder(currentOrder)
+                    if (currentStatus == "accepted" || currentStatus == "driverArriving") {
+                        navigateToActiveOrder(currentOrder)
+                    }
+                    Toast.makeText(this@MainActivity, "Статус заказа обновлён. Нажмите новую кнопку.", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+
+                val result = repository.updateOrderStatus(orderId, next)
+                if (result.optString("status") != next) {
+                    throw IOException("Сервер не подтвердил переход заказа в статус $next")
+                }
+
                 if (next == "completed") {
                     val amount = result.optInt("price_kzt", 0)
                     stopDriverLocationUpload()
@@ -2082,6 +2097,7 @@ class MainActivity : Activity(), LocationListener {
                     if (online) refreshOrders(false)
                 } else {
                     renderActiveOrder(result)
+                    // "На месте" confirms arrival at A and switches navigation to B.
                     if (next == "driverArriving") navigateToActiveOrder(result)
                     else if (next == "inProgress") {
                         isGuidanceActive = true
