@@ -146,7 +146,7 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var tabScrollPanel: android.widget.ScrollView
     private lateinit var bottomPanel: LinearLayout
     private lateinit var activeOrderPanel: LinearLayout
-    private lateinit var activeOrderAddress: TextView
+    private var activeOrderAddress: String = ""
     private lateinit var activeOrderAction: Button
     private lateinit var activeOrderStageIcon: TextView
     private lateinit var activeOrderStageTitle: TextView
@@ -496,7 +496,6 @@ class MainActivity : Activity(), LocationListener {
             setOnLongClickListener { showManualWarningPointList(); true }
         }
         controls.addView(addWarningPointControl, LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(9) })
-        controls.addView(roundControl("+","Увеличить карту"){followGps=false;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn())},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
         controls.addView(roundControl("−","Уменьшить карту"){followGps=false;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut())},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
         followControl = roundControl("◎","Моё местоположение GPS"){resumeCourseUp()}
         controls.addView(followControl,LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
@@ -1705,6 +1704,7 @@ class MainActivity : Activity(), LocationListener {
         val pickupAddress = shortOrderAddress(order, "pickup", "pickup_address")
         val destinationAddress = shortOrderAddress(order, "destination", "dropoff_address")
         val price = order.optInt("price_kzt", 0)
+        activeOrderAddress = formatActiveOrderAddress(pickupAddress, destinationAddress)
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1848,6 +1848,12 @@ class MainActivity : Activity(), LocationListener {
             }
         }
     }
+    private fun formatActiveOrderAddress(pickupAddress: String, destinationAddress: String): String {
+        val pickup = pickupAddress.takeIf { it.isNotBlank() }?.let { "А: $it" }
+        val destination = destinationAddress.takeIf { it.isNotBlank() }?.let { "Б: $it" }
+        return listOfNotNull(pickup, destination).joinToString(" · ")
+    }
+
     private fun renderActiveOrder(order: JSONObject) {
         ordersContainer.removeAllViews()
         val pickup = order.optJSONObject("pickup") ?: JSONObject()
@@ -1872,7 +1878,7 @@ class MainActivity : Activity(), LocationListener {
         val destinationLeg = status == "driverArriving" || status == "inProgress"
         activeOrderStageTitle.text = if (destinationLeg) "Пункт назначения" else "Точка посадки"
         activeOrderStageAddress.text = if (destinationLeg) destinationAddress.ifBlank { "Адрес назначения не указан" } else pickupAddress.ifBlank { "Адрес подачи не указан" }
-        activeOrderAddress.text = if (destinationLeg) destinationAddress else pickupAddress
+        activeOrderAddress = formatActiveOrderAddress(pickupAddress, destinationAddress)
         updateActiveOrderMetrics(lastGpsLocation)
 
         val card = LinearLayout(this).apply {
@@ -1889,13 +1895,13 @@ class MainActivity : Activity(), LocationListener {
         resolveOrderAddressIfMissing(order, "pickup", "pickup_address", "pickup") { address ->
             pickupAddressLabel.text = address
             if (order.optString("status") == "accepted") {
-                activeOrderAddress.text = "Подача: $address"
+                activeOrderAddress = formatActiveOrderAddress(address, destinationAddress)
             }
         }
         resolveOrderAddressIfMissing(order, "destination", "dropoff_address", "dropoff") { address ->
             destinationAddressLabel.text = "↓  $address"
             if (order.optString("status") == "driverArriving" || order.optString("status") == "inProgress") {
-                activeOrderAddress.text = "Назначение: $address"
+                activeOrderAddress = formatActiveOrderAddress(pickupAddress, address)
             }
         }
         ordersContainer.addView(card)
@@ -1994,6 +2000,7 @@ class MainActivity : Activity(), LocationListener {
 
     private fun clearActiveOrderUi() {
         stopDriverLocationUpload()
+        activeOrderAddress = ""
         currentOrderId = ""
         pendingOrderTarget = null
         tripInProgress = false
@@ -2018,6 +2025,10 @@ class MainActivity : Activity(), LocationListener {
                 }
                 dismissIncomingOrder(false)
                 currentOrderId = orderId
+                activeOrderAddress = formatActiveOrderAddress(
+                    shortOrderAddress(order, "pickup", "pickup_address"),
+                    shortOrderAddress(order, "destination", "dropoff_address")
+                )
                 startOrderPolling()
                 startDriverLocationUpload(orderId)
                 activeSectionDialog?.dismiss()
@@ -2184,6 +2195,10 @@ class MainActivity : Activity(), LocationListener {
                 val activeOrder = repository.activeDriverOrder()
                 if (activeOrder != null) {
                     currentOrderId = activeOrder.optString("id")
+                    activeOrderAddress = formatActiveOrderAddress(
+                        shortOrderAddress(activeOrder, "pickup", "pickup_address"),
+                        shortOrderAddress(activeOrder, "destination", "dropoff_address")
+                    )
                     renderActiveOrder(activeOrder)
                     navigateToActiveOrder(activeOrder)
                     startOrderPolling()
@@ -2943,10 +2958,13 @@ class MainActivity : Activity(), LocationListener {
 
     private fun updateActiveOrderMetrics(location: Location?) {
         val route = selectedRoute ?: return
-        if (currentOrderId.isBlank() || route.steps.isEmpty()) return
-        val remainingDistance = route.steps.drop(activeStepIndex).sumOf { it.distanceMeters }.coerceAtLeast(0.0)
-        val ratio = if (route.distanceMeters > 0.0) (remainingDistance / route.distanceMeters).coerceIn(0.0, 1.0) else 0.0
-        val remainingSeconds = route.durationSeconds * ratio
+        if (currentOrderId.isBlank()) return
+        val remainingDistance = if (route.steps.isNotEmpty()) {
+            route.steps.drop(activeStepIndex.coerceIn(0, route.steps.size)).sumOf { it.distanceMeters }.coerceAtLeast(0.0)
+        } else route.distanceMeters.coerceAtLeast(0.0)
+        val remainingSeconds = if (route.steps.isNotEmpty() && route.distanceMeters > 0.0) {
+            route.durationSeconds * (remainingDistance / route.distanceMeters).coerceIn(0.0, 1.0)
+        } else route.durationSeconds.coerceAtLeast(0.0)
         activeOrderTimeValue.text = "${kotlin.math.ceil(remainingSeconds / 60.0).toInt().coerceAtLeast(0)} мин"
         activeOrderDistanceValue.text = if (remainingDistance >= 1000.0) "${"%.1f".format(remainingDistance / 1000.0)} км" else "${remainingDistance.toInt()} м"
         activeOrderArrivalValue.text = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
