@@ -1,5 +1,7 @@
 package kz.baketaxi.driverapp
 
+import java.io.IOException
+
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
