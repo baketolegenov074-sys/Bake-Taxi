@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.view.View
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.HorizontalScrollView
@@ -72,6 +73,7 @@ class NativeOrderChatSession(
             orientation = LinearLayout.VERTICAL
             setPadding(14, 10, 14, 12)
             setBackgroundColor(Color.WHITE)
+            clipToPadding = false
         }
         val header = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -103,7 +105,10 @@ class NativeOrderChatSession(
         }
         root.addView(messageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val quickScroll = HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false }
+        val quickScroll = HorizontalScrollView(activity).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+        }
         val quickRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(
             "Я на месте, выходите",
@@ -115,6 +120,12 @@ class NativeOrderChatSession(
                 text = phrase
                 textSize = 11f
                 isAllCaps = false
+                setTextColor(Color.rgb(25, 75, 120))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(18).toFloat()
+                    setColor(Color.rgb(232, 241, 250))
+                }
+                setPadding(dp(12), 0, dp(12), 0)
                 setOnClickListener { send(phrase) }
             }, LinearLayout.LayoutParams(-2, 42).apply { rightMargin = 6 })
         }
@@ -128,9 +139,9 @@ class NativeOrderChatSession(
         input = EditText(activity).apply {
             hint = "Сообщение пассажиру"
             minLines = 1
-            maxLines = 3
+            maxLines = 2
             textSize = 14f
-            imeOptions = EditorInfo.IME_ACTION_SEND
+            imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEND) {
                     send(text?.toString().orEmpty())
@@ -138,7 +149,7 @@ class NativeOrderChatSession(
                 } else false
             }
         }
-        compose.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        compose.addView(input, LinearLayout.LayoutParams(0, dp(54), 1f))
         compose.addView(Button(activity).apply {
             text = "➤ Отправить"
             textSize = 13f
@@ -151,8 +162,8 @@ class NativeOrderChatSession(
             minWidth = 0
             setPadding(12, 0, 12, 0)
             setOnClickListener { send(input?.text?.toString().orEmpty()) }
-        }, LinearLayout.LayoutParams(-2, 48).apply { leftMargin = 6 })
-        root.addView(compose)
+        }, LinearLayout.LayoutParams(dp(124), dp(52)).apply { leftMargin = dp(6) })
+        root.addView(compose, LinearLayout.LayoutParams(-1, dp(60)))
 
         dialog = Dialog(activity).apply {
             setContentView(root)
@@ -164,13 +175,20 @@ class NativeOrderChatSession(
             }
             show()
             window?.setBackgroundDrawableResource(android.R.color.transparent)
+            window?.setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+            )
             window?.setLayout(
                 (activity.resources.displayMetrics.widthPixels * 0.94f).toInt(),
-                (activity.resources.displayMetrics.heightPixels * 0.72f).toInt()
+                (activity.resources.displayMetrics.heightPixels * 0.84f).toInt()
             )
         }
         renderMessages()
     }
+
+    private fun dp(value: Int): Int =
+        (value * activity.resources.displayMetrics.density).toInt()
 
     private fun connect() {
         if (closed || joining || socket != null) return
