@@ -8,6 +8,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -60,26 +62,191 @@ class NativeSupabaseRepository(private val context: Context) {
         id
     }
 
-    suspend fun setPresence(isOnline: Boolean, services: Set<String>) = withContext(Dispatchers.IO) {
+    suspend fun setPresence(
+        isOnline: Boolean,
+        services: Set<String>,
+        location: android.location.Location? = null
+    ) = withContext(Dispatchers.IO) {
         val id = ensureAnonymousSession()
-        val query = "/rest/v1/taxi_drivers?user_id=eq.$id&select=approval_status"
+        val query = "/rest/v1/taxi_drivers?user_id=eq.$id&select=user_id,approval_status"
         val existing = JSONArray(execute(authRequest(query).get().build()))
         val serviceArray = JSONArray(services.toList())
-        val payload = JSONObject()
-            .put("approval_status", "approved")
-            .put("is_online", isOnline)
-            .put("services", serviceArray)
+
+        // Keep the existing driver registration path, but let the server RPC
+        // own online state and coordinates instead of writing them directly.
         if (existing.length() == 0) {
-            payload.put("user_id", id)
+            val payload = JSONObject()
+                .put("user_id", id)
+                .put("approval_status", "approved")
+                .put("is_online", false)
+                .put("services", serviceArray)
             execute(authRequest("/rest/v1/taxi_drivers")
                 .header("Prefer", "return=minimal")
                 .post(payload.toString().toRequestBody(JSON)).build())
         } else {
-            payload.put("updated_at", java.time.Instant.now().toString())
+            val payload = JSONObject()
+                .put("services", serviceArray)
+                .put("updated_at", java.time.Instant.now().toString())
             execute(authRequest(query)
                 .header("Prefer", "return=minimal")
                 .patch(payload.toString().toRequestBody(JSON)).build())
         }
+
+        val fix = location
+        if (isOnline && (fix == null ||
+                !fix.latitude.isFinite() || fix.latitude !in -90.0..90.0 ||
+                !fix.longitude.isFinite() || fix.longitude !in -180.0..180.0)) {
+            throw IOException("Для выхода на линию нужны корректные координаты GPS")
+        }
+        val bearing = if (fix?.hasBearing() == true) {
+            ((fix.bearing % 360f) + 360f) % 360f
+        } else 0f
+        rpc(
+            "taxi_update_driver_presence_location",
+            JSONObject()
+                .put("p_is_online", isOnline)
+                .put("p_driver_lat", if (isOnline) fix!!.latitude else JSONObject.NULL)
+                .put("p_driver_lon", if (isOnline) fix!!.longitude else JSONObject.NULL)
+                .put("p_driver_bearing", if (isOnline) bearing.toDouble() else JSONObject.NULL)
+        )
+    }
+
+    suspend fun driverProfile(): JSONObject? = withContext(Dispatchers.IO) {
+        val id = ensureAnonymousSession()
+        val path = "/rest/v1/taxi_drivers?user_id=eq.$id&select=driver_name,driver_phone,vehicle_make,vehicle_color,vehicle_plate&limit=1"
+        val rows = JSONArray(execute(authRequest(path).get().build()))
+        if (rows.length() == 0) null else rows.getJSONObject(0)
+    }
+
+    suspend fun saveDriverProfile(
+        name: String,
+        phone: String,
+        vehicleMake: String,
+        vehicleColor: String,
+        vehiclePlate: String
+    ) = withContext(Dispatchers.IO) {
+        val id = ensureAnonymousSession()
+        val query = "/rest/v1/taxi_drivers?user_id=eq.$id"
+        val existing = JSONArray(execute(authRequest(query + "&select=user_id").get().build()))
+        if (existing.length() == 0) {
+            throw IOException("Профиль водителя ещё не создан. Сначала активируйте профиль на линии.")
+        }
+        val payload = JSONObject()
+            .put("driver_name", name.trim())
+            .put("driver_phone", phone.trim())
+            .put("vehicle_make", vehicleMake.trim())
+            .put("vehicle_color", vehicleColor.trim())
+            .put("vehicle_plate", vehiclePlate.trim())
+            .put("updated_at", java.time.Instant.now().toString())
+        execute(authRequest(query)
+            .header("Prefer", "return=minimal")
+            .patch(payload.toString().toRequestBody(JSON)).build())
+    }
+
+    suspend fun fetchOrderMessages(orderId: String): JSONArray = withContext(Dispatchers.IO) {
+        ensureAnonymousSession()
+        val safeId = java.net.URLEncoder.encode(orderId, "UTF-8")
+        val path = "/rest/v1/taxi_order_messages?order_id=eq.$safeId&select=id,order_id,sender_id,body,created_at&order=id.asc&limit=250"
+        JSONArray(execute(authRequest(path).get().build()))
+    }
+
+    suspend fun sendOrderMessage(orderId: String, body: String): JSONObject = withContext(Dispatchers.IO) {
+        val sender = ensureAnonymousSession()
+        val message = body.trim()
+        if (message.isEmpty() || message.length > 1000) {
+            throw IOException("Сообщение должно содержать от 1 до 1000 символов")
+        }
+        val payload = JSONObject()
+            .put("order_id", orderId)
+            .put("sender_id", sender)
+            .put("body", message)
+        val response = execute(authRequest("/rest/v1/taxi_order_messages")
+            .header("Prefer", "return=representation")
+            .post(payload.toString().toRequestBody(JSON)).build())
+        val rows = JSONArray(response)
+        if (rows.length() == 0) throw IOException("Supabase не подтвердил отправку сообщения")
+        rows.getJSONObject(0)
+    }
+
+    suspend fun subscribeOrderMessages(
+        orderId: String,
+        onMessage: (JSONObject) -> Unit,
+        onStatus: (Boolean, String) -> Unit
+    ): WebSocket = withContext(Dispatchers.IO) {
+        ensureAnonymousSession()
+        val token = accessToken ?: throw IOException("Нет токена авторизации Supabase")
+        val topic = "realtime:public:taxi_order_messages"
+        val changes = JSONArray().put(
+            JSONObject()
+                .put("event", "INSERT")
+                .put("schema", "public")
+                .put("table", "taxi_order_messages")
+                .put("filter", "order_id=eq.$orderId")
+        )
+        val config = JSONObject()
+            .put("broadcast", JSONObject().put("ack", false).put("self", false))
+            .put("presence", JSONObject().put("enabled", false).put("key", ""))
+            .put("postgres_changes", changes)
+            .put("private", false)
+        val join = JSONObject()
+            .put("topic", topic)
+            .put("event", "phx_join")
+            .put("payload", JSONObject().put("config", config).put("access_token", token))
+            .put("ref", "1")
+            .put("join_ref", "1")
+        val request = Request.Builder()
+            .url("$BASE/realtime/v1/websocket?apikey=$PUBLISHABLE_KEY&vsn=1.0.0")
+            .build()
+        http.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                webSocket.send(join.toString())
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                runCatching {
+                    val envelope = JSONObject(text)
+                    when (envelope.optString("event")) {
+                        "phx_reply" -> {
+                            val payload = envelope.optJSONObject("payload") ?: JSONObject()
+                            val status = payload.optString("status")
+                            if (status == "ok") onStatus(true, "Realtime подключён")
+                            else if (status == "error") onStatus(false, payload.optJSONObject("response")?.toString() ?: "Realtime отказал в подписке")
+                        }
+                        "system" -> {
+                            val payload = envelope.optJSONObject("payload") ?: JSONObject()
+                            if (payload.optString("extension") == "postgres_changes") {
+                                val ok = payload.optString("status") == "ok"
+                                onStatus(ok, payload.optString("message"))
+                            }
+                        }
+                        "postgres_changes" -> {
+                            val data = envelope.optJSONObject("payload")?.optJSONObject("data") ?: return
+                            val record = data.optJSONObject("record") ?: return
+                            if (record.optString("order_id") == orderId) onMessage(record)
+                        }
+                    }
+                }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) {
+                onStatus(false, t.message ?: "Соединение чата потеряно")
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                onStatus(false, reason.ifBlank { "Соединение чата закрыто" })
+            }
+        })
+    }
+
+    fun sendRealtimeHeartbeat(socket: WebSocket) {
+        socket.send(
+            JSONObject()
+                .put("topic", "phoenix")
+                .put("event", "heartbeat")
+                .put("payload", JSONObject())
+                .put("ref", System.currentTimeMillis().toString())
+                .toString()
+        )
     }
 
     suspend fun availableOrders(services: Set<String>): JSONArray = withContext(Dispatchers.IO) {

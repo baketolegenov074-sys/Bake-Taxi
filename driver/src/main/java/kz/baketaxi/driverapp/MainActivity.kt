@@ -161,6 +161,8 @@ class MainActivity : ComponentActivity(), LocationListener {
     private lateinit var activeOrderDistanceValue: TextView
     private lateinit var activeOrderArrivalValue: TextView
     private var activeOrderPhone: String = ""
+    private var activeOrderChatButton: Button? = null
+    private var orderChatSession: NativeOrderChatSession? = null
     private var followGps = true
     private var activeSectionDialog: Dialog? = null
     private var compassControl: TextView? = null
@@ -654,15 +656,18 @@ class MainActivity : ComponentActivity(), LocationListener {
                 else Toast.makeText(this@MainActivity, "Телефон пассажира не указан", Toast.LENGTH_SHORT).show()
             }
         }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(7) })
-        contactRow.addView(Button(this).apply {
+        val chatButton = Button(this).apply {
             text = "Чат"; isAllCaps = false; textSize = 12f; minHeight = dp(38); minWidth = 0
             setPadding(dp(2), 0, dp(2), 0)
             setTextColor(navy); background = panel(Color.rgb(239,244,250), 12)
             setOnClickListener {
-                if (activeOrderPhone.isNotBlank()) startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:$activeOrderPhone")))
-                else Toast.makeText(this@MainActivity, "Телефон пассажира не указан", Toast.LENGTH_SHORT).show()
+                val session = orderChatSession
+                if (session != null) session.show()
+                else Toast.makeText(this@MainActivity, "Чат появится после подключения активного заказа", Toast.LENGTH_SHORT).show()
             }
-        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        }
+        activeOrderChatButton = chatButton
+        contactRow.addView(chatButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
         contactRow.addView(Button(this).apply {
             text = "Весь маршрут"; isAllCaps = false; textSize = 10f; minHeight = dp(38); minWidth = 0
             setPadding(dp(1), 0, dp(1), 0)
@@ -811,7 +816,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 card("Статус водителя", if (online) "На линии · принимаете заказы" else "Не на линии")
                 card("Услуги и тарифы", activeServices.mapNotNull { serviceLabels[it] }
                     .ifEmpty { listOf("Тарифы не выбраны") }.joinToString(" · ")) { showServicesDialog() }
-                card("Автомобиль и документы", "Данные автомобиля · подключение профиля ожидается")
+                card("Автомобиль и документы", "Имя, телефон и данные машины для пассажира") { editDriverProfile() }
                 card("Навигация", "Выбран: " + when (navigator) {
                     "2gis" -> "2ГИС"
                     "yandex" -> "Яндекс Навигатор"
@@ -870,7 +875,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             .setNegativeButton("ОТМЕНА", null)
             .setPositiveButton("ВЫЙТИ") { _, _ ->
                 screenScope.launch {
-                    runCatching { repository.setPresence(false, emptySet()) }
+                    runCatching { repository.setPresence(false, emptySet(), null) }
                     online = false
                     presenceSynced = false
                     polling = false
@@ -1426,7 +1431,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         onlineButton.isEnabled = false
         screenScope.launch {
             try {
-                repository.setPresence(next, activeServices)
+                val fix = if (next) lastRoadSnappedLocation?.let { Location(it) } ?: lastGpsLocation?.let { Location(it) } else null
+                repository.setPresence(next, activeServices, fix)
                 online = next
                 presenceSynced = next
                 prefs.edit().putBoolean("online", online).apply()
@@ -1449,6 +1455,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 val active = repository.activeDriverOrder()
                 if (active != null) {
                     currentOrderId = active.optString("id")
+                    startOrderChatSession(currentOrderId)
                     startOrderPolling()
                     startDriverLocationUpload(currentOrderId)
                     dismissIncomingOrder(false)
@@ -1935,6 +1942,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         activeOrderPhone = listOf("passenger_phone", "customer_phone", "phone").firstNotNullOfOrNull { key ->
             order.optString(key).takeIf { it.isNotBlank() && it != "null" }
         }.orEmpty()
+        activeOrderChatButton?.text = "Чат"
         activeOrderStageIcon.text = if (status == "inProgress") "В" else "А"
         val destinationLeg = status == "driverArriving" || status == "inProgress"
         activeOrderStageTitle.text = if (destinationLeg) "Пункт назначения" else "Точка посадки"
@@ -1948,6 +1956,9 @@ class MainActivity : ComponentActivity(), LocationListener {
             background = panel(Color.rgb(246, 248, 251), 18)
         }
         card.addView(text("АКТИВНЫЙ ЗАКАЗ", 11f, muted, true))
+        order.optString("passenger_name").takeIf { it.isNotBlank() && it != "null" }?.let {
+            card.addView(text("Пассажир: $it", 13f, navy, true))
+        }
         val pickupAddressLabel = text(pickupAddress.ifBlank { "Адрес подачи не указан" }, 13f, navy, true)
         val destinationAddressLabel = text("↓  ${destinationAddress.ifBlank { "Адрес назначения не указан" }}", 12f, ink, false)
         card.addView(pickupAddressLabel)
@@ -2063,6 +2074,8 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     private fun clearActiveOrderUi() {
         stopDriverLocationUpload()
+        orderChatSession?.close()
+        orderChatSession = null
         activeOrderAddress = ""
         activeOrderPickupAddress = ""
         activeOrderDestinationAddress = ""
@@ -2098,6 +2111,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 }
                 dismissIncomingOrder(false)
                 currentOrderId = orderId
+                startOrderChatSession(orderId)
                 updateActiveOrderAddresses(
                     shortOrderAddress(order, "pickup", "pickup_address"),
                     shortOrderAddress(order, "destination", "dropoff_address")
@@ -2175,6 +2189,8 @@ class MainActivity : ComponentActivity(), LocationListener {
                 if (next == "completed") {
                     val amount = result.optInt("price_kzt", 0)
                     stopDriverLocationUpload()
+                    orderChatSession?.close()
+                    orderChatSession = null
                     currentOrderId = ""
                     pendingOrderTarget = null
                     tripInProgress = false
@@ -2268,6 +2284,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 val activeOrder = repository.activeDriverOrder()
                 if (activeOrder != null) {
                     currentOrderId = activeOrder.optString("id")
+                    startOrderChatSession(currentOrderId)
                     updateActiveOrderAddresses(
                         shortOrderAddress(activeOrder, "pickup", "pickup_address"),
                         shortOrderAddress(activeOrder, "destination", "dropoff_address")
@@ -2280,7 +2297,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
                     online=true;updateTripChrome();startLocationUpdates()
                     val fix=awaitFreshGpsFix()
-                    if(fix!=null){repository.setPresence(true,activeServices);presenceSynced=true;startOrderPolling();refreshOrders(false);refreshDriverBalance()}
+                    if(fix!=null){repository.setPresence(true,activeServices,fix);presenceSynced=true;startOrderPolling();refreshOrders(false);refreshDriverBalance()}
                     else Toast.makeText(this@MainActivity,"На линии · ожидается точный GPS",Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
@@ -2291,7 +2308,10 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     private fun updatePresence(value: Boolean) {
         screenScope.launch {
-            try { repository.setPresence(value, activeServices) }
+            try {
+                val fix = if (value) lastRoadSnappedLocation?.let { Location(it) } ?: lastGpsLocation?.let { Location(it) } else null
+                repository.setPresence(value, activeServices, fix)
+            }
             catch (error: Exception) { Toast.makeText(this@MainActivity, error.message ?: "Ошибка тарифов", Toast.LENGTH_LONG).show() }
         }
     }
@@ -2330,6 +2350,23 @@ class MainActivity : ComponentActivity(), LocationListener {
                     refreshOrders(false)
                 } else {
                     polling = false
+                }
+            }
+        }
+        screenScope.launch {
+            while (isActive) {
+                delay(3_000L)
+                if (!online) continue
+                val now = System.currentTimeMillis()
+                val fix = lastRoadSnappedLocation?.let { Location(it) }
+                    ?.takeIf { now - it.time in 0..12_000L }
+                    ?: lastGpsLocation?.let { Location(it) }?.takeIf { now - it.time in 0..15_000L }
+                    ?: continue
+                try {
+                    repository.setPresence(true, activeServices, fix)
+                    presenceSynced = true
+                } catch (_: Exception) {
+                    // Retry on the next three-second tick; do not interrupt navigation.
                 }
             }
         }
@@ -2906,6 +2943,70 @@ class MainActivity : ComponentActivity(), LocationListener {
             .setNegativeButton("ЗАКРЫТЬ", null)
             .show()
     }
+    private fun editDriverProfile() {
+        screenScope.launch {
+            val profile = try {
+                repository.driverProfile()
+            } catch (error: Exception) {
+                Toast.makeText(this@MainActivity, error.message ?: "Не удалось загрузить профиль", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            fun field(hintText: String, value: String): EditText = EditText(this@MainActivity).apply {
+                hint = hintText
+                setSingleLine(true)
+                setText(value)
+                textSize = 15f
+            }
+            val name = field("Имя водителя", profile?.optString("driver_name").orEmpty())
+            val phone = field("Телефон водителя", profile?.optString("driver_phone").orEmpty())
+            val make = field("Марка / модель автомобиля", profile?.optString("vehicle_make").orEmpty())
+            val color = field("Цвет автомобиля", profile?.optString("vehicle_color").orEmpty())
+            val plate = field("Государственный номер", profile?.optString("vehicle_plate").orEmpty())
+            val content = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(18), dp(8), dp(18), dp(4))
+                addView(name); addView(phone); addView(make); addView(color); addView(plate)
+            }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Профиль водителя")
+                .setMessage("Эти данные увидит пассажир после принятия заказа.")
+                .setView(content)
+                .setNegativeButton("ОТМЕНА", null)
+                .setPositiveButton("СОХРАНИТЬ") { _, _ ->
+                    screenScope.launch {
+                        try {
+                            repository.saveDriverProfile(
+                                name.text.toString(), phone.text.toString(), make.text.toString(),
+                                color.text.toString(), plate.text.toString()
+                            )
+                            Toast.makeText(this@MainActivity, "Данные профиля сохранены", Toast.LENGTH_SHORT).show()
+                        } catch (error: Exception) {
+                            Toast.makeText(this@MainActivity, error.message ?: "Не удалось сохранить профиль", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.show()
+        }
+    }
+
+    private fun startOrderChatSession(orderId: String) {
+        if (orderId.isBlank() || orderChatSession?.orderId == orderId) return
+        orderChatSession?.close()
+        orderChatSession = NativeOrderChatSession(
+            this,
+            repository,
+            orderId,
+            onPassengerMessage = { message ->
+                if (message.optString("sender_id") != repository.userId) {
+                    activeOrderChatButton?.text = "Чат •"
+                    orderAlertTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 450)
+                    val body = message.optString("body").take(90)
+                    Toast.makeText(this, "Сообщение от пассажира: $body", Toast.LENGTH_LONG).show()
+                }
+            },
+            onOpened = { activeOrderChatButton?.text = "Чат" }
+        ).also { it.start() }
+    }
+
     private fun serviceLabel(service: String) = when (service) {
         "cityTaxi" -> "Городское такси"
         "intercity" -> "Межгород"
@@ -3402,5 +3503,5 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
-    override fun onDestroy() { polling = false; stopDriverLocationUpload(); dismissIncomingOrder(false); navigationVoice?.release(); navigationVoice = null; navigationManager.close(); if (::mapEngine.isInitialized) mapEngine.dispose(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; if (locationReceiverRegistered) unregisterReceiver(driverLocationReceiver); if (!(online || isGuidanceActive || currentOrderId.isNotBlank())) stopService(Intent(this, DriverForegroundService::class.java)); orderAlertTone.release(); mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { polling = false; stopDriverLocationUpload(); orderChatSession?.close(); orderChatSession = null; dismissIncomingOrder(false); navigationVoice?.release(); navigationVoice = null; navigationManager.close(); if (::mapEngine.isInitialized) mapEngine.dispose(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; if (locationReceiverRegistered) unregisterReceiver(driverLocationReceiver); if (!(online || isGuidanceActive || currentOrderId.isNotBlank())) stopService(Intent(this, DriverForegroundService::class.java)); orderAlertTone.release(); mapView.onDestroy(); super.onDestroy() }
 }
