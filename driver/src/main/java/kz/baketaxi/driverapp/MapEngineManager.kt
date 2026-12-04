@@ -146,7 +146,6 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   val previousPosition = gpsAnchor ?: displayedGps
   if (previousPosition != null && location.speed < 0.833f &&
       distanceMeters(previousPosition.latitude, previousPosition.longitude, target.latitude, target.longitude) < 2.0) return
-  trimRouteBehind(target.latitude, target.longitude)
   val fixElapsed=if(location.elapsedRealtimeNanos>0L) location.elapsedRealtimeNanos/1_000_000L else now
   if(fixElapsed<lastAcceptedFixElapsedMs ||
      (fixElapsed==lastAcceptedFixElapsedMs && priority<=lastAcceptedFixPriority)) return
@@ -183,6 +182,8 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   followCourseUp=followCamera && isFollowMode
   lastAcceptedFixElapsedMs=fixElapsed
   lastAcceptedFixPriority=priority
+  // Only accepted, chronologically newer GPS fixes may advance the route cursor.
+  trimRouteBehind(target.latitude, target.longitude)
   if(displayedGps==null) displayedGps=current
   startFrameLoop()
  }
@@ -211,7 +212,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   if(!styleReady) return
   val position=positionAt(now)?:return
   displayedGps=position
-  if (now - lastArrowGeoJsonUpdateAt >= 500L) {
+  if (now - lastArrowGeoJsonUpdateAt >= 100L) {
    setGpsPoint(position, displayedBearing)
    lastArrowGeoJsonUpdateAt = now
   }
@@ -399,7 +400,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  private fun trimRouteBehind(latitude:Double,longitude:Double){
   if(activeRoutePoints.size<2) return
   val now = SystemClock.elapsedRealtime()
-  if (lastRouteGeometryUpdateAt > 0L && now - lastRouteGeometryUpdateAt < 1_000L) return
+  if (lastRouteGeometryUpdateAt > 0L && now - lastRouteGeometryUpdateAt < 400L) return
   lastRouteGeometryUpdateAt = now
   val firstSegment=routeProgressSegmentIndex.coerceIn(0,activeRoutePoints.lastIndex-1)
   val cosLat=kotlin.math.cos(Math.toRadians(latitude)).coerceAtLeast(0.01)
@@ -423,10 +424,10 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    a.longitude()+(b.longitude()-a.longitude())*bestT,
    a.latitude()+(b.latitude()-a.latitude())*bestT
   )
-  // Redraw only the current position and the remaining forward route.
+  // Start the visible route exactly on its projected road position.
+  // Do not prepend raw GPS coordinates: that leaves a short detached tail behind the car.
   val remaining=ArrayList<Point>()
-  remaining.add(Point.fromLngLat(longitude,latitude))
-  if(bestDistance>1.0) remaining.add(projection)
+  remaining.add(projection)
   for(i in bestIndex+1 until activeRoutePoints.size) remaining.add(activeRoutePoints[i])
   if(remaining.size<2) remaining.add(activeRoutePoints.last())
   map?.getStyle{style->style.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(LineString.fromLngLats(remaining))}
