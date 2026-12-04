@@ -18,7 +18,10 @@ import android.view.inputmethod.EditorInfo
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.location.Location
 import android.location.LocationListener
@@ -210,6 +213,8 @@ class MainActivity : ComponentActivity(), LocationListener {
     private val nearbyTripDistanceLabels = mutableMapOf<String, TextView>()
     private var hasLoadedAvailableOrders = false
     private val orderAlertTone = ToneGenerator(AudioManager.STREAM_ALARM, 100)
+    private var incomingOrderRingtone: Ringtone? = null
+    private var incomingOrderSoundJob: Job? = null
     private lateinit var searchInput: AutoCompleteTextView
     private var mapSearchRow: LinearLayout? = null
     private var searchSuggestionsPanel: LinearLayout? = null
@@ -1790,16 +1795,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             setMargins(dp(12), dp(60), dp(12), dp(82))
         })
 
-        orderAlertTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 1800)
-        val voiceText = buildString {
-            append("Новый заказ. Подача: ")
-            append(pickupAddress.ifBlank { "адрес не указан" })
-            append(". Назначение: ")
-            append(destinationAddress.ifBlank { "адрес не указан" })
-            if (price > 0) append(". Сумма: $price тенге")
-            append(". Примите заказ за пятнадцать секунд.")
-        }
-        navigationVoice?.speak(voiceText)
+        startIncomingOrderSound(orderId)
         resolveOrderAddressIfMissing(order, "pickup", "pickup_address", "pickup") { address ->
             if (incomingOrderId == orderId) pickupAddressLabel.text = address
         }
@@ -1807,6 +1803,39 @@ class MainActivity : ComponentActivity(), LocationListener {
             if (incomingOrderId == orderId) destinationAddressLabel.text = address
         }
         startIncomingOrderCountdown(orderId)
+    }
+
+    private fun startIncomingOrderSound(orderId: String) {
+        stopIncomingOrderSound()
+        val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            ?: return
+        val ringtone = runCatching {
+            RingtoneManager.getRingtone(applicationContext, ringtoneUri)
+        }.getOrNull() ?: return
+        runCatching {
+            ringtone.audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        }
+        incomingOrderRingtone = ringtone
+        incomingOrderSoundJob = screenScope.launch {
+            while (isActive && incomingOrderId == orderId && incomingOrderCard != null) {
+                runCatching { if (!ringtone.isPlaying) ringtone.play() }
+                delay(2600L)
+                runCatching { ringtone.stop() }
+                if (incomingOrderId != orderId || incomingOrderCard == null) break
+                delay(400L)
+            }
+        }
+    }
+
+    private fun stopIncomingOrderSound() {
+        incomingOrderSoundJob?.cancel()
+        incomingOrderSoundJob = null
+        incomingOrderRingtone?.let { ringtone -> runCatching { ringtone.stop() } }
+        incomingOrderRingtone = null
     }
 
     private fun startIncomingOrderCountdown(orderId: String) {
@@ -1826,6 +1855,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun dismissIncomingOrder(markSkipped: Boolean) {
+        stopIncomingOrderSound()
         val id = incomingOrderId
         if (markSkipped && id.isNotBlank()) skippedOrderIds.add(id)
         incomingOrderCountdownJob?.cancel()
@@ -2054,6 +2084,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun acceptOrder(orderId: String, button: Button) {
         if (currentOrderId.isNotBlank()) return
         button.isEnabled = false
+        stopIncomingOrderSound()
         incomingOrderCountdownJob?.cancel()
         screenScope.launch {
             try {
