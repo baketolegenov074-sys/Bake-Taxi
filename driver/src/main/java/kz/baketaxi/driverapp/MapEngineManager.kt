@@ -60,10 +60,6 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  var map:MapLibreMap?=null;private set
  var onAlternativeRouteTap: ((Int)->Unit)? = null
  private val http=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
- private var lastPoiLoad=0L
- @Volatile private var poiLoadInFlight=false
- private var lastPoiLoadElapsedMs=0L
- private var lastPoiLoadCenter:LatLng?=null
  private var displayedGps: LatLng? = null
  private var displayedBearing: Float = 0f
  private var smoothBearing: Float? = null
@@ -76,7 +72,11 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   cameraFocusShiftCoefficient = value.coerceIn(0.0, 100.0)
  }
 
+ var isFollowMode = true
+  private set
  private var followCourseUp = false
+ private var lastArrowGeoJsonUpdateAt = 0L
+ private var lastRouteGeometryUpdateAt = 0L
  private var gpsAnchor: LatLng? = null
  private var gpsAnchorElapsedMs = 0L
  private var gpsFixIntervalMs = 1_000L
@@ -121,6 +121,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    }
    m.setStyle(Style.Builder().fromUri(STYLE_URL)){s->
     styleReady=false
+    s.layers.filterIsInstance<FillExtrusionLayer>().forEach { layer -> s.removeLayer(layer) }
     addLayers(s)
     gpsSource=s.getSourceAs<GeoJsonSource>("gps-position-source")
     styleReady=true
@@ -137,13 +138,15 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   // Road-correlated fixes take priority over a raw GPS fix with the same timestamp.
   val target=roadSnap?.let { LatLng(it.latitude,it.longitude) }
       ?: LatLng(location.latitude,location.longitude)
-  // Apply trimming to the road-snapped marker too, not only raw GPS updates.
-  trimRouteBehind(target.latitude,target.longitude)
   acceptGpsFix(location,target,followCourseUp,if(roadSnap!=null) 1 else 0)
  }
 
  private fun acceptGpsFix(location:android.location.Location,target:LatLng,followCamera:Boolean,priority:Int){
   val now=SystemClock.elapsedRealtime()
+  val previousPosition = gpsAnchor ?: displayedGps
+  if (previousPosition != null && location.speed < 0.833f &&
+      distanceMeters(previousPosition.latitude, previousPosition.longitude, target.latitude, target.longitude) < 2.0) return
+  trimRouteBehind(target.latitude, target.longitude)
   val fixElapsed=if(location.elapsedRealtimeNanos>0L) location.elapsedRealtimeNanos/1_000_000L else now
   if(fixElapsed<lastAcceptedFixElapsedMs ||
      (fixElapsed==lastAcceptedFixElapsedMs && priority<=lastAcceptedFixPriority)) return
@@ -176,7 +179,8 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    displayedBearing=normalized
    smoothBearing=normalized
   }
-  followCourseUp=followCamera
+  if (followCamera) isFollowMode = true
+  followCourseUp=followCamera && isFollowMode
   lastAcceptedFixElapsedMs=fixElapsed
   lastAcceptedFixPriority=priority
   if(displayedGps==null) displayedGps=current
@@ -207,8 +211,11 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   if(!styleReady) return
   val position=positionAt(now)?:return
   displayedGps=position
-  setGpsPoint(position,displayedBearing)
-  if(followCourseUp){
+  if (now - lastArrowGeoJsonUpdateAt >= 500L) {
+   setGpsPoint(position, displayedBearing)
+   lastArrowGeoJsonUpdateAt = now
+  }
+  if(followCourseUp && isFollowMode){
    val m=map?:return
    // Backward focus offset raises the vehicle glyph above the bottom action card.
    val currentZoom = 17.0
@@ -245,12 +252,41 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  }
 
  fun centerOnGps(position:LatLng){
+  isFollowMode = true
+  followCourseUp = true
   pendingGpsCamera=position
   val currentMap=map
   if(styleReady && currentMap!=null){
-   currentMap.moveCamera(CameraUpdateFactory.newLatLngZoom(position,16.5))
+   val camera = currentMap.cameraPosition
+   currentMap.cancelTransitions()
+   currentMap.animateCamera(CameraUpdateFactory.newCameraPosition(
+    CameraPosition.Builder().target(position).zoom(maxOf(camera.zoom, 16.5))
+     .tilt(camera.tilt).bearing(camera.bearing).build()
+   ), 500)
    pendingGpsCamera=null
   }
+ }
+
+ fun onUserGesture(){
+  isFollowMode = false
+  followCourseUp = false
+  map?.cancelTransitions()
+  stopFrameLoop()
+ }
+
+ fun setManualCameraMode(){
+  isFollowMode = false
+  followCourseUp = false
+  map?.cancelTransitions()
+ }
+
+ fun zoomBy(delta: Double){
+  val currentMap = map ?: return
+  setManualCameraMode()
+  currentMap.animateCamera(
+   if (delta > 0) CameraUpdateFactory.zoomIn() else CameraUpdateFactory.zoomOut(),
+   180
+  )
  }
  private fun setGpsPoint(position:LatLng,bearing:Float){
   if(!styleReady) return
@@ -314,7 +350,6 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  /** Course-Up: the vehicle glyph stays screen-up; the map rotates underneath it. */
  fun updateCourseUp(location:android.location.Location,enabled:Boolean,positionOverride:LatLng?=null){
   val position=positionOverride?:LatLng(location.latitude,location.longitude)
-  trimRouteBehind(position.latitude,position.longitude)
   if(!enabled){
    followCourseUp=false
    acceptGpsFix(location,position,false,0)
@@ -363,6 +398,9 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  
  private fun trimRouteBehind(latitude:Double,longitude:Double){
   if(activeRoutePoints.size<2) return
+  val now = SystemClock.elapsedRealtime()
+  if (lastRouteGeometryUpdateAt > 0L && now - lastRouteGeometryUpdateAt < 1_000L) return
+  lastRouteGeometryUpdateAt = now
   val firstSegment=routeProgressSegmentIndex.coerceIn(0,activeRoutePoints.lastIndex-1)
   val cosLat=kotlin.math.cos(Math.toRadians(latitude)).coerceAtLeast(0.01)
   var bestDistance=Double.MAX_VALUE;var bestIndex=firstSegment;var bestT=0.0
@@ -464,74 +502,13 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
     iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_VIEWPORT),iconAnchor(Property.ICON_ANCHOR_CENTER),
     iconAllowOverlap(true),iconIgnorePlacement(true)
    )
-   if (s.getLayer("building-3d") != null) s.addLayerBelow(gpsArrowLayer, "building-3d")
-   else s.addLayer(gpsArrowLayer)
+   s.addLayer(gpsArrowLayer)
   }
   s.addSource(GeoJsonSource("sim-marker-source"));s.addLayer(CircleLayer("sim-marker-layer","sim-marker-source").withProperties(circleColor(Color.parseColor("#FF9800")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   s.addSource(GeoJsonSource("osm-parking-source"))
   val p=CircleLayer("osm-parking-circles","osm-parking-source").withProperties(circleColor(Color.parseColor("#1565C0")),circleRadius(7f),circleStrokeColor(Color.WHITE),circleStrokeWidth(1.5f));p.setMinZoom(14f);s.addLayer(p)
   val pt=SymbolLayer("osm-parking-labels","osm-parking-source").withProperties(textField("P"),textSize(10f),textColor(Color.WHITE),textIgnorePlacement(true),textAllowOverlap(true));pt.setMinZoom(14f);s.addLayer(pt)
  }
- private fun loadOsmFeaturesIfNeeded(){
-  val center=displayedGps ?: map?.cameraPosition?.target ?: return
-  requestOsmFeaturesAround(center)
- }
-
- // Load a moving search window around the vehicle, not only the visible map viewport.
- // This keeps warning data available while Course-Up continuously moves the camera.
- private fun requestOsmFeaturesAround(center:LatLng){
-  val now=SystemClock.elapsedRealtime()
-  val previous=lastPoiLoadCenter
-  val moved=previous?.let{distanceMeters(it.latitude,it.longitude,center.latitude,center.longitude)}?:Double.MAX_VALUE
-  if(poiLoadInFlight || (lastPoiLoadElapsedMs>0L && now-lastPoiLoadElapsedMs<20_000L && moved<250.0)) return
-  val south=center.latitude-0.025
-  val north=center.latitude+0.025
-  val longitudeSpan=(0.025/kotlin.math.cos(Math.toRadians(center.latitude)).coerceAtLeast(0.2)).coerceAtMost(0.06)
-  val west=center.longitude-longitudeSpan
-  val east=center.longitude+longitudeSpan
-  lastPoiLoadElapsedMs=now
-  lastPoiLoadCenter=center
-  poiLoadInFlight=true
-  scope.launch(Dispatchers.IO){
-   try{
-    val q="[out:json][timeout:25];nwr[\"amenity\"=\"parking\"]($south,$west,$north,$east);out center;"
-    val body="data="+URLEncoder.encode(q,"UTF-8")
-    http.newCall(Request.Builder()
-     .url("https://overpass-api.de/api/interpreter")
-     .post(body.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
-     .header("User-Agent","BAKE-Taxi-Driver/1.0")
-     .build()).execute().use{response->
-      if(!response.isSuccessful) error("Overpass HTTP ${response.code}")
-      val arr=JSONObject(response.body?.string()?: "{}").optJSONArray("elements")
-       ?: error("Overpass response has no elements")
-      val parking=LinkedHashMap<String,Feature>()
-      for(i in 0 until arr.length()){
-       val item=arr.optJSONObject(i)?:continue
-       val tags=item.optJSONObject("tags")?:JSONObject()
-       val centerObject=item.optJSONObject("center")
-       val lat=if(item.has("lat")) item.optDouble("lat",Double.NaN) else centerObject?.optDouble("lat",Double.NaN)?:Double.NaN
-       val lon=if(item.has("lon")) item.optDouble("lon",Double.NaN) else centerObject?.optDouble("lon",Double.NaN)?:Double.NaN
-       if(!lat.isFinite() || !lon.isFinite()) continue
-       val id=item.optString("type","osm")+":"+item.optString("id","$lat,$lon")
-       fun feature()=Feature.fromGeometry(Point.fromLngLat(lon,lat))
-       if(tags.optString("amenity")=="parking") parking[id]=feature()
-      }
-      withContext(Dispatchers.Main){
-       // Keep the previous working dataset if the new query returns no useful POIs.
-       map?.getStyle{style->
-        style.getSourceAs<GeoJsonSource>("osm-parking-source")?.setGeoJson(FeatureCollection.fromFeatures(parking.values.toList()))
-       }
-       Log.i("BAKE_POI","Loaded parking=${parking.size}")
-      }
-     }
-   }catch(error:Exception){
-    Log.w("BAKE_POI","OSM warning data load failed: ${error.message}",error)
-   }finally{
-    poiLoadInFlight=false
-   }
-  }
- }
-
  private fun checkPedestrianCrossing(latitude:Double,longitude:Double,speedMetersPerSecond:Float){
   if (pedestrianCrossings.isEmpty()) return
   var nearestId:String?=null
