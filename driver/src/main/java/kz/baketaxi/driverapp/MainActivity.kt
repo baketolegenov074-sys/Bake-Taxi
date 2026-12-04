@@ -3,7 +3,10 @@ package kz.baketaxi.driverapp
 import java.io.IOException
 
 import android.Manifest
-import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.content.BroadcastReceiver
@@ -47,6 +50,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import org.json.JSONObject
 import org.json.JSONArray
 import androidx.core.app.ActivityCompat
@@ -74,7 +78,7 @@ import org.maplibre.geojson.Point
  * Native Android driver application.
  * MapLibre owns map rendering; Android owns the screen and location lifecycle.
  */
-class MainActivity : Activity(), LocationListener {
+class MainActivity : ComponentActivity(), LocationListener {
     private val navy = Color.rgb(16, 39, 69)
     private val gold = Color.rgb(244, 184, 35)
     private val ink = Color.rgb(30, 42, 56)
@@ -185,7 +189,6 @@ class MainActivity : Activity(), LocationListener {
     // Only road-correlated coordinates are published to the passenger's order.
     private var lastRoadSnappedLocation: Location? = null
     private var lastDriverLocationSent: Location? = null
-    private var driverLocationUploadJob: Job? = null
     private var selectedRoute: NativeNavigationManager.RouteResult? = null
     private var availableRoutes: List<NativeNavigationManager.RouteResult> = emptyList()
     private var selectedRouteIndex: Int = 0
@@ -248,11 +251,10 @@ class MainActivity : Activity(), LocationListener {
         roadWarnings = CityRoadWarnings(this)
         loadManualRoadWarningPoints()
         buildScreen(savedInstanceState)
-        ContextCompat.registerReceiver(this, driverLocationReceiver, IntentFilter(DriverForegroundService.ACTION_LOCATION), ContextCompat.RECEIVER_NOT_EXPORTED)
-        locationReceiverRegistered = true
         screenScope.launch(Dispatchers.IO) { runCatching { navigationManager.initializeValhalla() } }
         requestLocationPermission()
         restoreDriverSession()
+        startLifecycleTasks()
     }
 
     private fun buildScreen(savedInstanceState: Bundle?) {
@@ -282,6 +284,7 @@ class MainActivity : Activity(), LocationListener {
             map?.addOnCameraMoveStartedListener { reason ->
                 if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
                     followGps = false
+                    mapEngine.onUserGesture()
                     followControl?.text = "➤"
                     followControl?.contentDescription = "Вернуться к стрелке и ведению по ходу движения"
                 }
@@ -491,17 +494,18 @@ class MainActivity : Activity(), LocationListener {
             }
         controls.removeAllViews()
         fun roundControl(symbol:String,description:String,callback:()->Unit):TextView = mapControl(symbol,description,callback).apply { minWidth=dp(48);minHeight=dp(48);background=panel(Color.WHITE,24);elevation=dp(6).toFloat();setPadding(0,0,0,0) }
-        val addWarningPointControl = roundControl("+", "+ Точка") {
+        val addWarningPointControl = roundControl("⚑", "Добавить точку предупреждения") {
             manualPointPlacement = true
             Toast.makeText(this, "Удерживайте нужное место на карте", Toast.LENGTH_LONG).show()
         }.apply {
             setOnLongClickListener { showManualWarningPointList(); true }
         }
         controls.addView(addWarningPointControl, LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(9) })
-        controls.addView(roundControl("−","Уменьшить карту"){followGps=false;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut())},LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
+        controls.addView(roundControl("+", "Увеличить карту") { followGps = false; mapEngine.setManualCameraMode(); mapEngine.zoomBy(1.0) }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(9) })
+        controls.addView(roundControl("−", "Уменьшить карту") { followGps = false; mapEngine.setManualCameraMode(); mapEngine.zoomBy(-1.0) }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(9) })
         followControl = roundControl("◎","Моё местоположение GPS"){resumeCourseUp()}
         controls.addView(followControl,LinearLayout.LayoutParams(dp(48),dp(48)).apply{bottomMargin=dp(9)})
-        compassControl=roundControl("🧭","Компас: север") { followGps=false;val c=map?.cameraPosition?:return@roundControl;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(c.target).zoom(c.zoom).tilt(c.tilt).bearing(0.0).build()),350) }
+        compassControl=roundControl("🧭","Компас: север") { followGps=false;mapEngine.setManualCameraMode();val c=map?.cameraPosition?:return@roundControl;map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(c.target).zoom(c.zoom).tilt(c.tilt).bearing(0.0).build()),350) }
         controls.addView(compassControl,LinearLayout.LayoutParams(dp(48),dp(48)))
         clearRouteButton = roundControl("×","Сбросить маршрут"){ clearNavigationRoute() }.apply { visibility = View.GONE }
         controls.addView(clearRouteButton,LinearLayout.LayoutParams(dp(48),dp(48)).apply{topMargin=dp(9)})
@@ -1998,7 +2002,7 @@ class MainActivity : Activity(), LocationListener {
      */
     private suspend fun pollActiveOrderStatus(orderId: String) {
         try {
-            val order = repository.orderById(orderId)
+            val order = withContext(Dispatchers.IO) { repository.orderById(orderId) }
             if (currentOrderId != orderId) return
             if (order == null) {
                 handlePassengerOrderCancellation(orderId)
@@ -2264,69 +2268,70 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
+    private var uploadingOrderId: String = ""
+
     private fun startDriverLocationUpload(orderId: String) {
-        if (orderId.isBlank()) return
-        if (driverLocationUploadJob?.isActive == true && uploadingOrderId == orderId) return
-        stopDriverLocationUpload()
+        if (orderId.isBlank() || uploadingOrderId == orderId) return
         uploadingOrderId = orderId
         lastDriverLocationSent = null
-        driverLocationUploadJob = screenScope.launch {
-            var nextTickAt = android.os.SystemClock.elapsedRealtime()
-            while (currentOrderId == orderId && uploadingOrderId == orderId) {
-                val waitMs = nextTickAt - android.os.SystemClock.elapsedRealtime()
-                if (waitMs > 0L) delay(waitMs)
-                if (currentOrderId != orderId || uploadingOrderId != orderId) break
-                nextTickAt += 3000L
-
-                val fix = lastRoadSnappedLocation?.let { Location(it) } ?: continue
-                if (System.currentTimeMillis() - fix.time !in 0..15_000L) continue
-                if (!fix.latitude.isFinite() || !fix.longitude.isFinite() ||
-                    fix.latitude !in -90.0..90.0 || fix.longitude !in -180.0..180.0) continue
-
-                val previous = lastDriverLocationSent
-                if (previous != null && previous.distanceTo(fix) < 2f) continue
-
-                val bearing = if (fix.hasBearing()) fix.bearing else previous?.bearing ?: 0f
-                try {
-                    kotlinx.coroutines.withContext(Dispatchers.IO) {
-                        repository.updateDriverLocation(orderId, fix.latitude, fix.longitude, bearing)
-                    }
-                    lastDriverLocationSent = Location(fix).apply {
-                        this.bearing = bearing
-                    }
-                } catch (_: Exception) {
-                    // A temporary network failure is retried on the next 3-second tick.
-                }
-            }
-        }
     }
-
-    private var uploadingOrderId: String = ""
 
     private fun stopDriverLocationUpload() {
         uploadingOrderId = ""
-        driverLocationUploadJob?.cancel()
-        driverLocationUploadJob = null
         lastDriverLocationSent = null
     }
 
     private fun startOrderPolling() {
-        if (polling) return
         polling = true
-        screenScope.launch {
-            while (polling && (online || currentOrderId.isNotBlank())) {
-                delay(4000)
-                if (!polling) break
-                val activeId = currentOrderId
-                if (activeId.isNotBlank()) {
-                    pollActiveOrderStatus(activeId)
-                } else if (online) {
-                    refreshOrders(false)
-                } else {
-                    polling = false
+    }
+
+    /**
+     * Network polling and coordinate uploads are owned by the visible Activity.
+     * repeatOnLifecycle cancels both workers at STOPPED and starts one fresh pair
+     * when the driver returns to the app.
+     */
+    private fun startLifecycleTasks() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    while (isActive) {
+                        delay(4_000L)
+                        if (!polling || !(online || currentOrderId.isNotBlank())) continue
+                        val activeId = currentOrderId
+                        if (activeId.isNotBlank()) {
+                            pollActiveOrderStatus(activeId)
+                        } else if (online) {
+                            refreshOrders(false)
+                        } else {
+                            polling = false
+                        }
+                    }
+                }
+                launch {
+                    while (isActive) {
+                        delay(3_000L)
+                        val orderId = currentOrderId
+                        if (orderId.isBlank() || uploadingOrderId != orderId) continue
+                        val fix = lastRoadSnappedLocation?.let { Location(it) } ?: continue
+                        if (System.currentTimeMillis() - fix.time !in 0..15_000L) continue
+                        if (!fix.latitude.isFinite() || !fix.longitude.isFinite() ||
+                            fix.latitude !in -90.0..90.0 || fix.longitude !in -180.0..180.0) continue
+                        val previous = lastDriverLocationSent
+                        if (previous != null && previous.distanceTo(fix) < 2f) continue
+                        val bearing = if (fix.hasBearing()) fix.bearing else previous?.bearing ?: 0f
+                        try {
+                            withContext(Dispatchers.IO) {
+                                repository.updateDriverLocation(orderId, fix.latitude, fix.longitude, bearing)
+                            }
+                            if (currentOrderId == orderId && uploadingOrderId == orderId) {
+                                lastDriverLocationSent = Location(fix).apply { this.bearing = bearing }
+                            }
+                        } catch (_: Exception) {
+                            // Retry on the next lifecycle-bound 3-second tick.
+                        }
+                    }
                 }
             }
-            polling = false
         }
     }
 
@@ -2993,7 +2998,7 @@ class MainActivity : Activity(), LocationListener {
         if (isGuidanceActive || currentOrderId.isNotBlank() || (online && followGps)) {
             mapEngine.updateCourseUp(location, followGps, lastRoadSnappedLocation?.takeIf { System.currentTimeMillis() - it.time <= 2_000L }?.let { LatLng(it.latitude, it.longitude) })
         }
-        checkOffRouteAndReroute(location)
+        if (!(location.speed < 0.833f && markerMovement < 2f)) checkOffRouteAndReroute(location)
         pendingOrderTarget?.let { target ->
             pendingOrderTarget = null
             screenScope.launch {
@@ -3339,10 +3344,31 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
-    override fun onStart() { super.onStart(); mapView.onStart(); if (hasLocationPermission()) startLocationUpdates() }
+    override fun onStart() {
+        super.onStart()
+        mapView.onStart()
+        if (!locationReceiverRegistered) {
+            ContextCompat.registerReceiver(this, driverLocationReceiver, IntentFilter(DriverForegroundService.ACTION_LOCATION), ContextCompat.RECEIVER_NOT_EXPORTED)
+            locationReceiverRegistered = true
+        }
+        if (hasLocationPermission()) startLocationUpdates()
+    }
     override fun onResume() { super.onResume(); mapView.onResume() }
-    override fun onPause() { mapView.onPause(); if (!(online || isGuidanceActive || currentOrderId.isNotBlank())) { locationManager?.removeUpdates(this); locationUpdatesStarted = false }; super.onPause() }
-    override fun onStop() { mapView.onStop(); super.onStop() }
+    override fun onPause() { mapView.onPause(); super.onPause() }
+    override fun onStop() {
+        mapView.onStop()
+        if (driverServiceStarted) {
+            stopService(Intent(this, DriverForegroundService::class.java))
+            driverServiceStarted = false
+        }
+        locationManager?.removeUpdates(this)
+        locationUpdatesStarted = false
+        if (locationReceiverRegistered) {
+            unregisterReceiver(driverLocationReceiver)
+            locationReceiverRegistered = false
+        }
+        super.onStop()
+    }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
     override fun onDestroy() { polling = false; stopDriverLocationUpload(); dismissIncomingOrder(false); navigationVoice?.release(); navigationVoice = null; navigationManager.close(); if (::mapEngine.isInitialized) mapEngine.dispose(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; if (locationReceiverRegistered) unregisterReceiver(driverLocationReceiver); if (!(online || isGuidanceActive || currentOrderId.isNotBlank())) stopService(Intent(this, DriverForegroundService::class.java)); orderAlertTone.release(); mapView.onDestroy(); super.onDestroy() }
