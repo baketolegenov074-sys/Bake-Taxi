@@ -77,8 +77,8 @@ begin
   return v_point;
 end;
 $function$;
-revoke all on function public.taxi_owner_add_map_point(p_category text, p_title text, p_latitude double precision, p_longitude double precision) from public, anon;
-grant execute on function public.taxi_owner_add_map_point(p_category text, p_title text, p_latitude double precision, p_longitude double precision) to authenticated;
+revoke all on function public.taxi_owner_add_map_point(text, text, double precision, double precision) from public, anon;
+grant execute on function public.taxi_owner_add_map_point(text, text, double precision, double precision) to authenticated;
 
 CREATE OR REPLACE FUNCTION public.taxi_owner_adjust_driver_balance(p_driver_id uuid, p_amount_kzt bigint, p_reason text)
  RETURNS bigint
@@ -108,8 +108,8 @@ begin
   return v_balance;
 end;
 $function$;
-revoke all on function public.taxi_owner_adjust_driver_balance(p_driver_id uuid, p_amount_kzt bigint, p_reason text) from public, anon;
-grant execute on function public.taxi_owner_adjust_driver_balance(p_driver_id uuid, p_amount_kzt bigint, p_reason text) to authenticated;
+revoke all on function public.taxi_owner_adjust_driver_balance(uuid, bigint, text) from public, anon;
+grant execute on function public.taxi_owner_adjust_driver_balance(uuid, bigint, text) to authenticated;
 
 CREATE OR REPLACE FUNCTION public.taxi_owner_assign_driver(p_order_id uuid, p_driver_id uuid)
  RETURNS taxi_orders
@@ -149,8 +149,8 @@ begin
   return v_order;
 end;
 $function$;
-revoke all on function public.taxi_owner_assign_driver(p_order_id uuid, p_driver_id uuid) from public, anon;
-grant execute on function public.taxi_owner_assign_driver(p_order_id uuid, p_driver_id uuid) to authenticated;
+revoke all on function public.taxi_owner_assign_driver(uuid, uuid) from public, anon;
+grant execute on function public.taxi_owner_assign_driver(uuid, uuid) to authenticated;
 
 CREATE OR REPLACE FUNCTION public.taxi_owner_cancel_order(p_order_id uuid)
  RETURNS taxi_orders
@@ -178,8 +178,8 @@ begin
   return v_order;
 end;
 $function$;
-revoke all on function public.taxi_owner_cancel_order(p_order_id uuid) from public, anon;
-grant execute on function public.taxi_owner_cancel_order(p_order_id uuid) to authenticated;
+revoke all on function public.taxi_owner_cancel_order(uuid) from public, anon;
+grant execute on function public.taxi_owner_cancel_order(uuid) to authenticated;
 
 CREATE OR REPLACE FUNCTION public.taxi_owner_change_pin(p_current_pin text, p_new_pin text)
  RETURNS boolean
@@ -209,8 +209,8 @@ begin
   return true;
 end;
 $function$;
-revoke all on function public.taxi_owner_change_pin(p_current_pin text, p_new_pin text) from public, anon;
-grant execute on function public.taxi_owner_change_pin(p_current_pin text, p_new_pin text) to authenticated;
+revoke all on function public.taxi_owner_change_pin(text, text) from public, anon;
+grant execute on function public.taxi_owner_change_pin(text, text) to authenticated;
 
 CREATE OR REPLACE FUNCTION public.taxi_owner_create_order(p_pickup jsonb, p_destination jsonb, p_service text, p_vehicle_class text, p_passenger_phone text, p_note text, p_price_kzt integer)
  RETURNS taxi_orders
@@ -241,8 +241,8 @@ begin
   return v_order;
 end;
 $function$;
-revoke all on function public.taxi_owner_create_order(p_pickup jsonb, p_destination jsonb, p_service text, p_vehicle_class text, p_passenger_phone text, p_note text, p_price_kzt integer) from public, anon;
-grant execute on function public.taxi_owner_create_order(p_pickup jsonb, p_destination jsonb, p_service text, p_vehicle_class text, p_passenger_phone text, p_note text, p_price_kzt integer) to authenticated;
+revoke all on function public.taxi_owner_create_order(jsonb, jsonb, text, text, text, text, integer) from public, anon;
+grant execute on function public.taxi_owner_create_order(jsonb, jsonb, text, text, text, text, integer) to authenticated;
 
 CREATE OR REPLACE FUNCTION public.taxi_owner_dashboard_stats(p_day_start timestamp with time zone)
  RETURNS jsonb
@@ -264,8 +264,8 @@ begin
   );
 end;
 $function$;
-revoke all on function public.taxi_owner_dashboard_stats(p_day_start timestamp with time zone) from public, anon;
-grant execute on function public.taxi_owner_dashboard_stats(p_day_start timestamp with time zone) to authenticated;
+revoke all on function public.taxi_owner_dashboard_stats(timestamp with time zone) from public, anon;
+grant execute on function public.taxi_owner_dashboard_stats(timestamp with time zone) to authenticated;
 
 CREATE OR REPLACE FUNCTION public.taxi_owner_delete_map_point(p_point_id uuid)
  RETURNS void
@@ -282,8 +282,8 @@ begin
   delete from public.taxi_map_points where id = p_point_id;
 end;
 $function$;
-revoke all on function public.taxi_owner_delete_map_point(p_point_id uuid) from public, anon;
-grant execute on function public.taxi_owner_delete_map_point(p_point_id uuid) to authenticated;
+revoke all on function public.taxi_owner_delete_map_point(uuid) from public, anon;
+grant execute on function public.taxi_owner_delete_map_point(uuid) to authenticated;
 
 CREATE OR REPLACE FUNCTION public.taxi_owner_financial_report(p_period_start timestamp with time zone)
  RETURNS jsonb
@@ -309,8 +309,8 @@ begin
   );
 end;
 $function$;
-revoke all on function public.taxi_owner_financial_report(p_period_start timestamp with time zone) from public, anon;
-grant execute on function public.taxi_owner_financial_report(p_period_start timestamp with time zone) to authenticated;
+revoke all on function public.taxi_owner_financial_report(timestamp with time zone) from public, anon;
+grant execute on function public.taxi_owner_financial_report(timestamp with time zone) to authenticated;
 
 CREATE OR REPLACE FUNCTION public.taxi_owner_get_settings()
  RETURNS jsonb
@@ -398,8 +398,8 @@ begin
     where id = p_alert_id and status = 'new';
 end;
 $function$;
-revoke all on function public.taxi_owner_resolve_sos(p_alert_id uuid) from public, anon;
-grant execute on function public.taxi_owner_resolve_sos(p_alert_id uuid) to authenticated;
+revoke all on function public.taxi_owner_resolve_sos(uuid) from public, anon;
+grant execute on function public.taxi_owner_resolve_sos(uuid) to authenticated;
 
 CREATE OR REPLACE FUNCTION public.taxi_owner_save_settings(p_pin text, p_commission_percent numeric, p_economy_pickup_kzt integer, p_economy_per_km_kzt integer, p_economy_min_kzt integer, p_comfort_multiplier numeric, p_comfort_min_kzt integer, p_comfort_plus_multiplier numeric, p_comfort_plus_min_kzt integer, p_minimum_driver_balance_kzt bigint)
  RETURNS jsonb
@@ -433,8 +433,8 @@ begin
   return public.taxi_owner_get_settings();
 end;
 $function$;
-revoke all on function public.taxi_owner_save_settings(p_pin text, p_commission_percent numeric, p_economy_pickup_kzt integer, p_economy_per_km_kzt integer, p_economy_min_kzt integer, p_comfort_multiplier numeric, p_comfort_min_kzt integer, p_comfort_plus_multiplier numeric, p_comfort_plus_min_kzt integer, p_minimum_driver_balance_kzt bigint) from public, anon;
-grant execute on function public.taxi_owner_save_settings(p_pin text, p_commission_percent numeric, p_economy_pickup_kzt integer, p_economy_per_km_kzt integer, p_economy_min_kzt integer, p_comfort_multiplier numeric, p_comfort_min_kzt integer, p_comfort_plus_multiplier numeric, p_comfort_plus_min_kzt integer, p_minimum_driver_balance_kzt bigint) to authenticated;
+revoke all on function public.taxi_owner_save_settings(text, numeric, integer, integer, integer, numeric, integer, numeric, integer, bigint) from public, anon;
+grant execute on function public.taxi_owner_save_settings(text, numeric, integer, integer, integer, numeric, integer, numeric, integer, bigint) to authenticated;
 
 CREATE OR REPLACE FUNCTION public.taxi_owner_set_driver_access(p_driver_id uuid, p_allowed boolean)
  RETURNS void
@@ -456,8 +456,8 @@ begin
   if not found then raise exception 'Водитель не найден'; end if;
 end;
 $function$;
-revoke all on function public.taxi_owner_set_driver_access(p_driver_id uuid, p_allowed boolean) from public, anon;
-grant execute on function public.taxi_owner_set_driver_access(p_driver_id uuid, p_allowed boolean) to authenticated;
+revoke all on function public.taxi_owner_set_driver_access(uuid, boolean) from public, anon;
+grant execute on function public.taxi_owner_set_driver_access(uuid, boolean) to authenticated;
 
 CREATE OR REPLACE FUNCTION public.taxi_owner_verify_pin(p_pin text)
  RETURNS boolean
@@ -479,5 +479,5 @@ begin
   return v_hash is not null and extensions.crypt(p_pin, v_hash) = v_hash;
 end;
 $function$;
-revoke all on function public.taxi_owner_verify_pin(p_pin text) from public, anon;
-grant execute on function public.taxi_owner_verify_pin(p_pin text) to authenticated;
+revoke all on function public.taxi_owner_verify_pin(text) from public, anon;
+grant execute on function public.taxi_owner_verify_pin(text) to authenticated;
