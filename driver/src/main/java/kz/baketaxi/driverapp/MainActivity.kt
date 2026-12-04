@@ -1826,6 +1826,9 @@ class MainActivity : Activity(), LocationListener {
             ?: if (!isDropoff) null else orderCoordinates(order, "pickup", "pickup")?.let { LatLng(it.first, it.second) }
         if (start == null) {
             pendingOrderTarget = target
+            // Start GPS acquisition immediately after accepting/restoring an order.
+            // The first valid fix will consume pendingOrderTarget and build the route.
+            startLocationUpdates()
             Toast.makeText(this, "Ожидание GPS для построения маршрута", Toast.LENGTH_SHORT).show()
             return
         }
@@ -1908,6 +1911,10 @@ class MainActivity : Activity(), LocationListener {
             }
             activeOrderAction.tag = next
             activeOrderAction.isEnabled = true
+            activeOrderAction.isClickable = true
+            activeOrderAction.visibility = View.VISIBLE
+            activeOrderPanel.visibility = View.VISIBLE
+            activeOrderPanel.bringToFront()
         }
         if (status == "completed") {
             ordersContainer.addView(text("ЗАКАЗ ЗАВЕРШЁН", 15f, Color.rgb(35, 145, 85), true))
