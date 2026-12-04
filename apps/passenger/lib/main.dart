@@ -387,6 +387,14 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   Map<String, dynamic>? _activeDriverDetails;
   String? _driverDetailsOrderId;
   bool _loadingDriverDetails = false;
+  StreamSubscription<List<Map<String, dynamic>>>? _orderChatSubscription;
+  Timer? _chatBannerTimer;
+  String? _chatOrderId;
+  String? _chatBannerMessage;
+  DateTime? _chatLastReadAt;
+  final Set<String> _chatKnownMessageIds = <String>{};
+  int _unreadDriverMessages = 0;
+  bool _isOrderChatOpen = false;
 
   @override
   void initState() {
@@ -430,6 +438,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _note.dispose();
     _orderRefreshTimer?.cancel();
     _onlineDriversTimer?.cancel();
+    _orderChatSubscription?.cancel();
+    _chatBannerTimer?.cancel();
     _driverMarkerController.dispose();
     _locationSubscription?.cancel();
     super.dispose();
@@ -1333,9 +1343,130 @@ out center tags;
   }
 
   Future<void> _openOrderChat(BakeOrderRequest order) async {
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => PassengerChatPage(orderId: order.id),
-    ));
+    _isOrderChatOpen = true;
+    await _markOrderChatRead(order.id);
+    try {
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => PassengerChatPage(orderId: order.id),
+      ));
+    } finally {
+      if (mounted) {
+        _isOrderChatOpen = false;
+        await _markOrderChatRead(order.id);
+      }
+    }
+  }
+
+  String _chatReadKey(String orderId) => 'bake_passenger_chat_read_at_$orderId';
+
+  Future<void> _markOrderChatRead(String orderId) async {
+    final readAt = DateTime.now().toUtc();
+    _chatLastReadAt = readAt;
+    _chatBannerTimer?.cancel();
+    if (mounted) {
+      setState(() {
+        _unreadDriverMessages = 0;
+        _chatBannerMessage = null;
+      });
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_chatReadKey(orderId), readAt.toIso8601String());
+  }
+
+  void _stopOrderChatWatch() {
+    _orderChatSubscription?.cancel();
+    _orderChatSubscription = null;
+    _chatBannerTimer?.cancel();
+    _chatBannerMessage = null;
+    _chatOrderId = null;
+    _chatLastReadAt = null;
+    _chatKnownMessageIds.clear();
+    _unreadDriverMessages = 0;
+    _isOrderChatOpen = false;
+  }
+
+  Future<void> _startOrderChatWatch(BakeOrderRequest order) async {
+    final chatAvailable = order.status == BakeOrderStatus.accepted ||
+        order.status == BakeOrderStatus.driverArriving ||
+        order.status == BakeOrderStatus.inProgress;
+    if (!chatAvailable) return;
+    if (_chatOrderId == order.id && _orderChatSubscription != null) return;
+
+    await _orderChatSubscription?.cancel();
+    _orderChatSubscription = null;
+    _chatBannerTimer?.cancel();
+    _chatOrderId = order.id;
+    _chatKnownMessageIds.clear();
+
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted || _chatOrderId != order.id) return;
+    final storedReadAt = DateTime.tryParse(
+      prefs.getString(_chatReadKey(order.id)) ?? '',
+    );
+    _chatLastReadAt = storedReadAt?.toUtc() ?? DateTime.now().toUtc();
+    if (storedReadAt == null) {
+      await prefs.setString(
+        _chatReadKey(order.id),
+        _chatLastReadAt!.toIso8601String(),
+      );
+    }
+
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    _orderChatSubscription = Supabase.instance.client
+        .from('taxi_order_messages')
+        .stream(primaryKey: ['id'])
+        .eq('order_id', order.id)
+        .order('created_at', ascending: true)
+        .listen((messages) {
+      if (!mounted || _chatOrderId != order.id) return;
+      final driverMessages = messages.where((message) {
+        final senderId = message['sender_id']?.toString();
+        return senderId != userId;
+      }).toList(growable: false);
+      final lastReadAt = _chatLastReadAt ?? DateTime.now().toUtc();
+      final unread = driverMessages.where((message) {
+        final createdAt = DateTime.tryParse(
+          message['created_at']?.toString() ?? '',
+        )?.toUtc();
+        return createdAt != null && createdAt.isAfter(lastReadAt);
+      }).toList(growable: false);
+      final fresh = <Map<String, dynamic>>[];
+      for (final message in driverMessages) {
+        final id = message['id']?.toString() ?? '';
+        if (id.isNotEmpty && _chatKnownMessageIds.add(id)) {
+          final createdAt = DateTime.tryParse(
+            message['created_at']?.toString() ?? '',
+          )?.toUtc();
+          if (createdAt != null && createdAt.isAfter(lastReadAt)) {
+            fresh.add(message);
+          }
+        }
+      }
+      setState(() {
+        _unreadDriverMessages = _isOrderChatOpen ? 0 : unread.length;
+      });
+      if (_isOrderChatOpen || fresh.isEmpty ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          (ModalRoute.of(context)?.isCurrent == false)) {
+        return;
+      }
+      final body = fresh.last['body']?.toString().trim() ?? '';
+      if (body.isNotEmpty) _showDriverChatBanner(body);
+    }, onError: (Object error) {
+      debugPrint('Passenger chat notification stream failed: $error');
+    });
+  }
+
+  void _showDriverChatBanner(String message) {
+    if (!mounted || _isOrderChatOpen ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        (ModalRoute.of(context)?.isCurrent == false)) return;
+    _chatBannerTimer?.cancel();
+    setState(() => _chatBannerMessage = message);
+    unawaited(_playOrderStatusSound());
+    _chatBannerTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _chatBannerMessage = null);
+    });
   }
 
   Future<void> _playOrderStatusSound() async {
@@ -2432,6 +2563,7 @@ out center tags;
         if (order.status != BakeOrderStatus.searching) unawaited(_loadActiveDriverDetails(order));
         _startOrderRefresh();
         _startOnlineDriversRefresh();
+        unawaited(_startOrderChatWatch(order));
       } else {
         _clearDriverMarker();
       }
@@ -2471,6 +2603,7 @@ out center tags;
           _driverDetailsOrderId = null;
         });
         _clearDriverMarker();
+        _stopOrderChatWatch();
         _orderRefreshTimer?.cancel();
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove('jibek_passenger_active_order_id');
@@ -2479,7 +2612,10 @@ out center tags;
       } else {
         setState(() => _activeOrder = order);
         _updateDriverMarker(order);
-        if (order.status != BakeOrderStatus.searching) unawaited(_loadActiveDriverDetails(order));
+        if (order.status != BakeOrderStatus.searching) {
+          unawaited(_loadActiveDriverDetails(order));
+          unawaited(_startOrderChatWatch(order));
+        }
       }
     } catch (_) {
       // Keep the last known status while the network is unavailable.
@@ -2491,6 +2627,7 @@ out center tags;
 
   Future<void> _handleDriverCancelledOrder(BakeOrderRequest order) async {
     _orderRefreshTimer?.cancel();
+    _stopOrderChatWatch();
     if (!mounted) return;
     setState(() => _activeOrder = order);
     final retry = await showDialog<bool>(
@@ -2682,6 +2819,7 @@ out center tags;
       await prefs.remove('jibek_passenger_active_order_id');
       await _saveOrderToHistory(cancelled);
       _orderRefreshTimer?.cancel();
+      _stopOrderChatWatch();
       _clearDriverMarker();
       if (mounted) {
         setState(() => _activeOrder = null);
@@ -2806,7 +2944,31 @@ out center tags;
                     Expanded(
                       child: FilledButton.icon(
                         onPressed: () => _openOrderChat(order),
-                        icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+                        icon: Stack(clipBehavior: Clip.none, children: [
+                          const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+                          if (_unreadDriverMessages > 0)
+                            Positioned(
+                              right: -11,
+                              top: -9,
+                              child: Container(
+                                constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFFE53935),
+                                  shape: BoxShape.circle,
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  _unreadDriverMessages > 99 ? '99+' : '$_unreadDriverMessages',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ]),
                         label: Text(passengerText(context, 'Чат', 'Чат')),
                       ),
                     ),
@@ -3041,16 +3203,68 @@ out center tags;
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: const Color(0xFFF4F6F8),
         body: SafeArea(
-          child: LayoutBuilder(builder: (context, constraints) {
-            final mapHeight = constraints.maxHeight * 0.55;
-            return Column(children: [
-              SizedBox(height: mapHeight, width: double.infinity, child: Stack(fit: StackFit.expand, children: [
-                _mapView(),
-
-              ])),
-              Expanded(child: _activeOrder == null ? _orderPanel() : _activeOrderPanel()),
-            ]);
-          }),
+          child: Stack(children: [
+            LayoutBuilder(builder: (context, constraints) {
+              final mapHeight = constraints.maxHeight * 0.55;
+              return Column(children: [
+                SizedBox(height: mapHeight, width: double.infinity, child: Stack(fit: StackFit.expand, children: [
+                  _mapView(),
+                ])),
+                Expanded(child: _activeOrder == null ? _orderPanel() : _activeOrderPanel()),
+              ]);
+            }),
+            if (_chatBannerMessage != null)
+              Positioned(
+                top: 8,
+                left: 12,
+                right: 12,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () {
+                      final order = _activeOrder;
+                      if (order != null) unawaited(_openOrderChat(order));
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(15, 13, 14, 13),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF172B3A),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: const [
+                          BoxShadow(color: Colors.black26, blurRadius: 14, offset: Offset(0, 5)),
+                        ],
+                      ),
+                      child: Row(children: [
+                        const Icon(Icons.chat_bubble_rounded, color: Color(0xFFFFC928), size: 23),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'Новое сообщение от водителя',
+                                style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Водитель: $_chatBannerMessage',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(Icons.chevron_right_rounded, color: Colors.white70),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
         ),
       );
 }
