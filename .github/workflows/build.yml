@@ -326,13 +326,16 @@ jobs:
           import pathlib
           import xml.etree.ElementTree as ET
 
-          candidates = [
-              pathlib.Path("build/app/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml"),
-              pathlib.Path("build/app/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml"),
-          ]
-          merged = next((p for p in candidates if p.is_file()), None)
+          intermediates = pathlib.Path("build/app/intermediates")
+          candidates = sorted(
+              path for path in intermediates.rglob("AndroidManifest.xml")
+              if "release" in path.parts
+              and ("merged" in path.as_posix().lower() or "merge" in path.as_posix().lower())
+          )
+          merged = candidates[0] if candidates else None
           if merged is None:
-              raise SystemExit("Merged passenger AndroidManifest.xml not found; cannot verify Google Play permissions")
+              found = sorted(str(path) for path in intermediates.rglob("AndroidManifest.xml"))
+              raise SystemExit("Merged passenger AndroidManifest.xml not found. Manifests: " + repr(found[:30]))
           root = ET.parse(merged).getroot()
           android = "{http://schemas.android.com/apk/res/android}name"
           forbidden = {
