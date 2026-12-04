@@ -89,6 +89,8 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  private var lastAcceptedFixElapsedMs = 0L
  private var lastAcceptedFixPriority = -1
  private var activeRoutePoints: List<Point> = emptyList()
+ // Monotonic segment cursor prevents the erased route tail from reappearing.
+ private var routeProgressSegmentIndex: Int = 0
  private var styleReady: Boolean = false
  private val pedestrianCrossings = LinkedHashMap<String, LatLng>()
  private val warnedCrossingIds = LinkedHashSet<String>()
@@ -135,6 +137,8 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   // Road-correlated fixes take priority over a raw GPS fix with the same timestamp.
   val target=roadSnap?.let { LatLng(it.latitude,it.longitude) }
       ?: LatLng(location.latitude,location.longitude)
+  // Apply trimming to the road-snapped marker too, not only raw GPS updates.
+  trimRouteBehind(target.latitude,target.longitude)
   acceptGpsFix(location,target,followCourseUp,if(roadSnap!=null) 1 else 0)
  }
 
@@ -262,6 +266,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  }
  fun setRoute(points:List<Point>){
   activeRoutePoints=points.toList()
+  routeProgressSegmentIndex=0
   map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
  }
  fun setRouteAlternatives(
@@ -272,6 +277,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   map?.getStyle { style ->
    val main=routes.getOrNull(selectedIndex).orEmpty()
    activeRoutePoints=main.toList()
+   routeProgressSegmentIndex=0
    val mainSource=style.getSourceAs<GeoJsonSource>("route-source")
    if(main.size<2) {
     mainSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
@@ -357,9 +363,12 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  
  private fun trimRouteBehind(latitude:Double,longitude:Double){
   if(activeRoutePoints.size<2) return
+  val firstSegment=routeProgressSegmentIndex.coerceIn(0,activeRoutePoints.lastIndex-1)
   val cosLat=kotlin.math.cos(Math.toRadians(latitude)).coerceAtLeast(0.01)
-  var bestDistance=Double.MAX_VALUE;var bestIndex=0;var bestT=0.0
-  for(i in 0 until activeRoutePoints.lastIndex){
+  var bestDistance=Double.MAX_VALUE;var bestIndex=firstSegment;var bestT=0.0
+  // Search only this segment and the route ahead. The cursor never moves backwards,
+  // so geometry already passed by the driver cannot be drawn again behind the marker.
+  for(i in firstSegment until activeRoutePoints.lastIndex){
    val a=activeRoutePoints[i];val b=activeRoutePoints[i+1]
    val ax=(a.longitude()-longitude)*111320.0*cosLat
    val ay=(a.latitude()-latitude)*110540.0
@@ -370,13 +379,13 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    val distance=kotlin.math.hypot(ax+t*dx,ay+t*dy)
    if(distance<bestDistance){bestDistance=distance;bestIndex=i;bestT=t}
   }
+  routeProgressSegmentIndex=bestIndex
   val a=activeRoutePoints[bestIndex];val b=activeRoutePoints[bestIndex+1]
   val projection=Point.fromLngLat(
    a.longitude()+(b.longitude()-a.longitude())*bestT,
    a.latitude()+(b.latitude()-a.latitude())*bestT
   )
-  // Start at the exact current marker point; if off-route, retain a short connector
-  // to the nearest forward route segment until the reroute completes.
+  // Redraw only the current position and the remaining forward route.
   val remaining=ArrayList<Point>()
   remaining.add(Point.fromLngLat(longitude,latitude))
   if(bestDistance>1.0) remaining.add(projection)
