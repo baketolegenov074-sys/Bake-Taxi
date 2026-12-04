@@ -163,6 +163,11 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var activeOrderPhone: String = ""
     private var activeOrderChatButton: Button? = null
     private var orderChatSession: NativeOrderChatSession? = null
+    private var unreadPassengerMessages = 0
+    private var chatUnreadBadge: TextView? = null
+    private var passengerMessageBanner: TextView? = null
+    private var passengerMessageBannerJob: Job? = null
+    private val passengerMessageTone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
     private var followGps = true
     private var activeSectionDialog: Dialog? = null
     private var compassControl: TextView? = null
@@ -667,7 +672,24 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
         }
         activeOrderChatButton = chatButton
-        contactRow.addView(chatButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        val chatButtonShell = FrameLayout(this)
+        chatButtonShell.addView(chatButton, FrameLayout.LayoutParams(-1, -1))
+        chatUnreadBadge = TextView(this).apply {
+            textSize = 10f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(220, 35, 45))
+                setStroke(dp(1), Color.WHITE)
+            }
+            visibility = View.GONE
+            elevation = dp(5).toFloat()
+        }
+        chatButtonShell.addView(chatUnreadBadge, FrameLayout.LayoutParams(dp(19), dp(19), Gravity.TOP or Gravity.END).apply {
+            rightMargin = dp(2); topMargin = dp(1)
+        })
+        contactRow.addView(chatButtonShell, LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
         contactRow.addView(Button(this).apply {
             text = "Весь маршрут"; isAllCaps = false; textSize = 10f; minHeight = dp(38); minWidth = 0
             setPadding(dp(1), 0, dp(1), 0)
@@ -1943,6 +1965,8 @@ class MainActivity : ComponentActivity(), LocationListener {
             order.optString(key).takeIf { it.isNotBlank() && it != "null" }
         }.orEmpty()
         activeOrderChatButton?.text = "Чат"
+        unreadPassengerMessages = 0
+        updateChatUnreadBadge()
         activeOrderStageIcon.text = if (status == "inProgress") "В" else "А"
         val destinationLeg = status == "driverArriving" || status == "inProgress"
         activeOrderStageTitle.text = if (destinationLeg) "Пункт назначения" else "Точка посадки"
@@ -3010,14 +3034,67 @@ class MainActivity : ComponentActivity(), LocationListener {
             orderId,
             onPassengerMessage = { message ->
                 if (message.optString("sender_id") != repository.userId) {
-                    activeOrderChatButton?.text = "Чат •"
-                    orderAlertTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 450)
-                    val body = message.optString("body").take(90)
-                    Toast.makeText(this, "Сообщение от пассажира: $body", Toast.LENGTH_LONG).show()
+                    val session = orderChatSession
+                    if (session?.isDialogOpen != true) {
+                        unreadPassengerMessages++
+                        updateChatUnreadBadge()
+                        passengerMessageTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+                        showPassengerMessageBanner(message.optString("body"))
+                    }
                 }
             },
-            onOpened = { activeOrderChatButton?.text = "Чат" }
+            onOpened = {
+                unreadPassengerMessages = 0
+                updateChatUnreadBadge()
+            }
         ).also { it.start() }
+    }
+
+    private fun updateChatUnreadBadge() {
+        val count = unreadPassengerMessages
+        chatUnreadBadge?.apply {
+            text = if (count > 9) "9+" else count.toString()
+            visibility = if (count > 0) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun showPassengerMessageBanner(rawBody: String) {
+        val body = rawBody.trim().ifBlank { "Новое сообщение" }.take(150)
+        passengerMessageBannerJob?.cancel()
+        val banner = passengerMessageBanner ?: TextView(this).also { view ->
+            view.apply {
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.rgb(22, 91, 160))
+                    setStroke(dp(1), Color.WHITE)
+                }
+                elevation = dp(24).toFloat()
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    passengerMessageBannerJob?.cancel()
+                    passengerMessageBanner?.visibility = View.GONE
+                    orderChatSession?.show()
+                }
+            }
+            passengerMessageBanner = view
+            screenRoot.addView(view, FrameLayout.LayoutParams(-1, dp(64), Gravity.TOP).apply {
+                setMargins(dp(12), statusBarInsetPixels + dp(56), dp(12), 0)
+            })
+        }
+        banner.text = "Пассажир: $body"
+        banner.visibility = View.VISIBLE
+        banner.bringToFront()
+        passengerMessageBannerJob = screenScope.launch {
+            delay(5_000L)
+            banner.visibility = View.GONE
+        }
     }
 
     private fun serviceLabel(service: String) = when (service) {
@@ -3516,5 +3593,5 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
-    override fun onDestroy() { polling = false; stopDriverLocationUpload(); orderChatSession?.close(); orderChatSession = null; dismissIncomingOrder(false); navigationVoice?.release(); navigationVoice = null; navigationManager.close(); if (::mapEngine.isInitialized) mapEngine.dispose(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; if (locationReceiverRegistered) unregisterReceiver(driverLocationReceiver); if (!(online || isGuidanceActive || currentOrderId.isNotBlank())) stopService(Intent(this, DriverForegroundService::class.java)); orderAlertTone.release(); mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { polling = false; stopDriverLocationUpload(); orderChatSession?.close(); orderChatSession = null; dismissIncomingOrder(false); navigationVoice?.release(); navigationVoice = null; navigationManager.close(); if (::mapEngine.isInitialized) mapEngine.dispose(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; if (locationReceiverRegistered) unregisterReceiver(driverLocationReceiver); if (!(online || isGuidanceActive || currentOrderId.isNotBlank())) stopService(Intent(this, DriverForegroundService::class.java)); orderAlertTone.release(); passengerMessageTone.release(); passengerMessageBannerJob?.cancel(); mapView.onDestroy(); super.onDestroy() }
 }
