@@ -1397,12 +1397,17 @@ out center tags;
       return;
     }
 
-    await _orderChatSubscription?.cancel();
+    final previousSubscription = _orderChatSubscription;
     _orderChatSubscription = null;
     _chatBannerTimer?.cancel();
     _chatOrderId = order.id;
     _chatWatchStartingOrderId = order.id;
     _chatKnownMessageIds.clear();
+    await previousSubscription?.cancel();
+    if (!mounted || _chatOrderId != order.id) {
+      if (_chatWatchStartingOrderId == order.id) _chatWatchStartingOrderId = null;
+      return;
+    }
 
     final prefs = await SharedPreferences.getInstance();
     if (!mounted || _chatOrderId != order.id) {
