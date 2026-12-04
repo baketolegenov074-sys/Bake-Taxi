@@ -390,6 +390,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   StreamSubscription<List<Map<String, dynamic>>>? _orderChatSubscription;
   Timer? _chatBannerTimer;
   String? _chatOrderId;
+  String? _chatWatchStartingOrderId;
   String? _chatBannerMessage;
   DateTime? _chatLastReadAt;
   final Set<String> _chatKnownMessageIds = <String>{};
@@ -1379,6 +1380,7 @@ out center tags;
     _chatBannerTimer?.cancel();
     _chatBannerMessage = null;
     _chatOrderId = null;
+    _chatWatchStartingOrderId = null;
     _chatLastReadAt = null;
     _chatKnownMessageIds.clear();
     _unreadDriverMessages = 0;
@@ -1390,16 +1392,23 @@ out center tags;
         order.status == BakeOrderStatus.driverArriving ||
         order.status == BakeOrderStatus.inProgress;
     if (!chatAvailable) return;
-    if (_chatOrderId == order.id && _orderChatSubscription != null) return;
+    if (_chatOrderId == order.id &&
+        (_orderChatSubscription != null || _chatWatchStartingOrderId == order.id)) {
+      return;
+    }
 
     await _orderChatSubscription?.cancel();
     _orderChatSubscription = null;
     _chatBannerTimer?.cancel();
     _chatOrderId = order.id;
+    _chatWatchStartingOrderId = order.id;
     _chatKnownMessageIds.clear();
 
     final prefs = await SharedPreferences.getInstance();
-    if (!mounted || _chatOrderId != order.id) return;
+    if (!mounted || _chatOrderId != order.id) {
+      if (_chatWatchStartingOrderId == order.id) _chatWatchStartingOrderId = null;
+      return;
+    }
     final storedReadAt = DateTime.tryParse(
       prefs.getString(_chatReadKey(order.id)) ?? '',
     );
@@ -1455,6 +1464,7 @@ out center tags;
     }, onError: (Object error) {
       debugPrint('Passenger chat notification stream failed: $error');
     });
+    _chatWatchStartingOrderId = null;
   }
 
   void _showDriverChatBanner(String message) {
