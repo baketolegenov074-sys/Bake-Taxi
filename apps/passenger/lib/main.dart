@@ -1849,7 +1849,7 @@ out center tags;
               onPressed: () {
                 final name = nameController.text.trim();
                 final phone = phoneController.text.trim();
-                final digits = phone.replaceAll(RegExp(r'\\D'), '');
+                final digits = phone.replaceAll(RegExp(r'\D'), '');
                 if (name.isEmpty || digits.length < 7 || digits.length > 24) {
                   setDialogState(() {
                     validationError = passengerText(
