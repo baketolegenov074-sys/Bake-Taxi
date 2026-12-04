@@ -1791,11 +1791,99 @@ out center tags;
     }
   }
 
+  Future<bool> _ensurePassengerContact() async {
+    final prefs = await SharedPreferences.getInstance();
+    final nameController = TextEditingController(
+      text: prefs.getString('bake_passenger_name') ?? '',
+    );
+    final phoneController = TextEditingController(
+      text: prefs.getString('bake_passenger_phone') ?? '',
+    );
+    String? validationError;
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(passengerText(
+            dialogContext,
+            'Контактные данные для заказа',
+            'Тапсырысқа арналған байланыс деректері',
+          )),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                textCapitalization: TextCapitalization.words,
+                decoration: InputDecoration(
+                  labelText: passengerText(dialogContext, 'Ваше имя', 'Атыңыз'),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: phoneController,
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(
+                  labelText: passengerText(dialogContext, 'Номер телефона', 'Телефон нөмірі'),
+                ),
+              ),
+              if (validationError != null) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    validationError!,
+                    style: const TextStyle(color: Colors.red, fontSize: 12),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(passengerText(dialogContext, 'Отмена', 'Болдырмау')),
+            ),
+            FilledButton(
+              onPressed: () {
+                final name = nameController.text.trim();
+                final phone = phoneController.text.trim();
+                final digits = phone.replaceAll(RegExp(r'\\D'), '');
+                if (name.isEmpty || digits.length < 7 || digits.length > 24) {
+                  setDialogState(() {
+                    validationError = passengerText(
+                      dialogContext,
+                      'Введите имя и корректный номер телефона',
+                      'Атыңызды және дұрыс телефон нөмірін енгізіңіз',
+                    );
+                  });
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              child: Text(passengerText(dialogContext, 'Сохранить', 'Сақтау')),
+            ),
+          ],
+        ),
+      ),
+    );
+    final name = nameController.text.trim();
+    final phone = phoneController.text.trim();
+    nameController.dispose();
+    phoneController.dispose();
+    if (accepted != true) return false;
+    await prefs.setString('bake_passenger_name', name);
+    await prefs.setString('bake_passenger_phone', phone);
+    return true;
+  }
+
   Future<void> _submitOrder() async {
     if (_fromPoint == null || _toPoint == null) {
       _message('Укажите адреса отправления и назначения');
       return;
     }
+    if (!await _ensurePassengerContact()) return;
     setState(() => _sending = true);
     final repository = SupabaseBakeOrderRepository();
     try {
@@ -2681,26 +2769,24 @@ out center tags;
                       child: Text('${passengerText(context, 'Госномер:', 'Мемлекеттік нөмір:')} $vehiclePlate',
                           style: const TextStyle(fontWeight: FontWeight.w800)),
                     ),
-                  if (_activeDriverDetails != null) ...[
-                    const SizedBox(height: 9),
-                    Row(children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: driverPhone.isEmpty ? null : () => _callDriver(driverPhone),
-                          icon: const Icon(Icons.call_rounded, size: 18),
-                          label: Text(passengerText(context, 'Позвонить', 'Қоңырау шалу')),
-                        ),
+                  const SizedBox(height: 9),
+                  Row(children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: driverPhone.isEmpty ? null : () => _callDriver(driverPhone),
+                        icon: const Icon(Icons.call_rounded, size: 18),
+                        label: Text(passengerText(context, 'Позвонить водителю', 'Жүргізушіге қоңырау шалу')),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () => _openOrderChat(order),
-                          icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
-                          label: Text(passengerText(context, 'Чат', 'Чат')),
-                        ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () => _openOrderChat(order),
+                        icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+                        label: Text(passengerText(context, 'Чат', 'Чат')),
                       ),
-                    ]),
-                  ],
+                    ),
+                  ]),
                 ],
               ),
             ),

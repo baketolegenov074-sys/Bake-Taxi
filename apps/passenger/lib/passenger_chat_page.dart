@@ -35,8 +35,8 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
     super.dispose();
   }
 
-  Future<void> _send() async {
-    final body = _controller.text.trim();
+  Future<void> _send([String? quickMessage]) async {
+    final body = (quickMessage ?? _controller.text).trim();
     if (body.isEmpty || _sending) return;
     final userId = Supabase.instance.client.auth.currentUser?.id;
     if (userId == null) {
@@ -148,6 +148,31 @@ class _PassengerChatPageState extends State<PassengerChatPage> {
                   },
                 );
               },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Wrap(
+              spacing: 7,
+              runSpacing: 4,
+              children: [
+                ActionChip(
+                  label: Text(passengerText(context, 'Я на месте', 'Мен осындамын')),
+                  onPressed: _sending ? null : () => _send(passengerText(context, 'Я на месте', 'Мен осындамын')),
+                ),
+                ActionChip(
+                  label: Text(passengerText(context, 'Я выхожу', 'Қазір шығамын')),
+                  onPressed: _sending ? null : () => _send(passengerText(context, 'Я выхожу', 'Қазір шығамын')),
+                ),
+                ActionChip(
+                  label: Text(passengerText(context, 'Подождите, пожалуйста', 'Күте тұрыңызшы')),
+                  onPressed: _sending ? null : () => _send(passengerText(context, 'Подождите, пожалуйста', 'Күте тұрыңызшы')),
+                ),
+                ActionChip(
+                  label: Text(passengerText(context, 'Как вас найти?', 'Сізді қалай табамын?')),
+                  onPressed: _sending ? null : () => _send(passengerText(context, 'Как вас найти?', 'Сізді қалай табамын?')),
+                ),
+              ],
             ),
           ),
           if (_sendError != null)
