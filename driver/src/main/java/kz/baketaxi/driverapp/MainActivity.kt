@@ -2039,9 +2039,10 @@ class MainActivity : Activity(), LocationListener {
         screenScope.launch {
             try {
                 val orderId = currentOrderId
-                val statusResult = repository.updateOrderStatus(orderId, next)
-                // Completion RPC returns the final order and credits the wallet atomically.
-                val result = if (next == "completed") statusResult else repository.orderById(orderId) ?: statusResult
+                // The status RPC returns the authoritative updated order row.
+                // Do not re-fetch it: a delayed read can return the previous status
+                // and leave the driver on the same action instead of advancing.
+                val result = repository.updateOrderStatus(orderId, next)
                 if (next == "completed") {
                     val amount = result.optInt("price_kzt", 0)
                     stopDriverLocationUpload()
