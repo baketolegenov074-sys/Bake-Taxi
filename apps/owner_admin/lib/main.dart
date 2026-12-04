@@ -39,7 +39,7 @@ class BakeTaxiOwnerApp extends StatelessWidget {
           cardTheme: CardThemeData(color: Colors.white, elevation: 0,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
           navigationBarTheme: NavigationBarThemeData(
-            labelTextStyle: WidgetStatePropertyAll(const TextStyle(fontSize: 11)),
+            labelTextStyle: WidgetStatePropertyAll(const TextStyle(fontSize: 9.5)),
           ),
           inputDecorationTheme: InputDecorationTheme(
             filled: true, fillColor: _surface,
