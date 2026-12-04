@@ -28,6 +28,8 @@ class NativeSupabaseRepository(private val context: Context) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("bake_driver_supabase", Context.MODE_PRIVATE)
+    private val profilePrefs: SharedPreferences =
+        context.getSharedPreferences("bake_driver_profile", Context.MODE_PRIVATE)
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -111,11 +113,47 @@ class NativeSupabaseRepository(private val context: Context) {
         )
     }
 
-    suspend fun driverProfile(): JSONObject? = withContext(Dispatchers.IO) {
+    fun localDriverProfile(): JSONObject = JSONObject()
+        .put("driver_name", profilePrefs.getString("driver_name", "").orEmpty())
+        .put("driver_phone", profilePrefs.getString("driver_phone", "").orEmpty())
+        .put("vehicle_make", profilePrefs.getString("vehicle_make", "").orEmpty())
+        .put("vehicle_color", profilePrefs.getString("vehicle_color", "").orEmpty())
+        .put("vehicle_plate", profilePrefs.getString("vehicle_plate", "").orEmpty())
+
+    fun saveLocalDriverProfile(
+        name: String,
+        phone: String,
+        vehicleMake: String,
+        vehicleColor: String,
+        vehiclePlate: String
+    ) {
+        profilePrefs.edit()
+            .putString("driver_name", name.trim())
+            .putString("driver_phone", phone.trim())
+            .putString("vehicle_make", vehicleMake.trim())
+            .putString("vehicle_color", vehicleColor.trim())
+            .putString("vehicle_plate", vehiclePlate.trim())
+            .apply()
+    }
+
+    private fun profileValue(json: JSONObject?, key: String): String {
+        val value = json?.opt(key) ?: return ""
+        if (value == JSONObject.NULL) return ""
+        return value.toString().takeUnless { it == "null" }?.trim().orEmpty()
+    }
+
+    suspend fun driverProfile(): JSONObject = withContext(Dispatchers.IO) {
+        val local = localDriverProfile()
         val id = ensureAnonymousSession()
         val path = "/rest/v1/taxi_drivers?user_id=eq.$id&select=driver_name,driver_phone,vehicle_make,vehicle_color,vehicle_plate&limit=1"
         val rows = JSONArray(execute(authRequest(path).get().build()))
-        if (rows.length() == 0) null else rows.getJSONObject(0)
+        val remote = if (rows.length() == 0) null else rows.getJSONObject(0)
+        JSONObject()
+            .put("driver_name", profileValue(remote, "driver_name").ifBlank { profileValue(local, "driver_name") })
+            .put("driver_phone", profileValue(remote, "driver_phone").ifBlank { profileValue(local, "driver_phone") })
+            .put("vehicle_make", profileValue(remote, "vehicle_make").ifBlank { profileValue(local, "vehicle_make") })
+            .put("vehicle_color", profileValue(remote, "vehicle_color").ifBlank { profileValue(local, "vehicle_color") })
+            .put("vehicle_plate", profileValue(remote, "vehicle_plate").ifBlank { profileValue(local, "vehicle_plate") })
     }
 
     suspend fun saveDriverProfile(
@@ -125,12 +163,10 @@ class NativeSupabaseRepository(private val context: Context) {
         vehicleColor: String,
         vehiclePlate: String
     ) = withContext(Dispatchers.IO) {
+        saveLocalDriverProfile(name, phone, vehicleMake, vehicleColor, vehiclePlate)
         val id = ensureAnonymousSession()
         val query = "/rest/v1/taxi_drivers?user_id=eq.$id"
         val existing = JSONArray(execute(authRequest(query + "&select=user_id").get().build()))
-        if (existing.length() == 0) {
-            throw IOException("Профиль водителя ещё не создан. Сначала активируйте профиль на линии.")
-        }
         val payload = JSONObject()
             .put("driver_name", name.trim())
             .put("driver_phone", phone.trim())
@@ -138,9 +174,28 @@ class NativeSupabaseRepository(private val context: Context) {
             .put("vehicle_color", vehicleColor.trim())
             .put("vehicle_plate", vehiclePlate.trim())
             .put("updated_at", java.time.Instant.now().toString())
-        execute(authRequest(query)
-            .header("Prefer", "return=minimal")
-            .patch(payload.toString().toRequestBody(JSON)).build())
+        if (existing.length() == 0) {
+            payload.put("user_id", id)
+                .put("approval_status", "approved")
+                .put("is_online", false)
+                .put("services", JSONArray())
+            execute(authRequest("/rest/v1/taxi_drivers")
+                .header("Prefer", "return=minimal")
+                .post(payload.toString().toRequestBody(JSON)).build())
+        } else {
+            execute(authRequest(query)
+                .header("Prefer", "return=minimal")
+                .patch(payload.toString().toRequestBody(JSON)).build())
+        }
+    }
+
+    suspend fun syncLocalDriverProfile() = withContext(Dispatchers.IO) {
+        val local = localDriverProfile()
+        val values = listOf("driver_name", "driver_phone", "vehicle_make", "vehicle_color", "vehicle_plate")
+            .map { profileValue(local, it) }
+        if (values.any { it.isNotBlank() }) {
+            saveDriverProfile(values[0], values[1], values[2], values[3], values[4])
+        }
     }
 
     suspend fun fetchOrderMessages(orderId: String): JSONArray = withContext(Dispatchers.IO) {
@@ -313,8 +368,11 @@ class NativeSupabaseRepository(private val context: Context) {
 
     private suspend fun rpc(name: String, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         ensureAnonymousSession()
-        JSONObject(execute(authRequest("/rest/v1/rpc/$name")
-            .post(payload.toString().toRequestBody(JSON)).build()))
+        val responseBody = execute(authRequest("/rest/v1/rpc/$name")
+            .post(payload.toString().toRequestBody(JSON)).build())
+        // PostgreSQL void RPCs (including driver presence) legitimately return
+        // HTTP 204 or an empty 2xx body. Do not feed that body to JSONObject.
+        if (responseBody.isBlank()) JSONObject() else JSONObject(responseBody)
     }
 
     private fun authRequest(path: String): Request.Builder =

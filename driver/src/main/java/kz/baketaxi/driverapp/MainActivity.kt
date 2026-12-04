@@ -2105,6 +2105,9 @@ class MainActivity : ComponentActivity(), LocationListener {
                     if (incomingOrderId == orderId) dismissIncomingOrder(false)
                     throw IOException("Заказ больше не подходит под выбранные тарифы или режим поиска")
                 }
+                // Publish locally saved contact and vehicle details before
+                // accepting: passenger contact RPC reads them from taxi_drivers.
+                repository.syncLocalDriverProfile()
                 val order = repository.acceptOrder(orderId)
                 if (order.optString("status") != "accepted") {
                     throw IOException("Сервер не подтвердил принятие заказа: ${order.optString("status")}")
@@ -2947,9 +2950,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         screenScope.launch {
             val profile = try {
                 repository.driverProfile()
-            } catch (error: Exception) {
-                Toast.makeText(this@MainActivity, error.message ?: "Не удалось загрузить профиль", Toast.LENGTH_LONG).show()
-                return@launch
+            } catch (_: Exception) {
+                repository.localDriverProfile()
             }
             fun field(hintText: String, value: String): EditText = EditText(this@MainActivity).apply {
                 hint = hintText
@@ -2957,11 +2959,15 @@ class MainActivity : ComponentActivity(), LocationListener {
                 setText(value)
                 textSize = 15f
             }
-            val name = field("Имя водителя", profile?.optString("driver_name").orEmpty())
-            val phone = field("Телефон водителя", profile?.optString("driver_phone").orEmpty())
-            val make = field("Марка / модель автомобиля", profile?.optString("vehicle_make").orEmpty())
-            val color = field("Цвет автомобиля", profile?.optString("vehicle_color").orEmpty())
-            val plate = field("Государственный номер", profile?.optString("vehicle_plate").orEmpty())
+            fun value(key: String): String {
+                val raw = profile.opt(key)
+                return if (raw == null || raw == JSONObject.NULL || raw.toString() == "null") "" else raw.toString()
+            }
+            val name = field("Имя водителя", value("driver_name"))
+            val phone = field("Номер телефона (+7...)", value("driver_phone"))
+            val make = field("Марка и модель автомобиля", value("vehicle_make"))
+            val color = field("Цвет автомобиля", value("vehicle_color"))
+            val plate = field("Госномер автомобиля", value("vehicle_plate"))
             val content = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(18), dp(8), dp(18), dp(4))
@@ -2973,15 +2979,22 @@ class MainActivity : ComponentActivity(), LocationListener {
                 .setView(content)
                 .setNegativeButton("ОТМЕНА", null)
                 .setPositiveButton("СОХРАНИТЬ") { _, _ ->
+                    val profileName = name.text.toString()
+                    val profilePhone = phone.text.toString()
+                    val profileMake = make.text.toString()
+                    val profileColor = color.text.toString()
+                    val profilePlate = plate.text.toString()
+                    // Persist locally before any network request; values survive
+                    // server/RLS errors and are reused on the next dialog open.
+                    repository.saveLocalDriverProfile(profileName, profilePhone, profileMake, profileColor, profilePlate)
                     screenScope.launch {
                         try {
                             repository.saveDriverProfile(
-                                name.text.toString(), phone.text.toString(), make.text.toString(),
-                                color.text.toString(), plate.text.toString()
+                                profileName, profilePhone, profileMake, profileColor, profilePlate
                             )
-                            Toast.makeText(this@MainActivity, "Данные профиля сохранены", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@MainActivity, "Профиль сохранён на телефоне и сервере", Toast.LENGTH_SHORT).show()
                         } catch (error: Exception) {
-                            Toast.makeText(this@MainActivity, error.message ?: "Не удалось сохранить профиль", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@MainActivity, "Сохранено на телефоне. Ошибка синхронизации: " + (error.message ?: "Supabase"), Toast.LENGTH_LONG).show()
                         }
                     }
                 }.show()
