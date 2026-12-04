@@ -1793,6 +1793,14 @@ out center tags;
 
   Future<bool> _ensurePassengerContact() async {
     final prefs = await SharedPreferences.getInstance();
+    final savedName = (prefs.getString('bake_passenger_name') ?? '').trim();
+    final savedPhone = (prefs.getString('bake_passenger_phone') ?? '').trim();
+    final savedPhoneDigits = savedPhone.replaceAll(RegExp(r'\\D'), '');
+    if (savedName.isNotEmpty &&
+        savedPhoneDigits.length >= 7 &&
+        savedPhoneDigits.length <= 24) {
+      return true;
+    }
     final nameController = TextEditingController(
       text: prefs.getString('bake_passenger_name') ?? '',
     );
@@ -1816,6 +1824,9 @@ out center tags;
               TextField(
                 controller: nameController,
                 textCapitalization: TextCapitalization.words,
+                onChanged: (value) {
+                  unawaited(prefs.setString('bake_passenger_name', value.trim()));
+                },
                 decoration: InputDecoration(
                   labelText: passengerText(dialogContext, 'Ваше имя', 'Атыңыз'),
                 ),
@@ -1824,6 +1835,9 @@ out center tags;
               TextField(
                 controller: phoneController,
                 keyboardType: TextInputType.phone,
+                onChanged: (value) {
+                  unawaited(prefs.setString('bake_passenger_phone', value.trim()));
+                },
                 decoration: InputDecoration(
                   labelText: passengerText(dialogContext, 'Номер телефона', 'Телефон нөмірі'),
                 ),
@@ -1860,7 +1874,9 @@ out center tags;
                   });
                   return;
                 }
-                Navigator.pop(dialogContext, true);
+                await prefs.setString('bake_passenger_name', name);
+                await prefs.setString('bake_passenger_phone', phone);
+                if (dialogContext.mounted) Navigator.pop(dialogContext, true);
               },
               child: Text(passengerText(dialogContext, 'Сохранить', 'Сақтау')),
             ),
@@ -2316,9 +2332,17 @@ out center tags;
                       );
                       return;
                     }
+                    // Persist locally before closing; this does not depend on Supabase.
                     await prefs.setString('bake_passenger_name', name);
                     await prefs.setString('bake_passenger_phone', phone);
-                    if (sheetContext.mounted) Navigator.pop(sheetContext);
+                    if (!mounted || !sheetContext.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Профиль сохранён'),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                    Navigator.pop(sheetContext);
                   },
                   child: Text(passengerText(sheetContext, 'Сохранить профиль', 'Профильді сақтау')),
                 ),
