@@ -661,11 +661,15 @@ class MainActivity : Activity(), LocationListener {
         }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(3) })
         activeOrderPanel.addView(contactRow, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(8) })
         activeOrderAction = Button(this).apply {
-            text = "На месте"; isAllCaps = false; textSize = 16f; minHeight = dp(50)
-            setTextColor(Color.WHITE); background = panel(Color.rgb(25,105,190), 15)
+            text = "На месте"; isAllCaps = false; textSize = 17f; minHeight = dp(54)
+            tag = "driverArriving"
+            isEnabled = true
+            isClickable = true
+            setTextColor(Color.WHITE)
+            background = panel(Color.rgb(25,105,190), 15)
             setOnClickListener { performActiveOrderAction() }
         }
-        activeOrderPanel.addView(activeOrderAction, LinearLayout.LayoutParams(-1, dp(50)))
+        activeOrderPanel.addView(activeOrderAction, LinearLayout.LayoutParams(-1, dp(54)))
         root.addView(activeOrderPanel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
             setMargins(dp(8), 0, dp(8), dp(12))
         })
@@ -677,6 +681,11 @@ class MainActivity : Activity(), LocationListener {
         searchSuggestionsPanel?.translationZ = dp(24).toFloat()
         searchSuggestionsPanel?.let { root.bringChildToFront(it) }
         mapSearchRow?.let { root.bringChildToFront(it) }
+        activeOrderPanel.elevation = dp(30).toFloat()
+        activeOrderPanel.translationZ = dp(30).toFloat()
+        activeOrderAction.elevation = dp(4).toFloat()
+        activeOrderAction.translationZ = dp(4).toFloat()
+        root.bringChildToFront(activeOrderPanel)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
             val statusBars = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars())
             val navigationBars = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
@@ -2016,8 +2025,17 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun performActiveOrderAction() {
-        val next = activeOrderAction.tag as? String ?: return
-        if (currentOrderId.isBlank()) return
+        val next = activeOrderAction.tag as? String
+        if (next.isNullOrBlank()) {
+            Toast.makeText(this, "Статус заказа не загружен. Обновите заказ.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (currentOrderId.isBlank()) {
+            Toast.makeText(this, "Активный заказ не найден", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!activeOrderAction.isEnabled) return
+        activeOrderAction.isEnabled = false
         screenScope.launch {
             try {
                 val orderId = currentOrderId
@@ -2049,7 +2067,7 @@ class MainActivity : Activity(), LocationListener {
                 }
             } catch (error: Exception) {
                 activeOrderAction.isEnabled = true
-                Toast.makeText(this@MainActivity, error.message ?: "Ошибка статуса", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, error.message ?: "Не удалось изменить статус заказа", Toast.LENGTH_LONG).show()
             }
         }
     }
