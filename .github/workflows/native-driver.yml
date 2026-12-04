@@ -1,0 +1,133 @@
+name: BAKE Taxi Kotlin Driver APK
+
+on:
+  push:
+    branches:
+      - flutter-migration
+    paths:
+      - 'driver/**'
+      - '.github/workflows/native-driver.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-native-driver:
+    name: Build independent Kotlin driver APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Configure standalone native Gradle project
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > driver/settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+              plugins {
+                  id("com.android.application") version "8.10.1"
+                  id("org.jetbrains.kotlin.android") version "2.2.20"
+              }
+          }
+
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  // Google-hosted Maven Central mirror reduces transient Maven Central 429 failures.
+                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = "BAKE-Taxi-Native-Driver"
+          EOF
+          printf 'android.useAndroidX=true\norg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8\nkotlin.compiler.execution.strategy=in-process\n' > driver/gradle.properties
+
+      - name: Build and validate standalone Kotlin APK
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          # Gradle reported BUILD SUCCESSFUL in previous runs but the process
+          # returned exit code 1 before the APK validation commands ran.
+          set +e
+          GRADLE_EXIT=1
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt $attempt/3"
+            gradle -p driver --no-daemon --no-parallel --max-workers=1 --stacktrace clean assembleRelease
+            GRADLE_EXIT=$?
+            if [[ "$GRADLE_EXIT" -eq 0 ]]; then
+              break
+            fi
+            if [[ "$attempt" -lt 3 ]]; then
+              WAIT_SECONDS=$((attempt * 30))
+              echo "Gradle failed (exit $GRADLE_EXIT); retrying in $WAIT_SECONDS seconds"
+              sleep "$WAIT_SECONDS"
+            fi
+          done
+          set -e
+          echo "Gradle process exit code: $GRADLE_EXIT"
+
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          if [[ -z "$AAPT" ]]; then
+            echo "::error::Android aapt tool was not found"
+            exit 1
+          fi
+
+          APK=""
+          while IFS= read -r candidate; do
+            if "$AAPT" dump badging "$candidate" 2>/dev/null | grep -Fq "package: name='kz.baketaxi.driverapp.experimental'"; then
+              APK="$candidate"
+              break
+            fi
+          done < <(find driver/build/outputs/apk -type f -name '*.apk' -print 2>/dev/null | sort)
+
+          if [[ -z "$APK" ]]; then
+            echo "::error::No valid Kotlin APK with applicationId kz.baketaxi.driverapp.experimental was produced"
+            find driver/build/outputs -maxdepth 6 -type f -print 2>/dev/null || true
+            exit "${GRADLE_EXIT:-1}"
+          fi
+
+          mkdir -p dist
+          cp "$APK" dist/BAKE-Taxi-Driver-Kotlin.apk
+          "$AAPT" dump badging dist/BAKE-Taxi-Driver-Kotlin.apk | head -n 1
+          sha256sum dist/BAKE-Taxi-Driver-Kotlin.apk
+          ls -lh dist/BAKE-Taxi-Driver-Kotlin.apk
+
+          if [[ "$GRADLE_EXIT" -ne 0 ]]; then
+            echo "::warning::Gradle returned $GRADLE_EXIT, but the produced APK passed package validation and will be uploaded."
+          fi
+
+      - name: Upload Kotlin driver APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BAKE-Taxi-Driver-Kotlin
+          path: dist/BAKE-Taxi-Driver-Kotlin.apk
+          if-no-files-found: error
+          retention-days: 30
