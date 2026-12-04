@@ -1140,8 +1140,8 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun showRoute(route: NativeNavigationManager.RouteResult) {
-        // Keep route data and order metrics even while the map view is recreating.
-        // MapEngineManager safely queues/ignores drawing calls until a style is ready.
+        // Keep route data and order metrics even while the map view is unavailable.
+        // MapEngineManager drawing methods are null-safe; route metrics are still updated.
         val points = route.points.map { LatLng(it.latitude(), it.longitude()) }
         if (points.size < 2) return
         selectedRouteIndex = availableRoutes.indexOf(route).takeIf { it >= 0 } ?: 0
