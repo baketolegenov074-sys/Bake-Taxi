@@ -147,6 +147,8 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var bottomPanel: LinearLayout
     private lateinit var activeOrderPanel: LinearLayout
     private var activeOrderAddress: String = ""
+    private var activeOrderPickupAddress: String = ""
+    private var activeOrderDestinationAddress: String = ""
     private lateinit var activeOrderAction: Button
     private lateinit var activeOrderStageIcon: TextView
     private lateinit var activeOrderStageTitle: TextView
@@ -1704,7 +1706,7 @@ class MainActivity : Activity(), LocationListener {
         val pickupAddress = shortOrderAddress(order, "pickup", "pickup_address")
         val destinationAddress = shortOrderAddress(order, "destination", "dropoff_address")
         val price = order.optInt("price_kzt", 0)
-        activeOrderAddress = formatActiveOrderAddress(pickupAddress, destinationAddress)
+        updateActiveOrderAddresses(pickupAddress, destinationAddress)
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1848,10 +1850,12 @@ class MainActivity : Activity(), LocationListener {
             }
         }
     }
-    private fun formatActiveOrderAddress(pickupAddress: String, destinationAddress: String): String {
-        val pickup = pickupAddress.takeIf { it.isNotBlank() }?.let { "А: $it" }
-        val destination = destinationAddress.takeIf { it.isNotBlank() }?.let { "Б: $it" }
-        return listOfNotNull(pickup, destination).joinToString(" · ")
+    private fun updateActiveOrderAddresses(pickupAddress: String? = null, destinationAddress: String? = null) {
+        if (pickupAddress != null) activeOrderPickupAddress = pickupAddress
+        if (destinationAddress != null) activeOrderDestinationAddress = destinationAddress
+        val pickup = activeOrderPickupAddress.takeIf { it.isNotBlank() }?.let { "А: $it" }
+        val destination = activeOrderDestinationAddress.takeIf { it.isNotBlank() }?.let { "Б: $it" }
+        activeOrderAddress = listOfNotNull(pickup, destination).joinToString(" · ")
     }
 
     private fun renderActiveOrder(order: JSONObject) {
@@ -1878,7 +1882,7 @@ class MainActivity : Activity(), LocationListener {
         val destinationLeg = status == "driverArriving" || status == "inProgress"
         activeOrderStageTitle.text = if (destinationLeg) "Пункт назначения" else "Точка посадки"
         activeOrderStageAddress.text = if (destinationLeg) destinationAddress.ifBlank { "Адрес назначения не указан" } else pickupAddress.ifBlank { "Адрес подачи не указан" }
-        activeOrderAddress = formatActiveOrderAddress(pickupAddress, destinationAddress)
+        updateActiveOrderAddresses(pickupAddress, destinationAddress)
         updateActiveOrderMetrics(lastGpsLocation)
 
         val card = LinearLayout(this).apply {
@@ -1895,13 +1899,13 @@ class MainActivity : Activity(), LocationListener {
         resolveOrderAddressIfMissing(order, "pickup", "pickup_address", "pickup") { address ->
             pickupAddressLabel.text = address
             if (order.optString("status") == "accepted") {
-                activeOrderAddress = formatActiveOrderAddress(address, destinationAddress)
+                updateActiveOrderAddresses(pickupAddress = address)
             }
         }
         resolveOrderAddressIfMissing(order, "destination", "dropoff_address", "dropoff") { address ->
             destinationAddressLabel.text = "↓  $address"
             if (order.optString("status") == "driverArriving" || order.optString("status") == "inProgress") {
-                activeOrderAddress = formatActiveOrderAddress(pickupAddress, address)
+                updateActiveOrderAddresses(destinationAddress = address)
             }
         }
         ordersContainer.addView(card)
@@ -2001,6 +2005,8 @@ class MainActivity : Activity(), LocationListener {
     private fun clearActiveOrderUi() {
         stopDriverLocationUpload()
         activeOrderAddress = ""
+        activeOrderPickupAddress = ""
+        activeOrderDestinationAddress = ""
         currentOrderId = ""
         pendingOrderTarget = null
         tripInProgress = false
@@ -2025,7 +2031,7 @@ class MainActivity : Activity(), LocationListener {
                 }
                 dismissIncomingOrder(false)
                 currentOrderId = orderId
-                activeOrderAddress = formatActiveOrderAddress(
+                updateActiveOrderAddresses(
                     shortOrderAddress(order, "pickup", "pickup_address"),
                     shortOrderAddress(order, "destination", "dropoff_address")
                 )
@@ -2195,7 +2201,7 @@ class MainActivity : Activity(), LocationListener {
                 val activeOrder = repository.activeDriverOrder()
                 if (activeOrder != null) {
                     currentOrderId = activeOrder.optString("id")
-                    activeOrderAddress = formatActiveOrderAddress(
+                    updateActiveOrderAddresses(
                         shortOrderAddress(activeOrder, "pickup", "pickup_address"),
                         shortOrderAddress(activeOrder, "destination", "dropoff_address")
                     )
