@@ -1451,7 +1451,12 @@ class MainActivity : Activity(), LocationListener {
                     return@launch
                 }
 
-                val orders = repository.availableOrders(activeServices)
+                val serverOrders = repository.availableOrders(activeServices)
+                val orders = JSONArray()
+                for (i in 0 until serverOrders.length()) {
+                    val candidate = serverOrders.optJSONObject(i) ?: continue
+                    if (isOrderAllowedBySearchSettings(candidate)) orders.put(candidate)
+                }
                 val availableIds = linkedSetOf<String>()
                 for (i in 0 until orders.length()) {
                     val id = orders.optJSONObject(i)?.optString("id").orEmpty()
@@ -1552,18 +1557,16 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
-    private fun orderTariffLabel(order: JSONObject): String {
-        val service = order.optString("service")
-        if (service == "cityTaxi") {
-            val vehicleClass = order.optString("vehicle_class").trim().lowercase()
-            return when {
-                vehicleClass.contains("business") || vehicleClass.contains("бизнес") -> "Бизнес"
-                vehicleClass.contains("comfort") || vehicleClass.contains("комфорт") -> "Комфорт"
-                vehicleClass.contains("econom") || vehicleClass.contains("эконом") -> "Эконом"
-                else -> "Городское такси"
-            }
-        }
-        return serviceLabel(service)
+    private fun orderTariffLabel(order: JSONObject): String = when (orderTariffKey(order)) {
+        "economy" -> "Эконом"
+        "comfort" -> "Комфорт"
+        "comfort_plus" -> "Комфорт+"
+        "delivery" -> "Доставка"
+        "intercity" -> "Межгород"
+        "freight" -> "Грузовой"
+        "tow" -> "Эвакуатор"
+        "tire" -> "Шиномонтаж"
+        else -> serviceLabel(order.optString("service"))
     }
 
     private fun requestNearbyTripDistance(orderId: String, order: JSONObject) {
@@ -1720,7 +1723,7 @@ class MainActivity : Activity(), LocationListener {
     private fun showIncomingOrder(order: JSONObject) {
         if (!online || currentOrderId.isNotBlank() || incomingOrderId.isNotBlank()) return
         val orderId = order.optString("id")
-        if (orderId.isBlank() || skippedOrderIds.contains(orderId)) return
+        if (orderId.isBlank() || skippedOrderIds.contains(orderId) || !isOrderAllowedBySearchSettings(order)) return
 
         incomingOrderId = orderId
         incomingOrderPayload = order
@@ -2050,6 +2053,13 @@ class MainActivity : Activity(), LocationListener {
         incomingOrderCountdownJob?.cancel()
         screenScope.launch {
             try {
+                val latestAvailable = repository.availableOrders(activeServices)
+                    .let { rows -> (0 until rows.length()).mapNotNull { rows.optJSONObject(it) } }
+                    .firstOrNull { it.optString("id") == orderId }
+                if (latestAvailable == null || !isOrderAllowedBySearchSettings(latestAvailable)) {
+                    if (incomingOrderId == orderId) dismissIncomingOrder(false)
+                    throw IOException("Заказ больше не подходит под выбранные тарифы или режим поиска")
+                }
                 val order = repository.acceptOrder(orderId)
                 if (order.optString("status") != "accepted") {
                     throw IOException("Сервер не подтвердил принятие заказа: ${order.optString("status")}")
@@ -2337,6 +2347,144 @@ class MainActivity : Activity(), LocationListener {
     }
 
 
+    private fun hasSavedSearchPlace(key: String): Boolean =
+        prefs.contains("search_${key}_lat") && prefs.contains("search_${key}_lon")
+
+    private fun chooseSearchAddress(title: String, key: String, onSaved: () -> Unit) {
+        val addressInput = EditText(this).apply {
+            hint = "Введите улицу и номер дома"
+            setSingleLine(true)
+            setText(prefs.getString("search_${key}_address", ""))
+            setSelection(text.length)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(addressInput)
+            .setNegativeButton("ОТМЕНА", null)
+            .setPositiveButton("НАЙТИ") { _, _ ->
+                val query = addressInput.text.toString().trim()
+                if (query.length < 2) {
+                    Toast.makeText(this, "Введите адрес", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                screenScope.launch {
+                    try {
+                        val places = withContext(Dispatchers.IO) { navigationManager.search(query).take(8) }
+                        if (places.isEmpty()) {
+                            Toast.makeText(this@MainActivity, "Адрес не найден", Toast.LENGTH_LONG).show()
+                            return@launch
+                        }
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Выберите адрес")
+                            .setItems(places.map { it.label }.toTypedArray()) { _, index ->
+                                val place = places[index]
+                                prefs.edit()
+                                    .putString("search_${key}_address", place.label)
+                                    .putString("search_${key}_lat", place.lat.toString())
+                                    .putString("search_${key}_lon", place.lon.toString())
+                                    .apply()
+                                onSaved()
+                                Toast.makeText(this@MainActivity, "Адрес сохранён", Toast.LENGTH_SHORT).show()
+                            }
+                            .setNegativeButton("ОТМЕНА", null)
+                            .show()
+                    } catch (error: Exception) {
+                        Toast.makeText(this@MainActivity, error.message ?: "Не удалось найти адрес", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun showMyAreaRadiusPicker(onSelected: (Int) -> Unit) {
+        val radii = intArrayOf(2, 3, 5)
+        val labels = arrayOf("2 км", "3 км", "5 км")
+        val current = prefs.getInt("search_my_area_radius_km", 3)
+        AlertDialog.Builder(this)
+            .setTitle("Радиус моего района")
+            .setSingleChoiceItems(labels, radii.indexOf(current).coerceAtLeast(0)) { dialog, which ->
+                dialog.dismiss()
+                onSelected(radii[which])
+            }
+            .setNegativeButton("ОТМЕНА", null)
+            .show()
+    }
+
+    private fun enabledSearchTariffs(): Set<String> {
+        val defaults = setOf("economy", "comfort", "comfort_plus", "delivery", "intercity", "freight", "tow", "tire")
+        return prefs.getStringSet("search_selected_tariffs", defaults)?.toSet() ?: emptySet()
+    }
+
+    private fun orderTariffKey(order: JSONObject): String {
+        return when (order.optString("service")) {
+            "cityTaxi" -> {
+                val vehicleClass = order.optString("vehicle_class").trim().lowercase()
+                    .replace(Regex("[^a-zа-я0-9+]+"), "")
+                when {
+                    vehicleClass.contains("comfortplus") || vehicleClass.contains("comfort+") ||
+                        vehicleClass.contains("комфорт+") || vehicleClass.contains("business") ||
+                        vehicleClass.contains("бизнес") -> "comfort_plus"
+                    vehicleClass.contains("comfort") || vehicleClass.contains("комфорт") -> "comfort"
+                    else -> "economy"
+                }
+            }
+            "intercity" -> "intercity"
+            "parcel" -> "delivery"
+            "freight" -> "freight"
+            "towTruck" -> "tow"
+            "mobileTire" -> "tire"
+            else -> ""
+        }
+    }
+
+    private fun pointDistanceKm(first: Pair<Double, Double>, second: Pair<Double, Double>): Double {
+        val result = FloatArray(1)
+        Location.distanceBetween(first.first, first.second, second.first, second.second, result)
+        return result[0].toDouble() / 1000.0
+    }
+
+    private fun savedSearchPoint(key: String): Pair<Double, Double>? {
+        val lat = prefs.getString("search_${key}_lat", null)?.toDoubleOrNull() ?: return null
+        val lon = prefs.getString("search_${key}_lon", null)?.toDoubleOrNull() ?: return null
+        if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
+        return lat to lon
+    }
+
+    private fun isOrderAllowedBySearchSettings(order: JSONObject): Boolean {
+        val tariff = orderTariffKey(order)
+        if (tariff.isBlank() || tariff !in enabledSearchTariffs()) return false
+        val service = order.optString("service")
+        if (service !in activeServices) return false
+        val mode = prefs.getString("search_mode", "") ?: ""
+        if (mode.isBlank()) return true
+        val pickup = orderCoordinates(order, "pickup", "pickup") ?: return false
+        val destination = orderCoordinates(order, "destination", "dropoff") ?: return false
+
+        return when (mode) {
+            "intercity" -> service == "intercity"
+            "home" -> {
+                val home = savedSearchPoint("home") ?: return false
+                pointDistanceKm(destination, home) <= 3.0
+            }
+            "work" -> {
+                val work = savedSearchPoint("work") ?: return false
+                val fromPickup = pointDistanceKm(pickup, work)
+                val fromDestination = pointDistanceKm(destination, work)
+                fromDestination <= 3.0 && fromDestination + 0.05 < fromPickup
+            }
+            "my_area" -> {
+                val driver = lastGpsLocation?.takeIf {
+                    it.hasAccuracy() && it.accuracy <= 35f &&
+                        System.currentTimeMillis() - it.time in 0..30_000L
+                } ?: return false
+                val center = driver.latitude to driver.longitude
+                val radius = prefs.getInt("search_my_area_radius_km", 3).coerceIn(2, 5).toDouble()
+                pointDistanceKm(pickup, center) <= radius && pointDistanceKm(destination, center) <= radius
+            }
+            else -> true
+        }
+    }
+
     private fun showSearchSettings() {
         val dialog = Dialog(this)
         val dialogRoot = LinearLayout(this).apply {
@@ -2363,10 +2511,11 @@ class MainActivity : Activity(), LocationListener {
         val scroll = android.widget.ScrollView(this).apply {
             isFillViewport = false
             clipToPadding = false
+            setPadding(0, 0, 0, dp(28))
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, dp(16))
+            setPadding(0, dp(8), 0, dp(36))
         }
         scroll.addView(content)
         dialogRoot.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -2389,7 +2538,7 @@ class MainActivity : Activity(), LocationListener {
         section("Режимы и «Мой район»")
         val modeKeys = listOf("home", "work", "my_area", "intercity")
         val modeLabels = listOf("Домой", "По делам", "Мой район", "Межгород")
-        var selectedMode = prefs.getString("search_mode", "my_area") ?: "my_area"
+        var selectedMode = prefs.getString("search_mode", "") ?: ""
         val modeButtons = mutableListOf<Button>()
         fun refreshModeButtons() {
             modeButtons.forEachIndexed { index, button ->
@@ -2397,6 +2546,12 @@ class MainActivity : Activity(), LocationListener {
                 button.setTextColor(if (active) navy else ink)
                 button.background = panel(if (active) gold else Color.WHITE, 14)
             }
+        }
+        fun saveMode(mode: String) {
+            selectedMode = mode
+            prefs.edit().putString("search_mode", mode).apply()
+            refreshModeButtons()
+            refreshOrders(false)
         }
         for (rowIndex in 0..1) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -2408,9 +2563,23 @@ class MainActivity : Activity(), LocationListener {
                     textSize = 13f
                     minHeight = dp(54)
                     setOnClickListener {
-                        selectedMode = modeKeys[index]
-                        prefs.edit().putString("search_mode", selectedMode).apply()
-                        refreshModeButtons()
+                        val key = modeKeys[index]
+                        if (selectedMode == key) {
+                            saveMode("")
+                        } else {
+                            when (key) {
+                                "home" -> {
+                                    if (hasSavedSearchPlace("home")) saveMode("home")
+                                    else chooseSearchAddress("Домашний адрес", "home") { saveMode("home") }
+                                }
+                                "work" -> chooseSearchAddress("Адрес назначения по делам", "work") { saveMode("work") }
+                                "my_area" -> showMyAreaRadiusPicker { radius ->
+                                    prefs.edit().putInt("search_my_area_radius_km", radius).apply()
+                                    saveMode("my_area")
+                                }
+                                "intercity" -> saveMode("intercity")
+                            }
+                        }
                     }
                 }
                 modeButtons.add(button)
@@ -2418,16 +2587,25 @@ class MainActivity : Activity(), LocationListener {
                     if (column == 0) rightMargin = dp(7)
                 })
             }
-            content.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(7)
-            })
+            content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
         }
         refreshModeButtons()
 
+        val homeAddressButton = Button(this).apply {
+            text = "Изменить адрес: " + (prefs.getString("search_home_address", null) ?: "Домашний адрес не задан")
+            isAllCaps = false
+            textSize = 12f
+            setOnClickListener {
+                chooseSearchAddress("Домашний адрес", "home") { saveMode("home") }
+            }
+        }
+        content.addView(homeAddressButton, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(5) })
+
         section("Тарифы и опции")
-        val tariffKeys = listOf("intercity", "economy", "comfort", "delivery", "freight", "tow", "tire", "pets")
-        val tariffLabels = listOf("Межгород", "Эконом", "Комфорт", "Доставка", "Грузовой", "Эвакуатор", "Шиномонтаж", "Перевозка домашних животных")
-        val selectedTariffs = (prefs.getStringSet("search_selected_tariffs", emptySet()) ?: emptySet()).toMutableSet()
+        val tariffKeys = listOf("economy", "comfort", "comfort_plus", "delivery", "intercity", "freight", "tow", "tire")
+        val tariffLabels = listOf("Эконом", "Комфорт", "Комфорт+", "Доставка", "Межгород", "Грузовой", "Эвакуатор", "Шиномонтаж")
+        val defaultTariffs = setOf("economy", "comfort", "comfort_plus", "delivery", "intercity", "freight", "tow", "tire")
+        val selectedTariffs = (prefs.getStringSet("search_selected_tariffs", defaultTariffs) ?: emptySet()).toMutableSet()
         val tariffButtons = mutableListOf<Button>()
         fun refreshTariffButtons() {
             tariffButtons.forEachIndexed { index, button ->
@@ -2453,6 +2631,7 @@ class MainActivity : Activity(), LocationListener {
                         if (!selectedTariffs.add(key)) selectedTariffs.remove(key)
                         prefs.edit().putStringSet("search_selected_tariffs", selectedTariffs.toSet()).apply()
                         refreshTariffButtons()
+                        refreshOrders(false)
                     }
                 }
                 tariffButtons.add(button)
@@ -2460,9 +2639,7 @@ class MainActivity : Activity(), LocationListener {
                     if (column == 0) rightMargin = dp(7)
                 })
             }
-            content.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(7)
-            })
+            content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
         }
         refreshTariffButtons()
 
