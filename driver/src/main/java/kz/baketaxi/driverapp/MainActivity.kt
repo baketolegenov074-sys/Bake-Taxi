@@ -1140,7 +1140,8 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun showRoute(route: NativeNavigationManager.RouteResult) {
-        val mapbox = map ?: return
+        // Keep route data and order metrics even while the map view is recreating.
+        // MapEngineManager safely queues/ignores drawing calls until a style is ready.
         val points = route.points.map { LatLng(it.latitude(), it.longitude()) }
         if (points.size < 2) return
         selectedRouteIndex = availableRoutes.indexOf(route).takeIf { it >= 0 } ?: 0
@@ -2010,6 +2011,9 @@ class MainActivity : Activity(), LocationListener {
         screenScope.launch {
             try {
                 val order = repository.acceptOrder(orderId)
+                if (order.optString("status") != "accepted") {
+                    throw IOException("Сервер не подтвердил принятие заказа: ${order.optString("status")}")
+                }
                 dismissIncomingOrder(false)
                 currentOrderId = orderId
                 startOrderPolling()
