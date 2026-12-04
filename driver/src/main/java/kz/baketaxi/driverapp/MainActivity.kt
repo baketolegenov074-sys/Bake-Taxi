@@ -591,15 +591,13 @@ class MainActivity : Activity(), LocationListener {
         }
         routePreviewPanel.addView(routePreviewClose, LinearLayout.LayoutParams(dp(34), dp(44)))
         root.addView(routePreviewPanel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            setMargins(dp(8), 0, dp(8), dp(74))
+            setMargins(dp(8), 0, dp(8), dp(12))
         })
 
         activeOrderPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(13), dp(10), dp(13), dp(10))
             background = panel(Color.WHITE, 20)
-            elevation = dp(30).toFloat()
-            translationZ = dp(30).toFloat()
             visibility = View.GONE
         }
         val routeOverviewButton = TextView(this).apply {
@@ -670,15 +668,12 @@ class MainActivity : Activity(), LocationListener {
         activeOrderPanel.addView(contactRow, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(8) })
         activeOrderAction = Button(this).apply {
             text = "На месте"; isAllCaps = false; textSize = 16f; minHeight = dp(50)
-            isClickable = true
-            isFocusable = true
-            contentDescription = "Подтвердить текущий этап заказа"
             setTextColor(Color.WHITE); background = panel(Color.rgb(25,105,190), 15)
             setOnClickListener { performActiveOrderAction() }
         }
         activeOrderPanel.addView(activeOrderAction, LinearLayout.LayoutParams(-1, dp(50)))
         root.addView(activeOrderPanel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            setMargins(dp(8), 0, dp(8), dp(74))
+            setMargins(dp(8), 0, dp(8), dp(12))
         })
 
         setContentView(root)
@@ -702,7 +697,7 @@ class MainActivity : Activity(), LocationListener {
             (searchSettingsButton.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(136) }.also { searchSettingsButton.layoutParams = it }
             (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(5) }.also { bottomPanel.layoutParams = it }
             (routePreviewPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(74) }.also { routePreviewPanel.layoutParams = it }
-            (activeOrderPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(74) }.also { activeOrderPanel.layoutParams = it }
+            (activeOrderPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(8) }.also { activeOrderPanel.layoutParams = it }
             windowInsets
         }
         ViewCompat.requestApplyInsets(root)
@@ -1860,10 +1855,6 @@ class MainActivity : Activity(), LocationListener {
         }
         updateTripChrome()
         activeOrderPanel.visibility = if (status == "completed" || status == "cancelled") View.GONE else View.VISIBLE
-        if (activeOrderPanel.visibility == View.VISIBLE) {
-            activeOrderPanel.translationZ = dp(30).toFloat()
-            activeOrderPanel.bringToFront()
-        }
 
         activeOrderPhone = listOf("passenger_phone", "customer_phone", "phone").firstNotNullOfOrNull { key ->
             order.optString(key).takeIf { it.isNotBlank() && it != "null" }
@@ -2033,7 +2024,6 @@ class MainActivity : Activity(), LocationListener {
     private fun performActiveOrderAction() {
         val next = activeOrderAction.tag as? String ?: return
         if (currentOrderId.isBlank()) return
-        activeOrderAction.isEnabled = false
         screenScope.launch {
             try {
                 val orderId = currentOrderId
