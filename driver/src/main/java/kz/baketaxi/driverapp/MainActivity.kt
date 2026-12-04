@@ -600,19 +600,6 @@ class MainActivity : Activity(), LocationListener {
             background = panel(Color.WHITE, 20)
             visibility = View.GONE
         }
-        val routeOverviewButton = TextView(this).apply {
-            text = "Весь маршрут  ⤢"
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = panel(Color.rgb(30, 34, 41), 22)
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            setOnClickListener { showWholeRoute() }
-        }
-        activeOrderPanel.addView(routeOverviewButton, LinearLayout.LayoutParams(-2, dp(36)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = dp(8)
-        })
         val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         fun metric(label: String): TextView {
             val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
@@ -658,13 +645,20 @@ class MainActivity : Activity(), LocationListener {
             }
         }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(7) })
         contactRow.addView(Button(this).apply {
-            text = "Чат"; isAllCaps = false; textSize = 12f; minHeight = dp(38)
+            text = "Чат"; isAllCaps = false; textSize = 12f; minHeight = dp(38); minWidth = 0
+            setPadding(dp(2), 0, dp(2), 0)
             setTextColor(navy); background = panel(Color.rgb(239,244,250), 12)
             setOnClickListener {
                 if (activeOrderPhone.isNotBlank()) startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:$activeOrderPhone")))
                 else Toast.makeText(this@MainActivity, "Телефон пассажира не указан", Toast.LENGTH_SHORT).show()
             }
-        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        contactRow.addView(Button(this).apply {
+            text = "Весь маршрут"; isAllCaps = false; textSize = 10f; minHeight = dp(38); minWidth = 0
+            setPadding(dp(1), 0, dp(1), 0)
+            setTextColor(Color.WHITE); background = panel(Color.rgb(30, 34, 41), 12)
+            setOnClickListener { showWholeRoute() }
+        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(3) })
         activeOrderPanel.addView(contactRow, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(8) })
         activeOrderAction = Button(this).apply {
             text = "На месте"; isAllCaps = false; textSize = 16f; minHeight = dp(50)
