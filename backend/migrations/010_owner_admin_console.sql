@@ -181,92 +181,6 @@ $function$;
 revoke all on function public.taxi_owner_cancel_order(uuid) from public, anon;
 grant execute on function public.taxi_owner_cancel_order(uuid) to authenticated;
 
-CREATE OR REPLACE FUNCTION public.taxi_owner_change_pin(p_current_pin text, p_new_pin text)
- RETURNS boolean
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-declare v_hash text;
-begin
-  if auth.uid() is null or not exists (
-    select 1 from public.taxi_admins a where a.user_id = auth.uid()
-  ) then
-    raise exception 'Нет прав владельца' using errcode = '42501';
-  end if;
-  if p_current_pin is null or p_new_pin is null
-     or length(p_new_pin) < 4 or length(p_new_pin) > 32 then
-    return false;
-  end if;
-  select owner_pin_hash into v_hash from public.park_settings where id = 1 for update;
-  if v_hash is null or extensions.crypt(p_current_pin, v_hash) <> v_hash then
-    return false;
-  end if;
-  update public.park_settings
-     set owner_pin_hash = extensions.crypt(p_new_pin, extensions.gen_salt('bf')),
-         updated_at = now(), updated_by = auth.uid()
-   where id = 1;
-  return true;
-end;
-$function$;
-revoke all on function public.taxi_owner_change_pin(text, text) from public, anon;
-grant execute on function public.taxi_owner_change_pin(text, text) to authenticated;
-
-CREATE OR REPLACE FUNCTION public.taxi_owner_create_order(p_pickup jsonb, p_destination jsonb, p_service text, p_vehicle_class text, p_passenger_phone text, p_note text, p_price_kzt integer)
- RETURNS taxi_orders
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-declare v_order public.taxi_orders;
-begin
-  if auth.uid() is null or not exists (
-    select 1 from public.taxi_admins a where a.user_id = auth.uid()
-  ) then
-    raise exception 'Нет прав владельца' using errcode = '42501';
-  end if;
-  if p_passenger_phone is null or length(trim(p_passenger_phone)) < 7 then
-    raise exception 'Укажите телефон клиента';
-  end if;
-  if p_service not in ('cityTaxi','intercity','parcel','freight','towTruck','mobileTire') then
-    raise exception 'Неизвестный тариф';
-  end if;
-  insert into public.taxi_orders(
-    passenger_id, passenger_name, passenger_phone, service, pickup, destination,
-    vehicle_class, note, price_kzt
-  ) values (
-    auth.uid(), 'Заказ по телефону', trim(p_passenger_phone), p_service, p_pickup,
-    p_destination, p_vehicle_class, nullif(trim(p_note), ''), greatest(p_price_kzt, 0)
-  ) returning * into v_order;
-  return v_order;
-end;
-$function$;
-revoke all on function public.taxi_owner_create_order(jsonb, jsonb, text, text, text, text, integer) from public, anon;
-grant execute on function public.taxi_owner_create_order(jsonb, jsonb, text, text, text, text, integer) to authenticated;
-
-CREATE OR REPLACE FUNCTION public.taxi_owner_dashboard_stats(p_day_start timestamp with time zone)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-declare v_commission numeric;
-begin
-  if auth.uid() is null or not exists (select 1 from public.taxi_admins a where a.user_id = auth.uid()) then
-    raise exception 'Нет прав владельца' using errcode = '42501';
-  end if;
-  select commission_percent into v_commission from public.park_settings where id = 1;
-  return jsonb_build_object(
-    'revenue_today_kzt', coalesce((select sum(price_kzt) from public.taxi_orders where status = 'completed' and updated_at >= p_day_start), 0),
-    'commission_today_kzt', coalesce((select round(sum(price_kzt) * v_commission / 100) from public.taxi_orders where status = 'completed' and updated_at >= p_day_start), 0),
-    'drivers_online', (select count(*) from public.taxi_drivers where approval_status = 'approved' and is_online and not is_blocked),
-    'active_orders', (select count(*) from public.taxi_orders where status in ('searching','accepted','driverArriving','inProgress'))
-  );
-end;
-$function$;
-revoke all on function public.taxi_owner_dashboard_stats(timestamp with time zone) from public, anon;
-grant execute on function public.taxi_owner_dashboard_stats(timestamp with time zone) to authenticated;
-
 CREATE OR REPLACE FUNCTION public.taxi_owner_delete_map_point(p_point_id uuid)
  RETURNS void
  LANGUAGE plpgsql
@@ -311,35 +225,6 @@ end;
 $function$;
 revoke all on function public.taxi_owner_financial_report(timestamp with time zone) from public, anon;
 grant execute on function public.taxi_owner_financial_report(timestamp with time zone) to authenticated;
-
-CREATE OR REPLACE FUNCTION public.taxi_owner_get_settings()
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-begin
-  if auth.uid() is null or not exists (
-    select 1 from public.taxi_admins a where a.user_id = auth.uid()
-  ) then
-    raise exception 'Нет прав владельца' using errcode = '42501';
-  end if;
-  return (select jsonb_build_object(
-    'commission_percent', commission_percent,
-    'economy_pickup_kzt', economy_pickup_kzt,
-    'economy_per_km_kzt', economy_per_km_kzt,
-    'economy_min_kzt', economy_min_kzt,
-    'comfort_multiplier', comfort_multiplier,
-    'comfort_min_kzt', comfort_min_kzt,
-    'comfort_plus_multiplier', comfort_plus_multiplier,
-    'comfort_plus_min_kzt', comfort_plus_min_kzt,
-    'minimum_driver_balance_kzt', minimum_driver_balance_kzt,
-    'updated_at', updated_at
-  ) from public.park_settings where id = 1);
-end;
-$function$;
-revoke all on function public.taxi_owner_get_settings() from public, anon;
-grant execute on function public.taxi_owner_get_settings() to authenticated;
 
 CREATE OR REPLACE FUNCTION public.taxi_owner_list_drivers()
  RETURNS SETOF jsonb
@@ -401,41 +286,6 @@ $function$;
 revoke all on function public.taxi_owner_resolve_sos(uuid) from public, anon;
 grant execute on function public.taxi_owner_resolve_sos(uuid) to authenticated;
 
-CREATE OR REPLACE FUNCTION public.taxi_owner_save_settings(p_pin text, p_commission_percent numeric, p_economy_pickup_kzt integer, p_economy_per_km_kzt integer, p_economy_min_kzt integer, p_comfort_multiplier numeric, p_comfort_min_kzt integer, p_comfort_plus_multiplier numeric, p_comfort_plus_min_kzt integer, p_minimum_driver_balance_kzt bigint)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-declare v_hash text;
-begin
-  if auth.uid() is null or not exists (
-    select 1 from public.taxi_admins a where a.user_id = auth.uid()
-  ) then
-    raise exception 'Нет прав владельца' using errcode = '42501';
-  end if;
-  select owner_pin_hash into v_hash from public.park_settings where id = 1 for update;
-  if v_hash is null or p_pin is null or extensions.crypt(p_pin, v_hash) <> v_hash then
-    raise exception 'Неверный PIN владельца' using errcode = '42501';
-  end if;
-  update public.park_settings set
-    commission_percent = p_commission_percent,
-    economy_pickup_kzt = p_economy_pickup_kzt,
-    economy_per_km_kzt = p_economy_per_km_kzt,
-    economy_min_kzt = p_economy_min_kzt,
-    comfort_multiplier = p_comfort_multiplier,
-    comfort_min_kzt = p_comfort_min_kzt,
-    comfort_plus_multiplier = p_comfort_plus_multiplier,
-    comfort_plus_min_kzt = p_comfort_plus_min_kzt,
-    minimum_driver_balance_kzt = p_minimum_driver_balance_kzt,
-    updated_at = now(), updated_by = auth.uid()
-  where id = 1;
-  return public.taxi_owner_get_settings();
-end;
-$function$;
-revoke all on function public.taxi_owner_save_settings(text, numeric, integer, integer, integer, numeric, integer, numeric, integer, bigint) from public, anon;
-grant execute on function public.taxi_owner_save_settings(text, numeric, integer, integer, integer, numeric, integer, numeric, integer, bigint) to authenticated;
-
 CREATE OR REPLACE FUNCTION public.taxi_owner_set_driver_access(p_driver_id uuid, p_allowed boolean)
  RETURNS void
  LANGUAGE plpgsql
@@ -458,26 +308,3 @@ end;
 $function$;
 revoke all on function public.taxi_owner_set_driver_access(uuid, boolean) from public, anon;
 grant execute on function public.taxi_owner_set_driver_access(uuid, boolean) to authenticated;
-
-CREATE OR REPLACE FUNCTION public.taxi_owner_verify_pin(p_pin text)
- RETURNS boolean
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-declare v_hash text;
-begin
-  if auth.uid() is null or not exists (
-    select 1 from public.taxi_admins a where a.user_id = auth.uid()
-  ) then
-    raise exception 'Нет прав владельца' using errcode = '42501';
-  end if;
-  if p_pin is null or length(p_pin) < 4 or length(p_pin) > 32 then
-    return false;
-  end if;
-  select owner_pin_hash into v_hash from public.park_settings where id = 1;
-  return v_hash is not null and extensions.crypt(p_pin, v_hash) = v_hash;
-end;
-$function$;
-revoke all on function public.taxi_owner_verify_pin(text) from public, anon;
-grant execute on function public.taxi_owner_verify_pin(text) to authenticated;
