@@ -54,6 +54,8 @@ class NativeOrderChatSession(
     private var closed = false
     private var joining = false
 
+    val isDialogOpen: Boolean get() = dialog?.isShowing == true
+
     fun start() {
         scope.launch {
             try {
