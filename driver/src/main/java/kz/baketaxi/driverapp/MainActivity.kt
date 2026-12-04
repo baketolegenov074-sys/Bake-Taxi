@@ -668,6 +668,8 @@ class MainActivity : Activity(), LocationListener {
             tag = "driverArriving"
             isEnabled = true
             isClickable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
             setTextColor(Color.WHITE)
             background = panel(Color.rgb(25,105,190), 15)
             setOnClickListener { performActiveOrderAction() }
@@ -1925,8 +1927,10 @@ class MainActivity : Activity(), LocationListener {
             activeOrderAction.tag = next
             activeOrderAction.isEnabled = true
             activeOrderAction.isClickable = true
-            activeOrderAction.isFocusable = true
-            activeOrderAction.isFocusableInTouchMode = true
+            // The order action must execute on the first touch, not consume
+            // the first tap only to acquire keyboard/touch focus.
+            activeOrderAction.isFocusable = false
+            activeOrderAction.isFocusableInTouchMode = false
             activeOrderAction.visibility = View.VISIBLE
             // Rebind the action whenever an order state is rendered. The "+" map
             // control has no relationship to this order-status action.
