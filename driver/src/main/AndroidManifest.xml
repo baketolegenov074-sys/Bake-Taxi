@@ -12,7 +12,10 @@
         android:label="BAKE Taxi"
         android:icon="@drawable/ic_launcher_driver"
         android:roundIcon="@drawable/ic_launcher_driver"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="false"
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <service
             android:name=".DriverForegroundService"
             android:exported="false"

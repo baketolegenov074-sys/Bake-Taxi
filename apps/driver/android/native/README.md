@@ -1,1 +1,0 @@
-Native MapLibre Android platform-view bridge. These Kotlin sources are copied into the generated Flutter Android host by the APK workflow.
