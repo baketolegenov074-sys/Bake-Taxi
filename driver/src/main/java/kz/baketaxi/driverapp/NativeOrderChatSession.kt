@@ -11,6 +11,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -112,7 +113,7 @@ class NativeOrderChatSession(
         messageScroll = ScrollView(activity).apply {
             isFillViewport = true
             clipToPadding = false
-            addView(messageColumn, ScrollView.LayoutParams(-1, -2))
+            addView(messageColumn, FrameLayout.LayoutParams(-1, -2))
         }
         root.addView(messageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -149,7 +150,7 @@ class NativeOrderChatSession(
                 rightMargin = dp(8)
             })
         }
-        quickScroll.addView(quickRow, HorizontalScrollView.LayoutParams(-2, -1))
+        quickScroll.addView(quickRow, FrameLayout.LayoutParams(-2, -1))
         root.addView(quickScroll, LinearLayout.LayoutParams(-1, dp(56)))
 
         val compose = LinearLayout(activity).apply {
