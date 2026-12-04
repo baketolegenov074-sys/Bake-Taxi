@@ -69,79 +69,98 @@ class NativeOrderChatSession(
     fun show() {
         if (closed || dialog != null) return
         onOpened()
+
+        // Full-screen chat: the message list owns the flexible space, while
+        // the quick replies and composer remain anchored above the IME.
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(14, 10, 14, 12)
             setBackgroundColor(Color.WHITE)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            fitsSystemWindows = true
             clipToPadding = false
         }
+
         val header = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(2, 0, 0, 8)
         }
         header.addView(TextView(activity).apply {
             text = "Чат с пассажиром"
-            textSize = 19f
+            textSize = 21f
             setTextColor(Color.rgb(16, 39, 69))
             setTypeface(typeface, Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, 48, 1f))
+            gravity = Gravity.CENTER_VERTICAL
+        }, LinearLayout.LayoutParams(0, -1, 1f))
         header.addView(TextView(activity).apply {
             text = "×"
-            textSize = 30f
+            textSize = 32f
             gravity = Gravity.CENTER
-            setTextColor(Color.rgb(90, 100, 112))
+            setTextColor(Color.rgb(55, 65, 75))
             contentDescription = "Закрыть чат"
+            isClickable = true
+            isFocusable = true
             setOnClickListener { dialog?.dismiss() }
-        }, LinearLayout.LayoutParams(44, 48))
-        root.addView(header, LinearLayout.LayoutParams(-1, 48))
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(60)))
+
         messageColumn = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(4, 4, 4, 4)
+            setPadding(dp(4), dp(6), dp(4), dp(6))
         }
         messageScroll = ScrollView(activity).apply {
             isFillViewport = true
-            addView(messageColumn)
+            clipToPadding = false
+            addView(messageColumn, ScrollView.LayoutParams(-1, -2))
         }
         root.addView(messageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val quickScroll = HorizontalScrollView(activity).apply {
             isHorizontalScrollBarEnabled = false
             clipToPadding = false
+            isFillViewport = false
         }
-        val quickRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        val quickRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         listOf(
             "Я на месте, выходите",
             "Буду через 2 минуты",
-            "Не могу подъехать ближе, подойдите к дороге",
+            "Подойдите к дороге",
             "Где вы стоите?"
         ).forEach { phrase ->
             quickRow.addView(Button(activity).apply {
                 text = phrase
-                textSize = 11f
+                textSize = 13f
                 isAllCaps = false
+                minHeight = dp(40)
+                minimumHeight = dp(40)
+                includeFontPadding = true
                 setTextColor(Color.rgb(25, 75, 120))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(18).toFloat()
                     setColor(Color.rgb(232, 241, 250))
                 }
-                setPadding(dp(12), 0, dp(12), 0)
+                setPadding(dp(14), dp(4), dp(14), dp(4))
                 setOnClickListener { send(phrase) }
-            }, LinearLayout.LayoutParams(-2, 42).apply { rightMargin = 6 })
+            }, LinearLayout.LayoutParams(-2, dp(48)).apply {
+                rightMargin = dp(8)
+            })
         }
-        quickScroll.addView(quickRow)
-        root.addView(quickScroll, LinearLayout.LayoutParams(-1, 48))
+        quickScroll.addView(quickRow, HorizontalScrollView.LayoutParams(-2, -1))
+        root.addView(quickScroll, LinearLayout.LayoutParams(-1, dp(56)))
 
         val compose = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, 0)
         }
         input = EditText(activity).apply {
             hint = "Сообщение пассажиру"
-            minLines = 1
-            maxLines = 2
-            textSize = 14f
+            setSingleLine(true)
+            textSize = 16f
             imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setPadding(dp(12), 0, dp(8), 0)
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEND) {
                     send(text?.toString().orEmpty())
@@ -149,20 +168,24 @@ class NativeOrderChatSession(
                 } else false
             }
         }
-        compose.addView(input, LinearLayout.LayoutParams(0, dp(54), 1f))
+        compose.addView(input, LinearLayout.LayoutParams(0, dp(52), 1f))
         compose.addView(Button(activity).apply {
             text = "➤ Отправить"
-            textSize = 13f
+            textSize = 14f
             isAllCaps = false
+            minHeight = dp(48)
+            minimumHeight = dp(48)
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
-                cornerRadius = 14f
+                cornerRadius = dp(12).toFloat()
                 setColor(Color.rgb(25, 111, 190))
             }
             minWidth = 0
-            setPadding(12, 0, 12, 0)
+            setPadding(dp(14), 0, dp(14), 0)
             setOnClickListener { send(input?.text?.toString().orEmpty()) }
-        }, LinearLayout.LayoutParams(dp(124), dp(52)).apply { leftMargin = dp(6) })
+        }, LinearLayout.LayoutParams(dp(132), dp(52)).apply {
+            leftMargin = dp(8)
+        })
         root.addView(compose, LinearLayout.LayoutParams(-1, dp(60)))
 
         dialog = Dialog(activity).apply {
@@ -174,15 +197,16 @@ class NativeOrderChatSession(
                 dialog = null
             }
             show()
-            window?.setBackgroundDrawableResource(android.R.color.transparent)
+            window?.setBackgroundDrawableResource(android.R.color.white)
             window?.setSoftInputMode(
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             )
             window?.setLayout(
-                (activity.resources.displayMetrics.widthPixels * 0.94f).toInt(),
-                (activity.resources.displayMetrics.heightPixels * 0.84f).toInt()
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT
             )
+            window?.decorView?.fitsSystemWindows = true
         }
         renderMessages()
     }
