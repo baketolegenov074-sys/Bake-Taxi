@@ -594,7 +594,8 @@ class MainActivity : Activity(), LocationListener {
         }
         routePreviewPanel.addView(routePreviewClose, LinearLayout.LayoutParams(dp(34), dp(44)))
         root.addView(routePreviewPanel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            setMargins(dp(8), 0, dp(8), dp(12))
+            // Keep the free-route card fully above the bottom navigation tabs.
+            setMargins(dp(8), 0, dp(8), dp(75))
         })
 
         activeOrderPanel = LinearLayout(this).apply {
@@ -682,6 +683,10 @@ class MainActivity : Activity(), LocationListener {
         setContentView(root)
         mapSearchRow?.elevation = dp(23).toFloat()
         mapSearchRow?.translationZ = dp(23).toFloat()
+        routePreviewPanel.elevation = dp(30).toFloat()
+        routePreviewPanel.translationZ = dp(30).toFloat()
+        navigationCard.elevation = dp(28).toFloat()
+        navigationCard.translationZ = dp(28).toFloat()
         searchSuggestionsPanel?.elevation = dp(24).toFloat()
         searchSuggestionsPanel?.translationZ = dp(24).toFloat()
         searchSuggestionsPanel?.let { root.bringChildToFront(it) }
@@ -704,7 +709,10 @@ class MainActivity : Activity(), LocationListener {
             (navigationCard.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(54) }.also { navigationCard.layoutParams = it }
             (searchSettingsButton.layoutParams as FrameLayout.LayoutParams).apply { topMargin = statusBars.top + dp(136) }.also { searchSettingsButton.layoutParams = it }
             (bottomPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(5) }.also { bottomPanel.layoutParams = it }
-            (routePreviewPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(8) }.also { routePreviewPanel.layoutParams = it }
+            (routePreviewPanel.layoutParams as FrameLayout.LayoutParams).apply {
+                // 62dp tab panel + its bottom inset/margin + an 8dp visual gap.
+                bottomMargin = navigationBars.bottom + dp(75)
+            }.also { routePreviewPanel.layoutParams = it }
             (activeOrderPanel.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = navigationBars.bottom + dp(8) }.also { activeOrderPanel.layoutParams = it }
             windowInsets
         }
@@ -1093,8 +1101,17 @@ class MainActivity : Activity(), LocationListener {
     private fun updateTripChrome() {
         mapEngine.setCameraFocusShiftCoefficient(if (isGuidanceActive || currentOrderId.isNotBlank()) 45.0 else 25.0)
         mapSearchRow?.visibility = if (currentOrderId.isNotBlank() || isGuidanceActive) View.GONE else View.VISIBLE
+        val isFreeGuidance = currentOrderId.isBlank() && isGuidanceActive
         routePreviewPanel.visibility = if (currentOrderId.isBlank() && (isRoutePreview || isGuidanceActive)) View.VISIBLE else View.GONE
         routePreviewAction.text = if (isGuidanceActive) "ЗАВЕРШИТЬ" else "ПОЕХАТЬ"
+        if (isFreeGuidance) {
+            // Hide address search and keep turn guidance above the map.
+            mapSearchRow?.visibility = View.GONE
+            searchSuggestionsPanel?.visibility = View.GONE
+            navigationCard.visibility = View.VISIBLE
+            navigationCard.bringToFront()
+            routePreviewPanel.bringToFront()
+        }
         updateOnlineButton()
         clearRouteButton?.visibility = if (selectedRoute != null) View.VISIBLE else View.GONE
         syncDriverForegroundService()
@@ -1207,6 +1224,10 @@ class MainActivity : Activity(), LocationListener {
         followGps = true
         navigationCard.visibility = View.VISIBLE
         updateTripChrome()
+        if (currentOrderId.isBlank()) {
+            navigationCard.bringToFront()
+            routePreviewPanel.bringToFront()
+        }
         lastGpsLocation?.let { location ->
             mapEngine.updateCourseUp(location, followGps, lastRoadSnappedLocation?.takeIf { System.currentTimeMillis() - it.time <= 2_000L }?.let { LatLng(it.latitude, it.longitude) })
             updateNavigationGuidance(location)
