@@ -6,6 +6,7 @@ enum BakeOrderStatus {
   searching,
   accepted,
   driverArriving,
+  arrived,
   inProgress,
   completed,
   cancelled,
@@ -61,6 +62,7 @@ class BakeOrderRequest {
     this.driverLat,
     this.driverLon,
     this.driverBearing,
+    this.arrivedAt,
   });
 
   final String id;
@@ -80,6 +82,7 @@ class BakeOrderRequest {
   final double? driverLat;
   final double? driverLon;
   final double? driverBearing;
+  final DateTime? arrivedAt;
   bool get isBoosted => boostCount > 0;
 
   String? validate() {
@@ -137,6 +140,7 @@ class BakeOrderRequest {
         if (driverLat != null) 'driverLat': driverLat,
         if (driverLon != null) 'driverLon': driverLon,
         if (driverBearing != null) 'driverBearing': driverBearing,
+        if (arrivedAt != null) 'arrivedAt': arrivedAt!.toUtc().toIso8601String(),
       };
 
   factory BakeOrderRequest.fromJson(Map<String, Object?> json) =>
@@ -166,5 +170,6 @@ class BakeOrderRequest {
         driverLat: (json['driverLat'] as num?)?.toDouble(),
         driverLon: (json['driverLon'] as num?)?.toDouble(),
         driverBearing: (json['driverBearing'] as num?)?.toDouble(),
+        arrivedAt: json['arrivedAt'] == null ? null : DateTime.tryParse(json['arrivedAt'] as String),
       );
 }
