@@ -156,16 +156,17 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    gpsFixIntervalMs=(fixElapsed-lastAcceptedFixElapsedMs).coerceIn(250L,2_500L)
   }
   val current=positionAt(now)?:displayedGps?:target
-  val moving=location.speed.isFinite() && location.speed>=1.389f
-  val routeHeading=if(moving) routeBearingNear(target.latitude,target.longitude) else null
+  val moving=location.speed.isFinite() && location.speed>=0.833f
+  val canRotate=moving && location.speed>=1.389f
+  val routeHeading=if(canRotate) routeBearingNear(target.latitude,target.longitude) else null
   val nextHeading=when {
-   !moving -> displayedBearing
+   !canRotate -> displayedBearing
    routeHeading!=null -> routeHeading
    location.hasBearing() && location.bearing.isFinite() -> location.bearing
    else -> displayedBearing
   }
   val normalized=((nextHeading%360f)+360f)%360f
-  if(moving){
+  if(canRotate){
    val previous=smoothBearing ?: displayedBearing
    val delta=((normalized-previous+540f)%360f)-180f
    if(kotlin.math.abs(delta)>=5f){
@@ -300,8 +301,11 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  fun setRoute(points:List<Point>){
   activeRoutePoints=points.toList()
   routeProgressSegmentIndex=0
-  routeSource=map?.style?.getSourceAs<GeoJsonSource>("route-source")
-  map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
+  map?.getStyle{s->
+   val src=s.getSourceAs<GeoJsonSource>("route-source")
+   routeSource=src
+   if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))
+  }
  }
  fun setRouteAlternatives(
   routes:List<List<Point>>,
