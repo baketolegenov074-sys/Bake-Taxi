@@ -6,7 +6,7 @@ import 'owner_admin_console.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initializeBakeSupabase();
+  await initializeBakeSupabase(createAnonymousSession: false);
   runApp(const BakeTaxiOwnerApp());
 }
 
@@ -71,8 +71,15 @@ class _OwnerAuthGateState extends State<OwnerAuthGate> {
   Future<void> _check() async {
     final client = Supabase.instance.client;
     final user = client.auth.currentUser;
-    if (user == null || (user.email ?? '').toLowerCase() != 'baketolegenov074@gmail.com') {
-      if (mounted) setState(() { _authorized = false; _checking = false; });
+    if (user == null || user.isAnonymous ||
+        (user.email ?? '').toLowerCase() != 'baketolegenov074@gmail.com') {
+      if (mounted) setState(() {
+        _authorized = false;
+        _checking = false;
+        _error = user != null && !user.isAnonymous
+            ? 'Войдите с разрешённого email владельца.'
+            : null;
+      });
       return;
     }
     try {
@@ -99,7 +106,7 @@ class _OwnerAuthGateState extends State<OwnerAuthGate> {
 
 class OwnerEmailLogin extends StatefulWidget {
   const OwnerEmailLogin({required this.onSignedIn, this.error, super.key});
-  final VoidCallback onSignedIn;
+  final Future<void> Function() onSignedIn;
   final String? error;
   @override
   State<OwnerEmailLogin> createState() => _OwnerEmailLoginState();
@@ -117,7 +124,12 @@ class _OwnerEmailLoginState extends State<OwnerEmailLogin> {
   Future<void> _sendCode() async {
     setState(() { _busy = true; _message = null; });
     try {
-      await Supabase.instance.client.auth.signInWithOtp(
+      final auth = Supabase.instance.client.auth;
+      final current = auth.currentUser;
+      if (current != null && current.isAnonymous) {
+        await auth.signOut();
+      }
+      await auth.signInWithOtp(
         email: 'baketolegenov074@gmail.com',
         shouldCreateUser: false,
       );
@@ -137,12 +149,16 @@ class _OwnerEmailLoginState extends State<OwnerEmailLogin> {
     }
     setState(() { _busy = true; _message = null; });
     try {
-      await Supabase.instance.client.auth.verifyOTP(
+      final response = await Supabase.instance.client.auth.verifyOTP(
         email: 'baketolegenov074@gmail.com',
         token: code,
         type: OtpType.email,
       );
-      widget.onSignedIn();
+      if (response.session == null ||
+          (response.user?.email ?? '').toLowerCase() != 'baketolegenov074@gmail.com') {
+        throw const AuthException('Не удалось подтвердить вход владельца.');
+      }
+      await widget.onSignedIn();
     } catch (error) {
       if (mounted) setState(() => _message = 'Код не принят: $error');
     } finally {
