@@ -80,7 +80,7 @@ jobs:
           GRADLE_EXIT=1
           for attempt in 1 2 3; do
             echo "Gradle build attempt $attempt/3"
-            gradle -p driver --no-daemon --no-parallel --max-workers=1 --stacktrace clean assembleRelease
+            gradle -p driver --no-daemon --no-parallel --max-workers=1 --stacktrace -PBAKE_VERSION_CODE=${{ github.run_number + 1000 }} clean assembleRelease
             GRADLE_EXIT=$?
             if [[ "$GRADLE_EXIT" -eq 0 ]]; then
               break
