@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var lastRoadLocateAttemptAt = 0L
     private var markerFilterAnchor: Location? = null
     private var navigator = "bake"
-    // IDs match JibekServiceType in packages/jibek_shared.
+    // Service IDs are the stable backend contract for driver service types.
     private val serviceLabels = linkedMapOf(
         "cityTaxi" to "Городское такси",
         "intercity" to "Межгород",
