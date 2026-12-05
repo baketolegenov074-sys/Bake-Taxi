@@ -39,7 +39,7 @@ jobs:
           grep -Fq 'import java.nio.ByteOrder as NioByteOrder' driver/build.gradle.kts
           grep -Fq 'import kotlin.math.exp' driver/build.gradle.kts
           grep -Fq 'import kotlin.math.sin' driver/build.gradle.kts
-          if grep -Eq 'java\.nio\.|kotlin\.math\.(exp|sin)' driver/build.gradle.kts; then
+          if grep -nE 'java\\.nio\\.|kotlin\\.math\\.(exp|sin)' driver/build.gradle.kts | grep -vE '^[0-9]+:[[:space:]]*import '; then
             echo "::error::Stale fully-qualified Kotlin references remain in driver/build.gradle.kts"
             exit 1
           fi
