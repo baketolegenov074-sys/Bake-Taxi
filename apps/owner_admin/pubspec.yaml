@@ -12,6 +12,7 @@ dependencies:
   bake_shared:
     path: ../../packages/bake_shared
   supabase_flutter: 2.15.4
+  shared_preferences: ^2.5.3
   permission_handler: ^12.0.0
   flutter_map: ^8.1.1
   latlong2: ^0.9.1
