@@ -343,7 +343,7 @@ class PassengerMapPage extends StatefulWidget {
 }
 
 class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBindingObserver, TickerProviderStateMixin {
-  static const _shymkent = LatLng(42.3154, 69.5869);
+  static const _shymkent = LatLng(42.3417, 69.5901);
 
   final MapController _map = MapController();
   final TextEditingController _from = TextEditingController();
@@ -2353,11 +2353,12 @@ out center tags;
       child: Stack(children: [
         FlutterMap(
           mapController: _map,
-          options: MapOptions(initialCenter: _shymkent, initialZoom: 14, onTap: (_, __) => _openMapPicker(destination: true)),
+          options: MapOptions(initialCenter: _shymkent, initialZoom: 14.5, onTap: (_, __) => _openMapPicker(destination: true)),
           children: [
             TileLayer(
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
               userAgentPackageName: 'kz.baketaxi.client',
+              keepBuffer: 4,
             ),
             if (_route.length > 1)
               PolylineLayer(polylines: [
@@ -3924,14 +3925,15 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
   void _onMapMoved(MapCamera camera, bool hasGesture) {
     if (!hasGesture) return;
     final point = camera.center;
-    ++_reverseRequestId; // Ignore any reverse-geocode response for the previous map position.
+    _selected = point;
+    ++_reverseRequestId; // Invalidate an in-flight lookup as soon as the map moves.
     _reverseGeocodeDebounce?.cancel();
-    setState(() {
-      _selected = point;
-      _resolving = true;
-      _address = 'Точка перемещена. Определяем адрес…';
-    });
-    _reverseGeocodeDebounce = Timer(const Duration(milliseconds: 500), () {
+    _reverseGeocodeDebounce = Timer(const Duration(milliseconds: 380), () {
+      if (!mounted) return;
+      setState(() {
+        _resolving = true;
+        _address = 'Точка перемещена. Определяем адрес…';
+      });
       _resolveAddress(point);
     });
   }
@@ -4099,6 +4101,7 @@ class _MapPointPickerPageState extends State<MapPointPickerPage> {
             TileLayer(
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
               userAgentPackageName: 'kz.baketaxi.client',
+              keepBuffer: 4,
             ),
           ],
         ),
