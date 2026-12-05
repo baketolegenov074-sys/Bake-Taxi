@@ -16,6 +16,9 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
+import android.media.AudioAttributes
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.location.Location
 import android.location.LocationListener
@@ -168,7 +171,6 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var passengerMessageBanner: TextView? = null
     private var passengerMessageBannerJob: Job? = null
     private val passengerMessageTone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
-    private val orderAlertTone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
     private var followGps = true
     private var activeSectionDialog: Dialog? = null
     private var compassControl: TextView? = null
@@ -218,12 +220,10 @@ class MainActivity : ComponentActivity(), LocationListener {
     private val nearbyTripDistanceLabels = mutableMapOf<String, TextView>()
     private var hasLoadedAvailableOrders = false
     private var incomingOrderSoundJob: Job? = null
-    private var incomingOrderToneGenerator: ToneGenerator? = null
-    private var orderAlertFocusHeld = false
-    private val orderAlertAudioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+    private var incomingOrderRingtone: Ringtone? = null
     private val orderAlertVibrator by lazy { getSystemService(VIBRATOR_SERVICE) as Vibrator }
-    private val orderAlertFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        if (change == AudioManager.AUDIOFOCUS_LOSS) stopIncomingOrderSound()
+    private val orderAlertAttributes by lazy {
+        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     }
     private var orderAlertToggle: TextView? = null
     private var orderAlertEnabled = true
@@ -1850,42 +1850,66 @@ class MainActivity : ComponentActivity(), LocationListener {
         startIncomingOrderCountdown(orderId)
     }
 
+    private fun createOrderAlertRingtone(): Ringtone? {
+        val manager = RingtoneManager(this)
+        val preferredNames = setOf("outer bell", "space bell")
+        val types = intArrayOf(
+            RingtoneManager.TYPE_ALARM,
+            RingtoneManager.TYPE_NOTIFICATION,
+            RingtoneManager.TYPE_RINGTONE
+        )
+        for (type in types) {
+            manager.setType(type)
+            val cursor = runCatching { manager.cursor }.getOrNull() ?: continue
+            cursor.use {
+                val titleColumn = it.getColumnIndex(RingtoneManager.TITLE_COLUMN)
+                while (it.moveToNext()) {
+                    val title = if (titleColumn >= 0) it.getString(titleColumn).orEmpty().trim().lowercase(java.util.Locale.ROOT) else ""
+                    if (title in preferredNames) {
+                        val position = it.position
+                        val uri = runCatching { manager.getRingtoneUri(position) }.getOrNull() ?: continue
+                        val ringtone = runCatching { RingtoneManager.getRingtone(this, uri) }.getOrNull() ?: continue
+                        ringtone.audioAttributes = orderAlertAttributes
+                        return ringtone
+                    }
+                }
+            }
+        }
+        val notificationUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val fallbackUri = notificationUri ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val uri = fallbackUri ?: return null
+        return runCatching {
+            RingtoneManager.getRingtone(this, uri)?.apply { audioAttributes = orderAlertAttributes }
+        }.getOrNull()
+    }
+
+    private fun playOrderAlertOnce() {
+        val ringtone = createOrderAlertRingtone() ?: return
+        runCatching { ringtone.play() }.onFailure { ringtone.stop() }
+        incomingOrderRingtone = ringtone
+    }
+
     private fun startIncomingOrderSound(orderId: String) {
         if (!orderAlertEnabled || orderId.isBlank() || incomingOrderId != orderId || incomingOrderCard == null) return
         if (incomingOrderSoundJob?.isActive == true) return
-
-        // Audio focus is requested when available, but must never suppress the alarm-channel tone.
-        val focusResult = runCatching {
-            orderAlertAudioManager.requestAudioFocus(
-                orderAlertFocusListener,
-                AudioManager.STREAM_ALARM,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
-            )
-        }.getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
-        orderAlertFocusHeld = focusResult == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-
-        val generator = runCatching {
-            ToneGenerator(AudioManager.STREAM_ALARM, 100)
-        }.getOrNull() ?: return
-        incomingOrderToneGenerator = generator
-
         incomingOrderSoundJob = screenScope.launch {
+            var ringtone: Ringtone? = null
             try {
+                ringtone = createOrderAlertRingtone() ?: return@launch
+                incomingOrderRingtone = ringtone
                 while (isActive && orderAlertEnabled && incomingOrderId == orderId && incomingOrderCard != null) {
                     vibrateForNewOrder()
-                    // Distinctive two-note alert; repeat cycle is approximately 2 seconds.
-                    generator.startTone(ToneGenerator.TONE_PROP_BEEP2, 220)
-                    delay(370L)
-                    if (!isActive || incomingOrderId != orderId || incomingOrderCard == null || !orderAlertEnabled) break
-                    generator.startTone(ToneGenerator.TONE_PROP_ACK, 300)
-                    delay(1_630L)
+                    ringtone.play()
+                    while (isActive && ringtone.isPlaying && orderAlertEnabled && incomingOrderId == orderId && incomingOrderCard != null) {
+                        delay(100L)
+                    }
+                    if (!isActive || !orderAlertEnabled || incomingOrderId != orderId || incomingOrderCard == null) break
+                    delay(1_500L)
                 }
             } finally {
-                runCatching { generator.stopTone() }
-                runCatching { generator.release() }
-                if (incomingOrderToneGenerator === generator) incomingOrderToneGenerator = null
+                runCatching { ringtone?.stop() }
+                if (incomingOrderRingtone === ringtone) incomingOrderRingtone = null
                 orderAlertVibrator.cancel()
-                releaseOrderAlertAudioFocus()
                 incomingOrderSoundJob = null
             }
         }
@@ -1911,13 +1935,9 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun stopIncomingOrderSound() {
         incomingOrderSoundJob?.cancel()
         incomingOrderSoundJob = null
-        incomingOrderToneGenerator?.let { generator ->
-            runCatching { generator.stopTone() }
-            runCatching { generator.release() }
-        }
-        incomingOrderToneGenerator = null
+        incomingOrderRingtone?.let { runCatching { it.stop() } }
+        incomingOrderRingtone = null
         runCatching { orderAlertVibrator.cancel() }
-        releaseOrderAlertAudioFocus()
     }
 
     private fun toggleOrderAlertSound() {
@@ -1925,16 +1945,16 @@ class MainActivity : ComponentActivity(), LocationListener {
         prefs.edit().putBoolean("order_alert_enabled", orderAlertEnabled).apply()
         updateOrderAlertToggle()
         if (orderAlertEnabled) {
-            // Immediate audible confirmation that the driver enabled order sounds.
             screenScope.launch {
-                val testTone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()
-                if (testTone != null) {
+                val testRingtone = createOrderAlertRingtone()
+                if (testRingtone != null) {
+                    incomingOrderRingtone = testRingtone
+                    runCatching { testRingtone.play() }
                     try {
-                        testTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
-                        delay(220L)
+                        while (isActive && testRingtone.isPlaying) delay(100L)
                     } finally {
-                        runCatching { testTone.stopTone() }
-                        runCatching { testTone.release() }
+                        runCatching { testRingtone.stop() }
+                        if (incomingOrderRingtone === testRingtone) incomingOrderRingtone = null
                     }
                 }
                 if (incomingOrderId.isNotBlank() && incomingOrderCard != null) {
