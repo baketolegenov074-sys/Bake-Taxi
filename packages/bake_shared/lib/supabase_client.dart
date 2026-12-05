@@ -9,13 +9,13 @@ const bakeSupabasePublishableKey = 'sb_publishable_E3GcVNj3AdFcfsKtMb1Bog_m1ZMrg
 // when attempting to go online, while the offline map can still open.
 String? bakeSupabaseStartupError;
 
-Future<void> initializeBakeSupabase() async {
+Future<void> initializeBakeSupabase({bool createAnonymousSession = true}) async {
   await Supabase.initialize(
     url: bakeSupabaseUrl,
     publishableKey: bakeSupabasePublishableKey,
   );
   final client = Supabase.instance.client;
-  if (client.auth.currentSession == null) {
+  if (createAnonymousSession && client.auth.currentSession == null) {
     try {
       await client.auth.signInAnonymously();
       bakeSupabaseStartupError = null;
