@@ -16,7 +16,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Native REST/Auth adapter matching packages/jibek_shared Supabase contract.
+ * Native REST adapter for the BAKE Taxi Supabase contract.
  * Uses only the publishable key and an anonymous-user JWT; never a service-role key.
  */
 class NativeSupabaseRepository(private val context: Context) {
