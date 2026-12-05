@@ -130,42 +130,56 @@ class OwnerEmailLogin extends StatefulWidget {
 }
 
 class _OwnerEmailLoginState extends State<OwnerEmailLogin> {
-  final _passwordController = TextEditingController();
+  static const _ownerEmail = 'baketolegenov074@gmail.com';
+  final _codeController = TextEditingController();
   bool _busy = false;
-  bool _obscurePassword = true;
+  bool _codeSent = false;
   String? _message;
 
   @override
   void dispose() {
-    _passwordController.dispose();
+    _codeController.dispose();
     super.dispose();
   }
 
-  Future<void> _signIn() async {
-    final password = _passwordController.text;
-    if (password.isEmpty) {
-      setState(() => _message = 'Введите пароль.');
-      return;
-    }
+  Future<void> _sendCode() async {
     setState(() { _busy = true; _message = null; });
     try {
       final auth = Supabase.instance.client.auth;
       final current = auth.currentUser;
-      if (current != null && current.isAnonymous) {
-        await auth.signOut();
-      }
-      await auth.signInWithPassword(
-        email: 'baketolegenov074@gmail.com',
-        password: password,
-      );
-      if (mounted) setState(() => _message = 'Проверка доступа…');
+      if (current != null && current.isAnonymous) await auth.signOut();
+      await auth.signInWithOtp(email: _ownerEmail, shouldCreateUser: false);
+      if (mounted) setState(() {
+        _codeSent = true;
+        _message = 'Код отправлен на $_ownerEmail';
+      });
     } on AuthException catch (error) {
-      if (mounted) setState(() => _message =
-          error.message.toLowerCase().contains('invalid login credentials')
-              ? 'Неверный пароль или пароль ещё не установлен.'
-              : 'Ошибка входа: ${error.message}');
+      if (mounted) setState(() => _message = 'Supabase не отправил код: ${error.message}');
     } catch (error) {
-      if (mounted) setState(() => _message = 'Ошибка входа: $error');
+      if (mounted) setState(() => _message = 'Ошибка отправки: $error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _verifyCode() async {
+    final token = _codeController.text.trim();
+    if (!RegExp(r'^\\d{6}$').hasMatch(token)) {
+      setState(() => _message = 'Введите шестизначный код из письма.');
+      return;
+    }
+    setState(() { _busy = true; _message = null; });
+    try {
+      await Supabase.instance.client.auth.verifyOTP(
+        email: _ownerEmail,
+        token: token,
+        type: OtpType.email,
+      );
+      if (mounted) setState(() => _message = 'Код подтверждён. Проверка доступа владельца…');
+    } on AuthException catch (error) {
+      if (mounted) setState(() => _message = 'Код не принят: ${error.message}');
+    } catch (error) {
+      if (mounted) setState(() => _message = 'Ошибка проверки кода: $error');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -182,33 +196,34 @@ class _OwnerEmailLoginState extends State<OwnerEmailLogin> {
           const Text('BAKE TAXI', textAlign: TextAlign.center,
             style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: _ink)),
           const SizedBox(height: 6),
-          const Text('Вход владельца по паролю', textAlign: TextAlign.center,
-            style: TextStyle(color: _muted)),
+          Text(_codeSent ? 'Введи код из письма' : 'Вход владельца по коду'),
           const SizedBox(height: 24),
-          const Text('baketolegenov074@gmail.com',
-            textAlign: TextAlign.center, style: TextStyle(color: _ink, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _passwordController,
-            obscureText: _obscurePassword,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _busy ? null : _signIn(),
-            decoration: InputDecoration(
-              hintText: 'Пароль',
-              prefixIcon: const Icon(Icons.lock_outline),
-              suffixIcon: IconButton(
-                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                icon: Icon(_obscurePassword ? Icons.visibility : Icons.visibility_off),
+          const Text(_ownerEmail, textAlign: TextAlign.center,
+            style: TextStyle(color: _ink, fontWeight: FontWeight.w600)),
+          if (_codeSent) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _codeController,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _busy ? null : _verifyCode(),
+              decoration: const InputDecoration(
+                hintText: 'Шестизначный код',
+                prefixIcon: Icon(Icons.password_rounded),
+                counterText: '',
               ),
             ),
-          ),
+          ],
           const SizedBox(height: 16),
           FilledButton(
-            onPressed: _busy ? null : _signIn,
+            onPressed: _busy ? null : (_codeSent ? _verifyCode : _sendCode),
             style: FilledButton.styleFrom(backgroundColor: _yellow, foregroundColor: _ink,
               minimumSize: const Size.fromHeight(52)),
-            child: Text(_busy ? 'Вход…' : 'Войти'),
+            child: Text(_busy ? 'Подождите…' : (_codeSent ? 'Подтвердить код' : 'Получить код')),
           ),
+          if (_codeSent)
+            TextButton(onPressed: _busy ? null : _sendCode, child: const Text('Отправить код повторно')),
           if (_message != null) ...[
             const SizedBox(height: 12),
             Text(_message!, textAlign: TextAlign.center, style: const TextStyle(color: _ink)),
