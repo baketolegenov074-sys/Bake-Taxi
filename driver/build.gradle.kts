@@ -6,16 +6,27 @@ android {
         applicationId = "kz.baketaxi.driverapp.experimental"
         minSdk = 23
         targetSdk = 35
-        versionCode = providers.gradleProperty("BAKE_VERSION_CODE").orElse("1003").get().toInt()
+        versionCode = (System.getenv("BUILD_NUMBER") ?: providers.gradleProperty("BAKE_VERSION_CODE").orNull ?: "1003").toInt()
         versionName = "2.1.0-kotlin-experimental"
     }
     signingConfigs {
-        // TEMPORARY: CI debug key allows installation, but is not a permanent update key.
-        getByName("debug")
+        create("release") {
+            val keyPath = System.getenv("KEYSTORE_PATH")
+            if (!keyPath.isNullOrBlank()) {
+                storeFile = file(keyPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
     }
     buildTypes {
         getByName("release") {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (System.getenv("KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfigs.getByName("debug")
+            } else {
+                signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {
