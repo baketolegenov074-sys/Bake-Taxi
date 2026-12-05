@@ -368,6 +368,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   double _routeDistanceMeters = 0;
   BakeOrderRequest? _activeOrder;
   Timer? _orderRefreshTimer;
+  Timer? _arrivalCountdownTimer;
+  Timer? _arrivalBannerTimer;
+  int _arrivalSecondsRemaining = 180;
+  bool _arrivalBannerVisible = false;
   late final AnimationController _driverMarkerController;
   LatLng? _driverMarkerFrom;
   LatLng? _driverMarkerTo;
@@ -438,6 +442,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _stop.dispose();
     _note.dispose();
     _orderRefreshTimer?.cancel();
+    _arrivalCountdownTimer?.cancel();
+    _arrivalBannerTimer?.cancel();
     _onlineDriversTimer?.cancel();
     _orderChatSubscription?.cancel();
     _chatBannerTimer?.cancel();
@@ -1304,6 +1310,7 @@ out center tags;
     if (!{
       BakeOrderStatus.accepted,
       BakeOrderStatus.driverArriving,
+      BakeOrderStatus.arrived,
       BakeOrderStatus.inProgress,
     }.contains(order.status)) return;
     final hasDriverDetails = _activeDriverDetails != null &&
@@ -1390,6 +1397,7 @@ out center tags;
   Future<void> _startOrderChatWatch(BakeOrderRequest order) async {
     final chatAvailable = order.status == BakeOrderStatus.accepted ||
         order.status == BakeOrderStatus.driverArriving ||
+        order.status == BakeOrderStatus.arrived ||
         order.status == BakeOrderStatus.inProgress;
     if (!chatAvailable) return;
     if (_chatOrderId == order.id &&
@@ -2568,11 +2576,15 @@ out center tags;
         }
       });
       if (terminal) {
+        _arrivalCountdownTimer?.cancel();
+        _arrivalBannerTimer?.cancel();
+        _arrivalBannerVisible = false;
         _clearDriverMarker();
         await _resetTripToFreshState();
       } else if (order.status == BakeOrderStatus.searching ||
           order.status == BakeOrderStatus.accepted ||
           order.status == BakeOrderStatus.driverArriving ||
+          order.status == BakeOrderStatus.arrived ||
           order.status == BakeOrderStatus.inProgress) {
         _updateDriverMarker(order);
         if (order.status != BakeOrderStatus.searching) unawaited(_loadActiveDriverDetails(order));
@@ -2589,6 +2601,35 @@ out center tags;
     }
   }
 
+  void _startArrivalCountdown(DateTime? arrivedAt) {
+    _arrivalCountdownTimer?.cancel();
+    final start = arrivedAt?.toUtc() ?? DateTime.now().toUtc();
+    final elapsed = DateTime.now().toUtc().difference(start).inSeconds;
+    _arrivalSecondsRemaining = (180 - elapsed).clamp(0, 180);
+    _arrivalCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || _activeOrder?.status != BakeOrderStatus.arrived) {
+        _arrivalCountdownTimer?.cancel();
+        return;
+      }
+      final seconds = (180 - DateTime.now().toUtc().difference(start).inSeconds).clamp(0, 180);
+      if (seconds != _arrivalSecondsRemaining) {
+        setState(() => _arrivalSecondsRemaining = seconds);
+      }
+      if (seconds == 0) _arrivalCountdownTimer?.cancel();
+    });
+  }
+
+  void _showDriverArrivedBanner() {
+    if (!mounted) return;
+    _startArrivalCountdown(_activeOrder?.arrivedAt);
+    _arrivalBannerTimer?.cancel();
+    setState(() => _arrivalBannerVisible = true);
+    unawaited(_playOrderStatusSound());
+    _arrivalBannerTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted) setState(() => _arrivalBannerVisible = false);
+    });
+  }
+
   void _startOrderRefresh() {
     _orderRefreshTimer?.cancel();
     if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
@@ -2603,7 +2644,13 @@ out center tags;
     try {
       final order = await repository.getOrder(orderId: current.id);
       if (!mounted) return;
-      if (order.status != current.status) await _playOrderStatusSound();
+      if (order.status != current.status) {
+        if (order.status == BakeOrderStatus.arrived) {
+          _showDriverArrivedBanner();
+        } else {
+          await _playOrderStatusSound();
+        }
+      }
       if (order.status == BakeOrderStatus.cancelled &&
           current.status != BakeOrderStatus.cancelled) {
         await _handleDriverCancelledOrder(order);
@@ -2626,6 +2673,12 @@ out center tags;
         await _resetTripToFreshState();
       } else {
         setState(() => _activeOrder = order);
+        if (order.status == BakeOrderStatus.arrived) {
+          _startArrivalCountdown(order.arrivedAt);
+        } else {
+          _arrivalCountdownTimer?.cancel();
+          _arrivalSecondsRemaining = 180;
+        }
         _updateDriverMarker(order);
         if (order.status != BakeOrderStatus.searching) {
           unawaited(_loadActiveDriverDetails(order));
@@ -2855,6 +2908,7 @@ out center tags;
         BakeOrderStatus.searching => passengerText(context, 'Ищем водителя', 'Жүргізуші ізделуде'),
         BakeOrderStatus.accepted => passengerText(context, 'Водитель найден', 'Жүргізуші табылды'),
         BakeOrderStatus.driverArriving => passengerText(context, 'Водитель едет к вам', 'Жүргізуші сізге келе жатыр'),
+        BakeOrderStatus.arrived => passengerText(context, 'Водитель на месте! Выходите', 'Жүргізуші келді! Шығыңыз'),
         BakeOrderStatus.inProgress => passengerText(context, 'Поездка началась', 'Сапар басталды'),
         BakeOrderStatus.completed => passengerText(context, 'Поездка завершена', 'Сапар аяқталды'),
         BakeOrderStatus.cancelled => passengerText(context, 'Заказ отменён', 'Тапсырыс тоқтатылды'),
@@ -2894,8 +2948,19 @@ out center tags;
             order.status == BakeOrderStatus.searching
                 ? passengerText(context, 'Ищем ближайшего водителя...', 'Жақын жүргізушіні іздеп жатырмыз...')
                 : _activeOrderStatusTitle(context, order.status),
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+            style: TextStyle(
+              fontSize: order.status == BakeOrderStatus.arrived ? 23 : 20,
+              fontWeight: FontWeight.w900,
+              color: order.status == BakeOrderStatus.arrived ? const Color(0xFF16834A) : const Color(0xFF172B3A),
+            ),
           ),
+          if (order.status == BakeOrderStatus.arrived) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Бесплатное ожидание: ${(_arrivalSecondsRemaining ~/ 60).toString().padLeft(2, '0')}:${(_arrivalSecondsRemaining % 60).toString().padLeft(2, '0')}',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF16834A)),
+            ),
+          ],
           if (order.status == BakeOrderStatus.searching) ...[
             const SizedBox(height: 12),
             const LinearProgressIndicator(minHeight: 4),
@@ -2915,6 +2980,7 @@ out center tags;
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
           if (order.status == BakeOrderStatus.accepted ||
               order.status == BakeOrderStatus.driverArriving ||
+              order.status == BakeOrderStatus.arrived ||
               order.status == BakeOrderStatus.inProgress) ...[
             const SizedBox(height: 12),
             Container(
@@ -3228,6 +3294,30 @@ out center tags;
                 Expanded(child: _activeOrder == null ? _orderPanel() : _activeOrderPanel()),
               ]);
             }),
+            if (_arrivalBannerVisible)
+              Positioned(
+                top: 8,
+                left: 12,
+                right: 12,
+                child: IgnorePointer(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF16834A),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 14, offset: Offset(0, 5))],
+                    ),
+                    child: const Row(children: [
+                      Icon(Icons.local_taxi_rounded, color: Colors.white, size: 25),
+                      SizedBox(width: 11),
+                      Expanded(child: Text(
+                        'Водитель подъехал и ждёт вас',
+                        style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900),
+                      )),
+                    ]),
+                  ),
+                ),
+              ),
             if (_chatBannerMessage != null)
               Positioned(
                 top: 8,
