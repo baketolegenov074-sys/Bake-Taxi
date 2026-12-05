@@ -2575,6 +2575,9 @@ out center tags;
           _driverDetailsOrderId = null;
         }
       });
+      if (!terminal && order.status == BakeOrderStatus.arrived) {
+        _startArrivalCountdown(order.arrivedAt);
+      }
       if (terminal) {
         _arrivalCountdownTimer?.cancel();
         _arrivalBannerTimer?.cancel();
