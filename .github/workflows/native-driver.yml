@@ -38,6 +38,29 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
+      - name: Configure shared Android release signing and build number
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 1000))" >> "$GITHUB_ENV"
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/bake-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            chmod 600 "$KEYSTORE_FILE"
+            {
+              echo "KEYSTORE_PATH=$KEYSTORE_FILE"
+              echo "BAKE_RELEASE_SIGNING=true"
+            } >> "$GITHUB_ENV"
+          else
+            echo "BAKE_RELEASE_SIGNING=false" >> "$GITHUB_ENV"
+            echo "::warning::Release keystore secret is missing; using debug signing fallback."
+          fi
+
       - name: Configure standalone native Gradle project
         shell: bash
         run: |
@@ -80,7 +103,7 @@ jobs:
           GRADLE_EXIT=1
           for attempt in 1 2 3; do
             echo "Gradle build attempt $attempt/3"
-            gradle -p driver --no-daemon --no-parallel --max-workers=1 --stacktrace -PBAKE_VERSION_CODE=$((GITHUB_RUN_NUMBER + 1000)) clean assembleRelease
+            gradle -p driver --no-daemon --no-parallel --max-workers=1 --stacktrace -PBAKE_VERSION_CODE="$BUILD_NUMBER" clean assembleRelease
             GRADLE_EXIT=$?
             if [[ "$GRADLE_EXIT" -eq 0 ]]; then
               break
