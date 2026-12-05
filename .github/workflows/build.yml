@@ -48,6 +48,29 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
+      - name: Configure shared Android release signing and build number
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 1000))" >> "$GITHUB_ENV"
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/bake-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            chmod 600 "$KEYSTORE_FILE"
+            {
+              echo "KEYSTORE_PATH=$KEYSTORE_FILE"
+              echo "BAKE_RELEASE_SIGNING=true"
+            } >> "$GITHUB_ENV"
+          else
+            echo "BAKE_RELEASE_SIGNING=false" >> "$GITHUB_ENV"
+            echo "::warning::Release keystore secret is missing; using debug signing fallback."
+          fi
+
       - name: Build three independent Android applications
         shell: bash
         run: |
@@ -65,6 +88,10 @@ jobs:
             (
               cd "$app_dir"
               flutter create --platforms=android --org kz.baketaxi --project-name "$project_name" .
+              gradle_file="android/app/build.gradle"
+              [[ -f "$gradle_file" ]] || gradle_file="android/app/build.gradle.kts"
+              test -f "$gradle_file"
+              python3 "$GITHUB_WORKSPACE/.github/scripts/configure_flutter_signing.py" "$gradle_file"
 
               if [[ "$application_id" == "kz.baketaxi.driverapp" ]]; then
                 echo "===== Installing native MapLibre Android bridge ====="
@@ -332,7 +359,7 @@ jobs:
 
               flutter pub get
               flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
-              flutter build apk --release --build-name 1.0.0 --build-number "$((GITHUB_RUN_NUMBER + 1000))"
+              flutter build apk --release --build-name 1.0.0 --build-number "$BUILD_NUMBER"
 
               if [[ "$application_id" == "kz.baketaxi.client" ]]; then
                 python3 - <<'PY'
