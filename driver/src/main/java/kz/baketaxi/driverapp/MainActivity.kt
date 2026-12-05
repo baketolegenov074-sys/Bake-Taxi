@@ -170,6 +170,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var passengerMessageBanner: TextView? = null
     private var passengerMessageBannerJob: Job? = null
     private val passengerMessageTone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
+    private val orderAlertTone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
     private var followGps = true
     private var activeSectionDialog: Dialog? = null
     private var compassControl: TextView? = null
