@@ -317,6 +317,7 @@ class _PassengerProfilePageState extends State<PassengerProfilePage> {
   String _statusTitle(BakeOrderStatus status) => switch (status) {
     BakeOrderStatus.draft => 'Черновик', BakeOrderStatus.searching => 'Ищем водителя',
     BakeOrderStatus.accepted => 'Водитель найден', BakeOrderStatus.driverArriving => 'Водитель едет',
+    BakeOrderStatus.arrived => 'Водитель на месте',
     BakeOrderStatus.inProgress => 'В поездке', BakeOrderStatus.completed => 'Завершена',
     BakeOrderStatus.cancelled => 'Отменена',
   };
