@@ -221,6 +221,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var hasLoadedAvailableOrders = false
     private var incomingOrderSoundJob: Job? = null
     private var incomingOrderRingtone: Ringtone? = null
+    private val orderAlertTone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
     private val orderAlertVibrator by lazy { getSystemService(VIBRATOR_SERVICE) as Vibrator }
     private val orderAlertAttributes by lazy {
         AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
@@ -1862,7 +1863,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             manager.setType(type)
             val cursor = runCatching { manager.cursor }.getOrNull() ?: continue
             cursor.use {
-                val titleColumn = it.getColumnIndex(RingtoneManager.TITLE_COLUMN)
+                val titleColumn = it.getColumnIndex("title")
                 while (it.moveToNext()) {
                     val title = if (titleColumn >= 0) it.getString(titleColumn).orEmpty().trim().lowercase(java.util.Locale.ROOT) else ""
                     if (title in preferredNames) {
