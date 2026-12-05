@@ -2,12 +2,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:bake_shared/bake_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'permissions/startup_permissions.dart';
 import 'owner_admin_console.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initializeBakeSupabase(createAnonymousSession: false);
+  await initializeBakeSupabase(createAnonymousSession: true);
   runApp(const BakeTaxiOwnerApp());
 }
 
@@ -21,36 +22,26 @@ class BakeTaxiOwnerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        builder: (context, child) {
-          final systemScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(0.85, 1.05);
-          return MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(systemScale)),
-            child: child ?? const SizedBox.shrink(),
-          );
-        },
-        title: 'Bake Taxi Админ',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          useMaterial3: true,
-          scaffoldBackgroundColor: _surface,
-          colorScheme: ColorScheme.fromSeed(seedColor: _yellow, brightness: Brightness.light,
-            surface: Colors.white, primary: _ink),
-          appBarTheme: const AppBarTheme(backgroundColor: _surface, foregroundColor: _ink,
-            elevation: 0, centerTitle: false),
-          cardTheme: CardThemeData(color: Colors.white, elevation: 0,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
-          navigationBarTheme: NavigationBarThemeData(
-            labelTextStyle: WidgetStatePropertyAll(const TextStyle(fontSize: 9.5)),
-          ),
-          inputDecorationTheme: InputDecorationTheme(
-            filled: true, fillColor: _surface,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-          ),
-        ),
-        home: const OwnerAuthGate(),
-      );
+    title: 'Bake Taxi Админ',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      useMaterial3: true,
+      scaffoldBackgroundColor: _surface,
+      colorScheme: ColorScheme.fromSeed(seedColor: _yellow, brightness: Brightness.light,
+        surface: Colors.white, primary: _ink),
+      appBarTheme: const AppBarTheme(backgroundColor: _surface, foregroundColor: _ink,
+        elevation: 0, centerTitle: false),
+      cardTheme: CardThemeData(color: Colors.white, elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
+      navigationBarTheme: NavigationBarThemeData(
+        labelTextStyle: WidgetStatePropertyAll(const TextStyle(fontSize: 9.5))),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true, fillColor: _surface,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)),
+    ),
+    home: const OwnerAuthGate(),
+  );
 }
-
 
 class OwnerAuthGate extends StatefulWidget {
   const OwnerAuthGate({super.key});
@@ -62,180 +53,142 @@ class _OwnerAuthGateState extends State<OwnerAuthGate> {
   bool _checking = true;
   bool _authorized = false;
   String? _error;
-  StreamSubscription<AuthState>? _authSubscription;
+  final _pinController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((state) {
-      if (state.event == AuthChangeEvent.signedIn ||
-          state.event == AuthChangeEvent.tokenRefreshed) {
-        _check();
-      }
-    });
-    _check();
+    _checkSession();
   }
 
   @override
   void dispose() {
-    _authSubscription?.cancel();
+    _pinController.dispose();
     super.dispose();
   }
 
-  Future<void> _check() async {
-    final client = Supabase.instance.client;
-    final user = client.auth.currentUser;
-    if (user == null || user.isAnonymous ||
-        (user.email ?? '').toLowerCase() != 'baketolegenov074@gmail.com') {
+  Future<void> _checkSession() async {
+    try {
+      final client = Supabase.instance.client;
+      if (client.auth.currentSession == null) {
+        await client.auth.signInAnonymously();
+      }
+      final user = client.auth.currentUser;
+      if (user == null || !user.isAnonymous) {
+        throw Exception('Не удалось получить анонимную сессию Supabase.');
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool('owner_admin_authorized') == true &&
+          prefs.getString('owner_admin_uid') == user.id;
+      if (saved) {
+        final row = await client.from('taxi_admins')
+            .select('user_id').eq('user_id', user.id).maybeSingle();
+        if (row != null) {
+          if (mounted) setState(() { _authorized = true; _checking = false; });
+          return;
+        }
+        await prefs.remove('owner_admin_authorized');
+        await prefs.remove('owner_admin_uid');
+      }
+      if (mounted) setState(() { _authorized = false; _checking = false; });
+    } catch (error) {
       if (mounted) setState(() {
-        _authorized = false;
+        _error = error.toString();
         _checking = false;
-        _error = user != null && !user.isAnonymous
-            ? 'Войдите с разрешённого email владельца.'
-            : null;
       });
+    }
+  }
+
+  Future<void> _unlock() async {
+    final pin = _pinController.text.trim();
+    if (pin.isEmpty) {
+      setState(() => _error = 'Введите мастер-пароль.');
       return;
     }
+    setState(() { _checking = true; _error = null; });
     try {
-      await client.rpc('claim_taxi_owner_admin');
-      final row = await client.from('taxi_admins')
-          .select('user_id').eq('user_id', user.id).maybeSingle();
+      final client = Supabase.instance.client;
+      if (client.auth.currentSession == null) {
+        await client.auth.signInAnonymously();
+      }
+      final user = client.auth.currentUser;
+      if (user == null || !user.isAnonymous) {
+        throw Exception('Нет анонимной сессии Supabase.');
+      }
+      final claim = await client.rpc('claim_taxi_owner_admin',
+          params: {'p_pin': pin});
+      if (claim != true) {
+        throw Exception('Неверный мастер-пароль.');
+      }
+      final verified = await client.rpc('taxi_owner_verify_pin',
+          params: {'p_pin': pin});
+      if (verified != true) {
+        throw Exception('Сервер не подтвердил права владельца.');
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('owner_admin_authorized', true);
+      await prefs.setString('owner_admin_uid', user.id);
+      if (mounted) setState(() { _authorized = true; _checking = false; });
+    } on AuthException catch (error) {
       if (mounted) setState(() {
-        _authorized = row != null;
+        _error = 'Ошибка Supabase Auth: ${error.message}';
         _checking = false;
-        _error = row == null ? 'Администратор не зарегистрирован на сервере.' : null;
       });
     } catch (error) {
       if (mounted) setState(() {
-        _authorized = false;
+        _error = error.toString().replaceFirst('Exception: ', '');
         _checking = false;
-        _error = error.toString();
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_checking) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (_checking) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     if (_authorized) return const OwnerShell();
-    return OwnerEmailLogin(error: _error);
-  }
-}
-
-class OwnerEmailLogin extends StatefulWidget {
-  const OwnerEmailLogin({this.error, super.key});
-  final String? error;
-  @override
-  State<OwnerEmailLogin> createState() => _OwnerEmailLoginState();
-}
-
-class _OwnerEmailLoginState extends State<OwnerEmailLogin> {
-  static const _ownerEmail = 'baketolegenov074@gmail.com';
-  final _codeController = TextEditingController();
-  bool _busy = false;
-  bool _codeSent = false;
-  String? _message;
-
-  @override
-  void dispose() {
-    _codeController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _sendCode() async {
-    setState(() { _busy = true; _message = null; });
-    try {
-      final auth = Supabase.instance.client.auth;
-      final current = auth.currentUser;
-      if (current != null && current.isAnonymous) await auth.signOut();
-      await auth.signInWithOtp(email: _ownerEmail, shouldCreateUser: false);
-      if (mounted) setState(() {
-        _codeSent = true;
-        _message = 'Код отправлен на $_ownerEmail';
-      });
-    } on AuthException catch (error) {
-      if (mounted) setState(() => _message = 'Supabase не отправил код: ${error.message}');
-    } catch (error) {
-      if (mounted) setState(() => _message = 'Ошибка отправки: $error');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _verifyCode() async {
-    final token = _codeController.text.trim();
-    if (!RegExp(r'^\d{6}
-      setState(() => _message = 'Введите шестизначный код из письма.');
-      return;
-    }
-    setState(() { _busy = true; _message = null; });
-    try {
-      await Supabase.instance.client.auth.verifyOTP(
-        email: _ownerEmail,
-        token: token,
-        type: OtpType.email,
-      );
-      if (mounted) setState(() => _message = 'Код подтверждён. Проверка доступа владельца…');
-    } on AuthException catch (error) {
-      if (mounted) setState(() => _message = 'Код не принят: ${error.message}');
-    } catch (error) {
-      if (mounted) setState(() => _message = 'Ошибка проверки кода: $error');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(child: Center(child: SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Icon(Icons.admin_panel_settings_rounded, size: 64, color: _ink),
-          const SizedBox(height: 18),
-          const Text('BAKE TAXI', textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: _ink)),
-          const SizedBox(height: 6),
-          Text(_codeSent ? 'Введи код из письма' : 'Вход владельца по коду'),
-          const SizedBox(height: 24),
-          const Text(_ownerEmail, textAlign: TextAlign.center,
-            style: TextStyle(color: _ink, fontWeight: FontWeight.w600)),
-          if (_codeSent) ...[
-            const SizedBox(height: 12),
+    return Scaffold(
+      body: SafeArea(child: Center(child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Icon(Icons.admin_panel_settings_rounded, size: 68, color: _ink),
+            const SizedBox(height: 18),
+            const Text('BAKE TAXI', textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: _ink)),
+            const SizedBox(height: 8),
+            const Text('Вход владельца', textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 17, color: _muted)),
+            const SizedBox(height: 24),
             TextField(
-              controller: _codeController,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
+              controller: _pinController,
+              obscureText: true,
+              autofocus: true,
               textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _busy ? null : _verifyCode(),
+              onSubmitted: (_) => _unlock(),
               decoration: const InputDecoration(
-                hintText: 'Шестизначный код',
-                prefixIcon: Icon(Icons.password_rounded),
-                counterText: '',
+                hintText: 'Мастер-пароль',
+                prefixIcon: Icon(Icons.lock_outline_rounded),
               ),
             ),
-          ],
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: _busy ? null : (_codeSent ? _verifyCode : _sendCode),
-            style: FilledButton.styleFrom(backgroundColor: _yellow, foregroundColor: _ink,
-              minimumSize: const Size.fromHeight(52)),
-            child: Text(_busy ? 'Подождите…' : (_codeSent ? 'Подтвердить код' : 'Получить код')),
-          ),
-          if (_codeSent)
-            TextButton(onPressed: _busy ? null : _sendCode, child: const Text('Отправить код повторно')),
-          if (_message != null) ...[
-            const SizedBox(height: 12),
-            Text(_message!, textAlign: TextAlign.center, style: const TextStyle(color: _ink)),
-          ],
-          if (widget.error != null) ...[
-            const SizedBox(height: 12),
-            Text(widget.error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
-          ],
-        ]),
-      ),
-    ))),
-  );
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: _unlock,
+              style: FilledButton.styleFrom(backgroundColor: _yellow,
+                foregroundColor: _ink, minimumSize: const Size.fromHeight(52)),
+              child: const Text('Войти в кабинет'),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              Text(_error!, textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.red)),
+            ],
+          ])),
+      ))),
+    );
+  }
 }
 
 class OwnerShell extends StatefulWidget {
