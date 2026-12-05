@@ -1897,7 +1897,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         isRoutePreview = false
         isGuidanceActive = true
         val status = order.optString("status")
-        val isDropoff = status == "driverArriving" || status == "inProgress"
+        val isDropoff = status == "driverArriving" || status == "arrived" || status == "inProgress"
         val targetKey = if (isDropoff) "destination" else "pickup"
         val targetCoordinates = orderCoordinates(order, targetKey, if (isDropoff) "dropoff" else "pickup")
         if (targetCoordinates == null) {
@@ -1968,7 +1968,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         unreadPassengerMessages = 0
         updateChatUnreadBadge()
         activeOrderStageIcon.text = if (status == "inProgress") "В" else "А"
-        val destinationLeg = status == "driverArriving" || status == "inProgress"
+        val destinationLeg = status == "driverArriving" || status == "arrived" || status == "inProgress"
         activeOrderStageTitle.text = if (destinationLeg) "Пункт назначения" else "Точка посадки"
         activeOrderStageAddress.text = if (destinationLeg) destinationAddress.ifBlank { "Адрес назначения не указан" } else pickupAddress.ifBlank { "Адрес подачи не указан" }
         updateActiveOrderAddresses(pickupAddress, destinationAddress)
@@ -1996,21 +1996,22 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         resolveOrderAddressIfMissing(order, "destination", "dropoff_address", "dropoff") { address ->
             destinationAddressLabel.text = "↓  $address"
-            if (order.optString("status") == "driverArriving" || order.optString("status") == "inProgress") {
+            if (order.optString("status") == "driverArriving" || order.optString("status") == "arrived" || order.optString("status") == "inProgress") {
                 updateActiveOrderAddresses(destinationAddress = address)
             }
         }
         ordersContainer.addView(card)
 
         val next = when (status) {
-            "accepted" -> "driverArriving"
-            "driverArriving" -> "inProgress"
+            "accepted" -> "arrived"
+            "driverArriving" -> "arrived" // Backward compatibility for orders created by older driver builds.
+            "arrived" -> "inProgress"
             "inProgress" -> "completed"
             else -> ""
         }
         if (next.isNotBlank()) {
             activeOrderAction.text = when (next) {
-                "driverArriving" -> "На месте"
+                "arrived" -> "На месте"
                 "inProgress" -> "Поехали"
                 else -> "Завершить"
             }
@@ -2191,8 +2192,9 @@ class MainActivity : ComponentActivity(), LocationListener {
                     ?: throw IOException("Активный заказ не найден на сервере")
                 val currentStatus = currentOrder.optString("status")
                 val next = when (currentStatus) {
-                    "accepted" -> "driverArriving"
-                    "driverArriving" -> "inProgress"
+                    "accepted" -> "arrived"
+                    "driverArriving" -> "arrived" // Backward compatibility for older active orders.
+                    "arrived" -> "inProgress"
                     "inProgress" -> "completed"
                     else -> throw IOException("Сервер вернул неподдерживаемый статус заказа: $currentStatus")
                 }
@@ -2201,7 +2203,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     // The order changed elsewhere (e.g. a delayed update). Refresh the
                     // action and route instead of sending a transition based on stale UI.
                     renderActiveOrder(currentOrder)
-                    if (currentStatus == "accepted" || currentStatus == "driverArriving") {
+                    if (currentStatus == "accepted" || currentStatus == "driverArriving" || currentStatus == "arrived") {
                         navigateToActiveOrder(currentOrder)
                     }
                     Toast.makeText(this@MainActivity, "Статус заказа обновлён. Нажмите новую кнопку.", Toast.LENGTH_LONG).show()
@@ -2231,7 +2233,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 } else {
                     renderActiveOrder(result)
                     // "На месте" confirms arrival at A and switches navigation to B.
-                    if (next == "driverArriving") navigateToActiveOrder(result)
+                    if (next == "arrived") navigateToActiveOrder(result)
                     else if (next == "inProgress") {
                         isGuidanceActive = true
                         followGps = true
