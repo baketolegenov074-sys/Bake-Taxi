@@ -17,13 +17,15 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.AudioManager
-import android.media.Ringtone
-import android.media.RingtoneManager
+import android.media.MediaPlayer
 import android.media.ToneGenerator
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
+import android.os.Build
+import android.os.Vibrator
+import android.os.VibrationEffect
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -216,9 +218,16 @@ class MainActivity : ComponentActivity(), LocationListener {
     private val nearbyTripDistanceInFlight = linkedSetOf<String>()
     private val nearbyTripDistanceLabels = mutableMapOf<String, TextView>()
     private var hasLoadedAvailableOrders = false
-    private val orderAlertTone = ToneGenerator(AudioManager.STREAM_ALARM, 100)
-    private var incomingOrderRingtone: Ringtone? = null
+    private var incomingOrderPlayer: MediaPlayer? = null
     private var incomingOrderSoundJob: Job? = null
+    private var orderAlertFocusHeld = false
+    private val orderAlertAudioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+    private val orderAlertVibrator by lazy { getSystemService(VIBRATOR_SERVICE) as Vibrator }
+    private val orderAlertFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change == AudioManager.AUDIOFOCUS_LOSS) stopIncomingOrderSound()
+    }
+    private var orderAlertToggle: TextView? = null
+    private var orderAlertEnabled = true
     private lateinit var searchInput: AutoCompleteTextView
     private var mapSearchRow: LinearLayout? = null
     private var searchSuggestionsPanel: LinearLayout? = null
@@ -250,6 +259,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         repository = NativeSupabaseRepository(this)
         online = prefs.getBoolean("online", false)
+        orderAlertEnabled = prefs.getBoolean("order_alert_enabled", true)
         activeServices.addAll(
             (prefs.getStringSet("services", setOf("cityTaxi", "intercity", "parcel", "freight", "towTruck", "mobileTire")) ?: emptySet())
                 .filter { serviceLabels.containsKey(it) }
@@ -338,6 +348,16 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
         }
         speedAndLimit.addView(speedLimitLabel, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(4) })
+        orderAlertToggle = text("🔊", 21f, navy, true).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "Звук новых заказов включён"
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(7), 0, dp(3), 0)
+            setOnClickListener { toggleOrderAlertSound() }
+        }
+        topHud.addView(orderAlertToggle, LinearLayout.LayoutParams(dp(40), dp(38)))
+        updateOrderAlertToggle()
         topHud.addView(speedAndLimit)
         root.addView(topHud, FrameLayout.LayoutParams(-1, dp(40), Gravity.TOP).apply { setMargins(dp(9), dp(8), dp(9), 0) })
         ViewCompat.setOnApplyWindowInsetsListener(topHud) { view, insets ->
@@ -1832,36 +1852,95 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun startIncomingOrderSound(orderId: String) {
-        stopIncomingOrderSound()
-        val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            ?: return
-        val ringtone = runCatching {
-            RingtoneManager.getRingtone(applicationContext, ringtoneUri)
-        }.getOrNull() ?: return
-        runCatching {
-            ringtone.audioAttributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-        }
-        incomingOrderRingtone = ringtone
+        if (!orderAlertEnabled || orderId.isBlank() || incomingOrderId != orderId || incomingOrderCard == null) return
+        if (incomingOrderSoundJob?.isActive == true) return
+        val focusResult = orderAlertAudioManager.requestAudioFocus(
+            orderAlertFocusListener,
+            AudioManager.STREAM_ALARM,
+            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+        )
+        if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
+        orderAlertFocusHeld = true
         incomingOrderSoundJob = screenScope.launch {
-            while (isActive && incomingOrderId == orderId && incomingOrderCard != null) {
-                runCatching { if (!ringtone.isPlaying) ringtone.play() }
-                delay(2600L)
-                runCatching { ringtone.stop() }
-                if (incomingOrderId != orderId || incomingOrderCard == null) break
-                delay(400L)
+            try {
+                while (isActive && orderAlertEnabled && incomingOrderId == orderId && incomingOrderCard != null) {
+                    vibrateForNewOrder()
+                    val player = MediaPlayer.create(this@MainActivity, R.raw.new_order_alert) ?: break
+                    incomingOrderPlayer = player
+                    player.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    player.start()
+                    delay(1_950L)
+                    if (incomingOrderPlayer === player) {
+                        incomingOrderPlayer = null
+                        runCatching { player.release() }
+                    }
+                    if (incomingOrderId != orderId || incomingOrderCard == null || !orderAlertEnabled) break
+                    delay(1_500L)
+                }
+            } finally {
+                incomingOrderPlayer?.let { player ->
+                    incomingOrderPlayer = null
+                    runCatching { if (player.isPlaying) player.stop() }
+                    runCatching { player.release() }
+                }
+                orderAlertVibrator.cancel()
+                releaseOrderAlertAudioFocus()
+                incomingOrderSoundJob = null
             }
         }
+    }
+
+    private fun vibrateForNewOrder() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                orderAlertVibrator.vibrate(VibrationEffect.createOneShot(130L, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                orderAlertVibrator.vibrate(130L)
+            }
+        }
+    }
+
+    private fun releaseOrderAlertAudioFocus() {
+        if (!orderAlertFocusHeld) return
+        orderAlertFocusHeld = false
+        runCatching { orderAlertAudioManager.abandonAudioFocus(orderAlertFocusListener) }
     }
 
     private fun stopIncomingOrderSound() {
         incomingOrderSoundJob?.cancel()
         incomingOrderSoundJob = null
-        incomingOrderRingtone?.let { ringtone -> runCatching { ringtone.stop() } }
-        incomingOrderRingtone = null
+        incomingOrderPlayer?.let { player ->
+            incomingOrderPlayer = null
+            runCatching { if (player.isPlaying) player.stop() }
+            runCatching { player.release() }
+        }
+        runCatching { orderAlertVibrator.cancel() }
+        releaseOrderAlertAudioFocus()
+    }
+
+    private fun toggleOrderAlertSound() {
+        orderAlertEnabled = !orderAlertEnabled
+        prefs.edit().putBoolean("order_alert_enabled", orderAlertEnabled).apply()
+        updateOrderAlertToggle()
+        if (orderAlertEnabled) {
+            if (incomingOrderId.isNotBlank() && incomingOrderCard != null) startIncomingOrderSound(incomingOrderId)
+        } else {
+            stopIncomingOrderSound()
+        }
+    }
+
+    private fun updateOrderAlertToggle() {
+        orderAlertToggle?.apply {
+            text = if (orderAlertEnabled) "🔊" else "🔇"
+            alpha = if (orderAlertEnabled) 1f else 0.55f
+            contentDescription = if (orderAlertEnabled) "Звук новых заказов включён" else "Звук новых заказов выключен"
+        }
     }
 
     private fun startIncomingOrderCountdown(orderId: String) {
@@ -3595,5 +3674,5 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
-    override fun onDestroy() { polling = false; stopDriverLocationUpload(); orderChatSession?.close(); orderChatSession = null; dismissIncomingOrder(false); navigationVoice?.release(); navigationVoice = null; navigationManager.close(); if (::mapEngine.isInitialized) mapEngine.dispose(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; if (locationReceiverRegistered) unregisterReceiver(driverLocationReceiver); if (!(online || isGuidanceActive || currentOrderId.isNotBlank())) stopService(Intent(this, DriverForegroundService::class.java)); orderAlertTone.release(); passengerMessageTone.release(); passengerMessageBannerJob?.cancel(); mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { polling = false; stopDriverLocationUpload(); orderChatSession?.close(); orderChatSession = null; dismissIncomingOrder(false); navigationVoice?.release(); navigationVoice = null; navigationManager.close(); if (::mapEngine.isInitialized) mapEngine.dispose(); screenScope.cancel(); locationManager?.removeUpdates(this); locationUpdatesStarted = false; if (locationReceiverRegistered) unregisterReceiver(driverLocationReceiver); if (!(online || isGuidanceActive || currentOrderId.isNotBlank())) stopService(Intent(this, DriverForegroundService::class.java)); passengerMessageTone.release(); passengerMessageBannerJob?.cancel(); mapView.onDestroy(); super.onDestroy() }
 }
