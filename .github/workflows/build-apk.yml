@@ -23,13 +23,35 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Build both APKs
-        run: gradle --no-daemon assembleDebug
+      - name: Configure shared Android release signing and build number
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 1000))" >> "$GITHUB_ENV"
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/bake-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            chmod 600 "$KEYSTORE_FILE"
+            {
+              echo "KEYSTORE_PATH=$KEYSTORE_FILE"
+              echo "BAKE_RELEASE_SIGNING=true"
+            } >> "$GITHUB_ENV"
+          else
+            echo "BAKE_RELEASE_SIGNING=false" >> "$GITHUB_ENV"
+            echo "::warning::Release keystore secret is missing; using debug signing fallback."
+          fi
+      - name: Build both release APKs
+        run: gradle --no-daemon -PBAKE_VERSION_CODE="$BUILD_NUMBER" assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: JIBEK-ZHOLY-APKs
+          name: BAKE-Taxi-Android-Modules
           path: |
-            passenger/build/outputs/apk/debug/passenger-debug.apk
-            driver/build/outputs/apk/debug/driver-debug.apk
+            passenger/build/outputs/apk/release/passenger-release.apk
+            driver/build/outputs/apk/release/driver-release.apk
           if-no-files-found: error
           retention-days: 14
