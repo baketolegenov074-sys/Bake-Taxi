@@ -332,7 +332,7 @@ jobs:
 
               flutter pub get
               flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
-              flutter build apk --release
+              flutter build apk --release --build-name 1.0.0 --build-number ${{ github.run_number + 1000 }}
 
               if [[ "$application_id" == "kz.baketaxi.client" ]]; then
                 python3 - <<'PY'
