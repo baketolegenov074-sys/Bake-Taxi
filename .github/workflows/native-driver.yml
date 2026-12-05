@@ -54,6 +54,9 @@ jobs:
             chmod 600 "$KEYSTORE_FILE"
             {
               echo "KEYSTORE_PATH=$KEYSTORE_FILE"
+              echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "KEY_ALIAS=$KEY_ALIAS"
+              echo "KEY_PASSWORD=$KEY_PASSWORD"
               echo "BAKE_RELEASE_SIGNING=true"
             } >> "$GITHUB_ENV"
           else
