@@ -2090,6 +2090,7 @@ out center tags;
         priceKzt: _fare,
         boostCount: 0,
       ));
+      await prefs.setString('active_order_id', order.id);
       await prefs.setString('jibek_passenger_active_order_id', order.id);
       if (mounted) {
         setState(() => _activeOrder = order);
@@ -2552,21 +2553,86 @@ out center tags;
 
   Future<void> _loadActiveOrder() async {
     final prefs = await SharedPreferences.getInstance();
-    final id = prefs.getString('jibek_passenger_active_order_id');
-    if (id == null || id.isEmpty || !mounted) return;
+    final savedId = prefs.getString('active_order_id') ??
+        prefs.getString('jibek_passenger_active_order_id');
     final repository = SupabaseBakeOrderRepository();
     try {
-      final order = await repository.getOrder(orderId: id);
+      BakeOrderRequest? order;
+      if (savedId != null && savedId.isNotEmpty) {
+        try {
+          order = await repository.getOrder(orderId: savedId);
+        } catch (_) {
+          // A stale local ID must not prevent recovery by passenger account.
+        }
+      }
+      if (order == null || {
+        BakeOrderStatus.completed,
+        BakeOrderStatus.cancelled,
+      }.contains(order.status)) {
+        final userId = await requireBakeUserId();
+        final row = await Supabase.instance.client
+            .from('taxi_orders')
+            .select()
+            .eq('passenger_id', userId)
+            .inFilter('status', [
+              'new', 'searching', 'accepted', 'driverArriving',
+              'arrived', 'inProgress', 'in_progress',
+            ])
+            .order('created_at', ascending: false)
+            .limit(1)
+            .maybeSingle();
+        if (row != null) {
+          final rawStatus = row['status']?.toString() ?? 'searching';
+          final normalizedStatus = switch (rawStatus) {
+            'new' => 'searching',
+            'in_progress' => 'inProgress',
+            _ => rawStatus,
+          };
+          order = BakeOrderRequest.fromJson({
+            'id': row['id'].toString(),
+            'service': row['service'],
+            'pickup': Map<String, Object?>.from(row['pickup'] as Map),
+            'destination': Map<String, Object?>.from(row['destination'] as Map),
+            'stops': (row['stops'] as List<dynamic>? ?? const [])
+                .map((item) => Map<String, Object?>.from(item as Map))
+                .toList(growable: false),
+            'createdAt': row['created_at'],
+            'vehicleClass': row['vehicle_class'],
+            'note': row['note'],
+            'passengerId': row['passenger_id'],
+            'passengerName': row['passenger_name'],
+            'passengerPhone': row['passenger_phone'],
+            'status': normalizedStatus,
+            'priceKzt': row['price_kzt'],
+            'boostCount': row['boost_count'],
+            'driverLat': row['driver_lat'],
+            'driverLon': row['driver_lon'],
+            'driverBearing': row['driver_bearing'],
+            'arrivedAt': row['arrived_at'],
+          });
+        }
+      }
       if (!mounted) return;
-      if (order.status == BakeOrderStatus.cancelled) {
-        await _handleDriverCancelledOrder(order);
+      if (order == null) {
+        await prefs.remove('active_order_id');
+        await prefs.remove('active_order_id');
+        await prefs.remove('active_order_id');
+        await prefs.remove('jibek_passenger_active_order_id');
         return;
       }
       final terminal = order.status == BakeOrderStatus.completed ||
           order.status == BakeOrderStatus.cancelled;
       if (terminal) {
+        await prefs.remove('active_order_id');
         await prefs.remove('jibek_passenger_active_order_id');
         await _saveOrderToHistory(order);
+      } else {
+        await prefs.setString('active_order_id', order.id);
+        await prefs.setString('jibek_passenger_active_order_id', order.id);
+      }
+      if (order.status == BakeOrderStatus.cancelled) {
+        await _handleDriverCancelledOrder(order);
+        return;
       }
       setState(() {
         _activeOrder = terminal ? null : order;
@@ -2584,13 +2650,17 @@ out center tags;
         _arrivalBannerVisible = false;
         _clearDriverMarker();
         await _resetTripToFreshState();
-      } else if (order.status == BakeOrderStatus.searching ||
-          order.status == BakeOrderStatus.accepted ||
-          order.status == BakeOrderStatus.driverArriving ||
-          order.status == BakeOrderStatus.arrived ||
-          order.status == BakeOrderStatus.inProgress) {
+      } else if ({
+        BakeOrderStatus.searching,
+        BakeOrderStatus.accepted,
+        BakeOrderStatus.driverArriving,
+        BakeOrderStatus.arrived,
+        BakeOrderStatus.inProgress,
+      }.contains(order.status)) {
         _updateDriverMarker(order);
-        if (order.status != BakeOrderStatus.searching) unawaited(_loadActiveDriverDetails(order));
+        if (order.status != BakeOrderStatus.searching) {
+          unawaited(_loadActiveDriverDetails(order));
+        }
         _startOrderRefresh();
         _startOnlineDriversRefresh();
         unawaited(_startOrderChatWatch(order));
@@ -2598,7 +2668,7 @@ out center tags;
         _clearDriverMarker();
       }
     } catch (error) {
-      _message('Не удалось загрузить активный заказ: $error');
+      debugPrint('Active passenger order restore failed: $error');
     } finally {
       repository.close();
     }
@@ -3018,15 +3088,27 @@ out center tags;
                   const SizedBox(height: 9),
                   Row(children: [
                     Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: driverPhone.isEmpty ? null : () => _callDriver(driverPhone),
-                        icon: const Icon(Icons.call_rounded, size: 18),
-                        label: Text(passengerText(context, 'Позвонить водителю', 'Жүргізушіге қоңырау шалу')),
+                      child: SizedBox(
+                        height: 48,
+                        child: OutlinedButton.icon(
+                          onPressed: driverPhone.isEmpty ? null : () => _callDriver(driverPhone),
+                          icon: const Icon(Icons.call_rounded, size: 18),
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              passengerText(context, 'Позвонить', 'Қоңырау шалу'),
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: FilledButton.icon(
+                      child: SizedBox(
+                        height: 48,
+                        child: FilledButton.icon(
                         onPressed: () => _openOrderChat(order),
                         icon: Stack(clipBehavior: Clip.none, children: [
                           const Icon(Icons.chat_bubble_outline_rounded, size: 18),
@@ -3053,7 +3135,15 @@ out center tags;
                               ),
                             ),
                         ]),
-                        label: Text(passengerText(context, 'Чат', 'Чат')),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            passengerText(context, 'Чат', 'Чат'),
+                            maxLines: 1,
+                            softWrap: false,
+                          ),
+                        ),
+                      ),
                       ),
                     ),
                   ]),
