@@ -883,6 +883,8 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
       case BakeOrderStatus.accepted:
         return BakeOrderStatus.driverArriving;
       case BakeOrderStatus.driverArriving:
+        return BakeOrderStatus.arrived;
+      case BakeOrderStatus.arrived:
         return BakeOrderStatus.inProgress;
       case BakeOrderStatus.inProgress:
         return BakeOrderStatus.completed;
@@ -912,6 +914,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     switch (status) {
       case BakeOrderStatus.accepted: return 'Заказ принят';
       case BakeOrderStatus.driverArriving: return 'Водитель едет к пассажиру';
+      case BakeOrderStatus.arrived: return 'Водитель на месте';
       case BakeOrderStatus.inProgress: return 'Поездка началась';
       case BakeOrderStatus.completed: return 'Поездка завершена';
       default: return status.name;
