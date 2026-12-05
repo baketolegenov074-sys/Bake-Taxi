@@ -61,11 +61,24 @@ class _OwnerAuthGateState extends State<OwnerAuthGate> {
   bool _checking = true;
   bool _authorized = false;
   String? _error;
+  StreamSubscription<AuthState>? _authSubscription;
 
   @override
   void initState() {
     super.initState();
+    _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((state) {
+      if (state.event == AuthChangeEvent.signedIn ||
+          state.event == AuthChangeEvent.tokenRefreshed) {
+        _check();
+      }
+    });
     _check();
+  }
+
+  @override
+  void dispose() {
+    _authSubscription?.cancel();
+    super.dispose();
   }
 
   Future<void> _check() async {
@@ -92,7 +105,11 @@ class _OwnerAuthGateState extends State<OwnerAuthGate> {
         _error = row == null ? 'Администратор не зарегистрирован на сервере.' : null;
       });
     } catch (error) {
-      if (mounted) setState(() { _authorized = false; _checking = false; _error = error.toString(); });
+      if (mounted) setState(() {
+        _authorized = false;
+        _checking = false;
+        _error = error.toString();
+      });
     }
   }
 
@@ -100,28 +117,23 @@ class _OwnerAuthGateState extends State<OwnerAuthGate> {
   Widget build(BuildContext context) {
     if (_checking) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (_authorized) return const OwnerShell();
-    return OwnerEmailLogin(error: _error, onSignedIn: _check);
+    return OwnerEmailLogin(error: _error);
   }
 }
 
 class OwnerEmailLogin extends StatefulWidget {
-  const OwnerEmailLogin({required this.onSignedIn, this.error, super.key});
-  final Future<void> Function() onSignedIn;
+  const OwnerEmailLogin({this.error, super.key});
   final String? error;
   @override
   State<OwnerEmailLogin> createState() => _OwnerEmailLoginState();
 }
 
 class _OwnerEmailLoginState extends State<OwnerEmailLogin> {
-  final _code = TextEditingController();
   bool _sent = false;
   bool _busy = false;
   String? _message;
 
-  @override
-  void dispose() { _code.dispose(); super.dispose(); }
-
-  Future<void> _sendCode() async {
+  Future<void> _sendMagicLink() async {
     setState(() { _busy = true; _message = null; });
     try {
       final auth = Supabase.instance.client.auth;
@@ -132,35 +144,14 @@ class _OwnerEmailLoginState extends State<OwnerEmailLogin> {
       await auth.signInWithOtp(
         email: 'baketolegenov074@gmail.com',
         shouldCreateUser: false,
+        emailRedirectTo: 'kz.baketaxi.owneradmin://login-callback/',
       );
-      if (mounted) setState(() { _sent = true; _message = 'Код отправлен на baketolegenov074@gmail.com'; });
+      if (mounted) setState(() {
+        _sent = true;
+        _message = 'Письмо отправлено. Откройте его и нажмите «Sign in».';
+      });
     } catch (error) {
       if (mounted) setState(() => _message = 'Ошибка отправки: $error');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _verifyCode() async {
-    final code = _code.text.trim();
-    if (code.length != 6) {
-      setState(() => _message = 'Введите 6 цифр из письма');
-      return;
-    }
-    setState(() { _busy = true; _message = null; });
-    try {
-      final response = await Supabase.instance.client.auth.verifyOTP(
-        email: 'baketolegenov074@gmail.com',
-        token: code,
-        type: OtpType.email,
-      );
-      if (response.session == null ||
-          (response.user?.email ?? '').toLowerCase() != 'baketolegenov074@gmail.com') {
-        throw const AuthException('Не удалось подтвердить вход владельца.');
-      }
-      await widget.onSignedIn();
-    } catch (error) {
-      if (mounted) setState(() => _message = 'Код не принят: $error');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -177,27 +168,21 @@ class _OwnerEmailLoginState extends State<OwnerEmailLogin> {
           const Text('BAKE TAXI', textAlign: TextAlign.center,
             style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: _ink)),
           const SizedBox(height: 6),
-          const Text('Вход владельца по коду из email', textAlign: TextAlign.center,
+          const Text('Безопасный вход владельца по ссылке из email', textAlign: TextAlign.center,
             style: TextStyle(color: _muted)),
           const SizedBox(height: 24),
-          if (!_sent)
-            FilledButton(
-              onPressed: _busy ? null : _sendCode,
-              style: FilledButton.styleFrom(backgroundColor: _yellow, foregroundColor: _ink,
-                minimumSize: const Size.fromHeight(52)),
-              child: Text(_busy ? 'Отправка…' : 'Получить код на email'),
-            )
-          else ...[
-            TextField(controller: _code, keyboardType: TextInputType.number,
-              maxLength: 6, decoration: const InputDecoration(labelText: 'Код из письма')),
-            const SizedBox(height: 10),
-            FilledButton(
-              onPressed: _busy ? null : _verifyCode,
-              style: FilledButton.styleFrom(backgroundColor: _yellow, foregroundColor: _ink,
-                minimumSize: const Size.fromHeight(52)),
-              child: Text(_busy ? 'Проверка…' : 'Войти'),
-            ),
-            TextButton(onPressed: _busy ? null : _sendCode, child: const Text('Отправить код повторно')),
+          FilledButton(
+            onPressed: _busy ? null : _sendMagicLink,
+            style: FilledButton.styleFrom(backgroundColor: _yellow, foregroundColor: _ink,
+              minimumSize: const Size.fromHeight(52)),
+            child: Text(_busy ? 'Отправка…' : 'Отправить ссылку для входа'),
+          ),
+          if (_sent) ...[
+            const SizedBox(height: 12),
+            const Text('После нажатия на ссылку приложение BAKE TAXI откроется автоматически.',
+              textAlign: TextAlign.center, style: TextStyle(color: _muted)),
+            TextButton(onPressed: _busy ? null : _sendMagicLink,
+              child: const Text('Отправить письмо повторно')),
           ],
           if (_message != null) ...[
             const SizedBox(height: 12),
