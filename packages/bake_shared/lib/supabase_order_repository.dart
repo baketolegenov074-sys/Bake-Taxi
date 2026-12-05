@@ -32,6 +32,7 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
       'driverLat': row['driver_lat'],
       'driverLon': row['driver_lon'],
       'driverBearing': row['driver_bearing'],
+      'arrivedAt': row['arrived_at'],
     });
   }
 
@@ -87,7 +88,7 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
           .from('taxi_orders')
           .select()
           .eq('driver_id', userId)
-          .inFilter('status', ['accepted', 'driverArriving', 'inProgress'])
+          .inFilter('status', ['accepted', 'driverArriving', 'arrived', 'inProgress'])
           .maybeSingle();
       return row == null ? null : _fromRow(row);
     } on PostgrestException catch (error) {
