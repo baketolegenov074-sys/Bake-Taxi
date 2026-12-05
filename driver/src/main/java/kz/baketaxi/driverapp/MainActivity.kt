@@ -16,8 +16,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
-import android.media.AudioFormat
-import android.media.AudioTrack
 import android.media.ToneGenerator
 import android.location.Location
 import android.location.LocationListener
@@ -220,6 +218,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private val nearbyTripDistanceLabels = mutableMapOf<String, TextView>()
     private var hasLoadedAvailableOrders = false
     private var incomingOrderSoundJob: Job? = null
+    private var incomingOrderToneGenerator: ToneGenerator? = null
     private var orderAlertFocusHeld = false
     private val orderAlertAudioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
     private val orderAlertVibrator by lazy { getSystemService(VIBRATOR_SERVICE) as Vibrator }
@@ -1854,70 +1853,42 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun startIncomingOrderSound(orderId: String) {
         if (!orderAlertEnabled || orderId.isBlank() || incomingOrderId != orderId || incomingOrderCard == null) return
         if (incomingOrderSoundJob?.isActive == true) return
-        val focusResult = orderAlertAudioManager.requestAudioFocus(
-            orderAlertFocusListener,
-            AudioManager.STREAM_ALARM,
-            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
-        )
-        if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
-        orderAlertFocusHeld = true
+
+        // Audio focus is requested when available, but must never suppress the alarm-channel tone.
+        val focusResult = runCatching {
+            orderAlertAudioManager.requestAudioFocus(
+                orderAlertFocusListener,
+                AudioManager.STREAM_ALARM,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+            )
+        }.getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        orderAlertFocusHeld = focusResult == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+
+        val generator = runCatching {
+            ToneGenerator(AudioManager.STREAM_ALARM, 100)
+        }.getOrNull() ?: return
+        incomingOrderToneGenerator = generator
+
         incomingOrderSoundJob = screenScope.launch {
             try {
                 while (isActive && orderAlertEnabled && incomingOrderId == orderId && incomingOrderCard != null) {
                     vibrateForNewOrder()
-                    val pcm = createNewOrderSignalPcm()
-                    val minBufferBytes = AudioTrack.getMinBufferSize(
-                        44_100,
-                        AudioFormat.CHANNEL_OUT_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT
-                    )
-                    if (minBufferBytes <= 0) break
-                    val track = AudioTrack(
-                        AudioManager.STREAM_ALARM,
-                        44_100,
-                        AudioFormat.CHANNEL_OUT_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT,
-                        maxOf(minBufferBytes, pcm.size * 2),
-                        AudioTrack.MODE_STATIC
-                    )
-                    try {
-                        if (track.state != AudioTrack.STATE_INITIALIZED) break
-                        track.write(pcm, 0, pcm.size)
-                        track.play()
-                        delay(2_000L)
-                    } finally {
-                        runCatching { if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop() }
-                        runCatching { track.release() }
-                    }
-                    if (incomingOrderId != orderId || incomingOrderCard == null || !orderAlertEnabled) break
+                    // Distinctive two-note alert; repeat cycle is approximately 2 seconds.
+                    generator.startTone(ToneGenerator.TONE_PROP_BEEP2, 220)
+                    delay(370L)
+                    if (!isActive || incomingOrderId != orderId || incomingOrderCard == null || !orderAlertEnabled) break
+                    generator.startTone(ToneGenerator.TONE_PROP_ACK, 300)
+                    delay(1_630L)
                 }
             } finally {
+                runCatching { generator.stopTone() }
+                runCatching { generator.release() }
+                if (incomingOrderToneGenerator === generator) incomingOrderToneGenerator = null
                 orderAlertVibrator.cancel()
                 releaseOrderAlertAudioFocus()
                 incomingOrderSoundJob = null
             }
         }
-    }
-
-    private fun createNewOrderSignalPcm(): ShortArray {
-        val sampleRate = 44_100
-        val noteSamples = sampleRate / 4
-        val gapSamples = sampleRate / 50
-        val frequencies = doubleArrayOf(880.0, 1_175.0)
-        val pcm = ShortArray(noteSamples * 2 + gapSamples)
-        var offset = 0
-        for (frequency in frequencies) {
-            for (i in 0 until noteSamples) {
-                val attack = (i / (sampleRate * 0.012)).coerceIn(0.0, 1.0)
-                val release = ((noteSamples - 1 - i) / (sampleRate * 0.045)).coerceIn(0.0, 1.0)
-                val envelope = minOf(attack, release)
-                val phase = 2.0 * Math.PI * frequency * i / sampleRate
-                pcm[offset++] = (kotlin.math.sin(phase) * envelope * 0.72 * Short.MAX_VALUE)
-                    .toInt().toShort()
-            }
-            if (frequency == frequencies[0]) offset += gapSamples
-        }
-        return pcm
     }
 
     private fun vibrateForNewOrder() {
@@ -1940,6 +1911,11 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun stopIncomingOrderSound() {
         incomingOrderSoundJob?.cancel()
         incomingOrderSoundJob = null
+        incomingOrderToneGenerator?.let { generator ->
+            runCatching { generator.stopTone() }
+            runCatching { generator.release() }
+        }
+        incomingOrderToneGenerator = null
         runCatching { orderAlertVibrator.cancel() }
         releaseOrderAlertAudioFocus()
     }
@@ -1949,7 +1925,22 @@ class MainActivity : ComponentActivity(), LocationListener {
         prefs.edit().putBoolean("order_alert_enabled", orderAlertEnabled).apply()
         updateOrderAlertToggle()
         if (orderAlertEnabled) {
-            if (incomingOrderId.isNotBlank() && incomingOrderCard != null) startIncomingOrderSound(incomingOrderId)
+            // Immediate audible confirmation that the driver enabled order sounds.
+            screenScope.launch {
+                val testTone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()
+                if (testTone != null) {
+                    try {
+                        testTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+                        delay(220L)
+                    } finally {
+                        runCatching { testTone.stopTone() }
+                        runCatching { testTone.release() }
+                    }
+                }
+                if (incomingOrderId.isNotBlank() && incomingOrderCard != null) {
+                    startIncomingOrderSound(incomingOrderId)
+                }
+            }
         } else {
             stopIncomingOrderSound()
         }
