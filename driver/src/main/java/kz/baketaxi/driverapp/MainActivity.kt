@@ -15,9 +15,9 @@ import android.view.inputmethod.EditorInfo
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.media.AudioAttributes
 import android.media.AudioManager
-import android.media.MediaPlayer
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.ToneGenerator
 import android.location.Location
 import android.location.LocationListener
@@ -218,7 +218,6 @@ class MainActivity : ComponentActivity(), LocationListener {
     private val nearbyTripDistanceInFlight = linkedSetOf<String>()
     private val nearbyTripDistanceLabels = mutableMapOf<String, TextView>()
     private var hasLoadedAvailableOrders = false
-    private var incomingOrderPlayer: MediaPlayer? = null
     private var incomingOrderSoundJob: Job? = null
     private var orderAlertFocusHeld = false
     private val orderAlertAudioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
@@ -1865,34 +1864,59 @@ class MainActivity : ComponentActivity(), LocationListener {
             try {
                 while (isActive && orderAlertEnabled && incomingOrderId == orderId && incomingOrderCard != null) {
                     vibrateForNewOrder()
-                    val player = MediaPlayer.create(this@MainActivity, R.raw.new_order_alert) ?: break
-                    incomingOrderPlayer = player
-                    player.setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
+                    val pcm = createNewOrderSignalPcm()
+                    val minBufferBytes = AudioTrack.getMinBufferSize(
+                        44_100,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
                     )
-                    player.start()
-                    delay(1_950L)
-                    if (incomingOrderPlayer === player) {
-                        incomingOrderPlayer = null
-                        runCatching { player.release() }
+                    if (minBufferBytes <= 0) break
+                    val track = AudioTrack(
+                        AudioManager.STREAM_ALARM,
+                        44_100,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        maxOf(minBufferBytes, pcm.size * 2),
+                        AudioTrack.MODE_STATIC
+                    )
+                    try {
+                        if (track.state != AudioTrack.STATE_INITIALIZED) break
+                        track.write(pcm, 0, pcm.size)
+                        track.play()
+                        delay(2_000L)
+                    } finally {
+                        runCatching { if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop() }
+                        runCatching { track.release() }
                     }
                     if (incomingOrderId != orderId || incomingOrderCard == null || !orderAlertEnabled) break
-                    delay(1_500L)
                 }
             } finally {
-                incomingOrderPlayer?.let { player ->
-                    incomingOrderPlayer = null
-                    runCatching { if (player.isPlaying) player.stop() }
-                    runCatching { player.release() }
-                }
                 orderAlertVibrator.cancel()
                 releaseOrderAlertAudioFocus()
                 incomingOrderSoundJob = null
             }
         }
+    }
+
+    private fun createNewOrderSignalPcm(): ShortArray {
+        val sampleRate = 44_100
+        val noteSamples = sampleRate / 4
+        val gapSamples = sampleRate / 50
+        val frequencies = doubleArrayOf(880.0, 1_175.0)
+        val pcm = ShortArray(noteSamples * 2 + gapSamples)
+        var offset = 0
+        for (frequency in frequencies) {
+            for (i in 0 until noteSamples) {
+                val attack = (i / (sampleRate * 0.012)).coerceIn(0.0, 1.0)
+                val release = ((noteSamples - 1 - i) / (sampleRate * 0.045)).coerceIn(0.0, 1.0)
+                val envelope = minOf(attack, release)
+                val phase = 2.0 * Math.PI * frequency * i / sampleRate
+                pcm[offset++] = (kotlin.math.sin(phase) * envelope * 0.72 * Short.MAX_VALUE)
+                    .toInt().toShort()
+            }
+            if (frequency == frequencies[0]) offset += gapSamples
+        }
+        return pcm
     }
 
     private fun vibrateForNewOrder() {
@@ -1915,11 +1939,6 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun stopIncomingOrderSound() {
         incomingOrderSoundJob?.cancel()
         incomingOrderSoundJob = null
-        incomingOrderPlayer?.let { player ->
-            incomingOrderPlayer = null
-            runCatching { if (player.isPlaying) player.stop() }
-            runCatching { player.release() }
-        }
         runCatching { orderAlertVibrator.cancel() }
         releaseOrderAlertAudioFocus()
     }
