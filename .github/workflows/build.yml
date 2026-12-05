@@ -283,6 +283,19 @@ jobs:
           if marker not in manifest:
               raise SystemExit("Android manifest has no application element")
           manifest = manifest.replace(marker, "\n".join(permissions) + "\n    " + marker, 1)
+          if application_id == "kz.baketaxi.owneradmin":
+              activity_marker = "</activity>"
+              deep_link_filter = """
+                  <intent-filter android:autoVerify="false">
+                      <action android:name="android.intent.action.VIEW" />
+                      <category android:name="android.intent.category.DEFAULT" />
+                      <category android:name="android.intent.category.BROWSABLE" />
+                      <data android:scheme="kz.baketaxi.owneradmin" android:host="login-callback" />
+                  </intent-filter>
+              """
+              if activity_marker not in manifest:
+                  raise SystemExit("OwnerAdmin activity is missing; cannot configure email magic-link callback")
+              manifest = manifest.replace(activity_marker, deep_link_filter + "\n        " + activity_marker, 1)
           if application_id == "kz.baketaxi.client":
               import xml.etree.ElementTree as ET
               android_ns = "http://schemas.android.com/apk/res/android"
