@@ -1883,12 +1883,6 @@ class MainActivity : ComponentActivity(), LocationListener {
         }.getOrNull()
     }
 
-    private fun playOrderAlertOnce() {
-        val ringtone = createOrderAlertRingtone() ?: return
-        runCatching { ringtone.play() }.onFailure { ringtone.stop() }
-        incomingOrderRingtone = ringtone
-    }
-
     private fun startIncomingOrderSound(orderId: String) {
         if (!orderAlertEnabled || orderId.isBlank() || incomingOrderId != orderId || incomingOrderCard == null) return
         if (incomingOrderSoundJob?.isActive == true) return
@@ -1924,12 +1918,6 @@ class MainActivity : ComponentActivity(), LocationListener {
                 orderAlertVibrator.vibrate(130L)
             }
         }
-    }
-
-    private fun releaseOrderAlertAudioFocus() {
-        if (!orderAlertFocusHeld) return
-        orderAlertFocusHeld = false
-        runCatching { orderAlertAudioManager.abandonAudioFocus(orderAlertFocusListener) }
     }
 
     private fun stopIncomingOrderSound() {
