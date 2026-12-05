@@ -2808,6 +2808,7 @@ out center tags;
           boostCount: 0,
         ));
         final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('active_order_id', replacement.id);
         await prefs.setString('jibek_passenger_active_order_id', replacement.id);
         await _saveOrderToHistory(replacement);
         if (mounted) {
@@ -2830,6 +2831,7 @@ out center tags;
       }
     } else {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('active_order_id');
       await prefs.remove('jibek_passenger_active_order_id');
       await _saveOrderToHistory(order);
       if (mounted) {
