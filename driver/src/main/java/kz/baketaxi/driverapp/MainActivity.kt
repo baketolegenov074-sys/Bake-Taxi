@@ -355,6 +355,10 @@ class MainActivity : ComponentActivity(), LocationListener {
             isFocusable = true
             setPadding(dp(7), 0, dp(3), 0)
             setOnClickListener { toggleOrderAlertSound() }
+            setOnLongClickListener {
+                toggleOrderAlertMelody()
+                true
+            }
         }
         topHud.addView(orderAlertToggle, LinearLayout.LayoutParams(dp(40), dp(38)))
         updateOrderAlertToggle()
@@ -1851,9 +1855,14 @@ class MainActivity : ComponentActivity(), LocationListener {
         startIncomingOrderCountdown(orderId)
     }
 
-    private fun createOrderAlertRingtone(): Ringtone? {
+    private fun selectedOrderAlertMelody(): String =
+        prefs.getString("order_alert_melody", "Outer Bell")?.takeIf {
+            it == "Outer Bell" || it == "Space Bell"
+        } ?: "Outer Bell"
+
+    private fun createOrderAlertRingtone(melodyName: String = selectedOrderAlertMelody()): Ringtone? {
         val manager = RingtoneManager(this)
-        val preferredNames = setOf("outer bell", "space bell")
+        val wantedName = melodyName.trim().lowercase(java.util.Locale.ROOT)
         val types = intArrayOf(
             RingtoneManager.TYPE_ALARM,
             RingtoneManager.TYPE_NOTIFICATION,
@@ -1866,7 +1875,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 val titleColumn = it.getColumnIndex("title")
                 while (it.moveToNext()) {
                     val title = if (titleColumn >= 0) it.getString(titleColumn).orEmpty().trim().lowercase(java.util.Locale.ROOT) else ""
-                    if (title in preferredNames) {
+                    if (title == wantedName) {
                         val position = it.position
                         val uri = runCatching { manager.getRingtoneUri(position) }.getOrNull() ?: continue
                         val ringtone = runCatching { RingtoneManager.getRingtone(this, uri) }.getOrNull() ?: continue
@@ -1882,6 +1891,29 @@ class MainActivity : ComponentActivity(), LocationListener {
         return runCatching {
             RingtoneManager.getRingtone(this, uri)?.apply { audioAttributes = orderAlertAttributes }
         }.getOrNull()
+    }
+
+    private fun toggleOrderAlertMelody() {
+        val nextMelody = if (selectedOrderAlertMelody() == "Outer Bell") "Space Bell" else "Outer Bell"
+        prefs.edit().putString("order_alert_melody", nextMelody).apply()
+        Toast.makeText(this, "Звук: $nextMelody", Toast.LENGTH_SHORT).show()
+        stopIncomingOrderSound()
+        screenScope.launch {
+            val preview = createOrderAlertRingtone(nextMelody)
+            if (preview != null) {
+                incomingOrderRingtone = preview
+                runCatching { preview.play() }
+                try {
+                    while (isActive && preview.isPlaying) delay(100L)
+                } finally {
+                    runCatching { preview.stop() }
+                    if (incomingOrderRingtone === preview) incomingOrderRingtone = null
+                }
+            }
+            if (incomingOrderId.isNotBlank() && incomingOrderCard != null && orderAlertEnabled) {
+                startIncomingOrderSound(incomingOrderId)
+            }
+        }
     }
 
     private fun startIncomingOrderSound(orderId: String) {
