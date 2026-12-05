@@ -130,11 +130,23 @@ class OwnerEmailLogin extends StatefulWidget {
 }
 
 class _OwnerEmailLoginState extends State<OwnerEmailLogin> {
-  bool _sent = false;
+  final _passwordController = TextEditingController();
   bool _busy = false;
+  bool _obscurePassword = true;
   String? _message;
 
-  Future<void> _sendMagicLink() async {
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signIn() async {
+    final password = _passwordController.text;
+    if (password.isEmpty) {
+      setState(() => _message = 'Введите пароль.');
+      return;
+    }
     setState(() { _busy = true; _message = null; });
     try {
       final auth = Supabase.instance.client.auth;
@@ -142,17 +154,18 @@ class _OwnerEmailLoginState extends State<OwnerEmailLogin> {
       if (current != null && current.isAnonymous) {
         await auth.signOut();
       }
-      await auth.signInWithOtp(
+      await auth.signInWithPassword(
         email: 'baketolegenov074@gmail.com',
-        shouldCreateUser: false,
-        emailRedirectTo: 'kz.baketaxi.owneradmin://login-callback/',
+        password: password,
       );
-      if (mounted) setState(() {
-        _sent = true;
-        _message = 'Письмо отправлено. Откройте его и нажмите «Sign in».';
-      });
+      if (mounted) setState(() => _message = 'Проверка доступа…');
+    } on AuthException catch (error) {
+      if (mounted) setState(() => _message =
+          error.message.toLowerCase().contains('invalid login credentials')
+              ? 'Неверный пароль или пароль ещё не установлен.'
+              : 'Ошибка входа: ${error.message}');
     } catch (error) {
-      if (mounted) setState(() => _message = 'Ошибка отправки: $error');
+      if (mounted) setState(() => _message = 'Ошибка входа: $error');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -169,22 +182,33 @@ class _OwnerEmailLoginState extends State<OwnerEmailLogin> {
           const Text('BAKE TAXI', textAlign: TextAlign.center,
             style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: _ink)),
           const SizedBox(height: 6),
-          const Text('Безопасный вход владельца по ссылке из email', textAlign: TextAlign.center,
+          const Text('Вход владельца по паролю', textAlign: TextAlign.center,
             style: TextStyle(color: _muted)),
           const SizedBox(height: 24),
+          const Text('baketolegenov074@gmail.com',
+            textAlign: TextAlign.center, style: TextStyle(color: _ink, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _passwordController,
+            obscureText: _obscurePassword,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _busy ? null : _signIn(),
+            decoration: InputDecoration(
+              hintText: 'Пароль',
+              prefixIcon: const Icon(Icons.lock_outline),
+              suffixIcon: IconButton(
+                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                icon: Icon(_obscurePassword ? Icons.visibility : Icons.visibility_off),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
           FilledButton(
-            onPressed: _busy ? null : _sendMagicLink,
+            onPressed: _busy ? null : _signIn,
             style: FilledButton.styleFrom(backgroundColor: _yellow, foregroundColor: _ink,
               minimumSize: const Size.fromHeight(52)),
-            child: Text(_busy ? 'Отправка…' : 'Отправить ссылку для входа'),
+            child: Text(_busy ? 'Вход…' : 'Войти'),
           ),
-          if (_sent) ...[
-            const SizedBox(height: 12),
-            const Text('После нажатия на ссылку приложение BAKE TAXI откроется автоматически.',
-              textAlign: TextAlign.center, style: TextStyle(color: _muted)),
-            TextButton(onPressed: _busy ? null : _sendMagicLink,
-              child: const Text('Отправить письмо повторно')),
-          ],
           if (_message != null) ...[
             const SizedBox(height: 12),
             Text(_message!, textAlign: TextAlign.center, style: const TextStyle(color: _ink)),
