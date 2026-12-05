@@ -6,7 +6,7 @@ android {
         applicationId = "kz.baketaxi.driverapp.experimental"
         minSdk = 23
         targetSdk = 35
-        versionCode = 3
+        versionCode = providers.gradleProperty("BAKE_VERSION_CODE").orElse("1003").get().toInt()
         versionName = "2.1.0-kotlin-experimental"
     }
     signingConfigs {
