@@ -58,7 +58,7 @@ val generateNewOrderAlert = tasks.register("generateNewOrderAlert") {
         wavFile.parentFile.mkdirs()
         val sampleRate = 44_100
         val sampleCount = (sampleRate * 1.5).toInt()
-        val pcm = java.nio.ByteBuffer.allocate(sampleCount * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val pcm = NioByteBuffer.allocate(sampleCount * 2).order(NioByteOrder.LITTLE_ENDIAN)
         for (i in 0 until sampleCount) {
             val t = i.toDouble() / sampleRate
             var sample = 0.0
@@ -73,12 +73,12 @@ val generateNewOrderAlert = tasks.register("generateNewOrderAlert") {
                 val local = t - start
                 if (local >= 0.0 && local <= duration) {
                     val attack = minOf(1.0, local / 0.012)
-                    val decay = kotlin.math.exp(-4.0 * local / duration)
+                    val decay = exp(-4.0 * local / duration)
                     val envelope = attack * decay
                     val phase = 2.0 * Math.PI * frequency * local
-                    val bell = kotlin.math.sin(phase) +
-                        0.42 * kotlin.math.sin(phase * 2.756) +
-                        0.18 * kotlin.math.sin(phase * 4.12)
+                    val bell = sin(phase) +
+                        0.42 * sin(phase * 2.756) +
+                        0.18 * sin(phase * 4.12)
                     sample += 0.42 * envelope * bell
                 }
             }
@@ -86,7 +86,7 @@ val generateNewOrderAlert = tasks.register("generateNewOrderAlert") {
             pcm.putShort(value.toShort())
         }
         val data = pcm.array()
-        val header = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val header = NioByteBuffer.allocate(44).order(NioByteOrder.LITTLE_ENDIAN)
         header.put("RIFF".toByteArray(Charsets.US_ASCII))
         header.putInt(36 + data.size)
         header.put("WAVE".toByteArray(Charsets.US_ASCII))
