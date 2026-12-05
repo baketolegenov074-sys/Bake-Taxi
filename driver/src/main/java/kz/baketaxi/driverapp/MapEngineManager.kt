@@ -64,6 +64,8 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  private var displayedBearing: Float = 0f
  private var smoothBearing: Float? = null
  private var gpsSource: GeoJsonSource? = null
+ private var routeSource: GeoJsonSource? = null
+ private var lastCameraAnimationAt = 0L
  private var frameLoopActive = false
  private var frameCallback: Choreographer.FrameCallback? = null
  private var cameraFocusShiftCoefficient = 25.0
@@ -124,6 +126,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
     s.layers.filterIsInstance<FillExtrusionLayer>().forEach { layer -> s.removeLayer(layer) }
     addLayers(s)
     gpsSource=s.getSourceAs<GeoJsonSource>("gps-position-source")
+    routeSource=s.getSourceAs<GeoJsonSource>("route-source")
     styleReady=true
     displayedGps?.let { setGpsPoint(it,displayedBearing) }
     pendingGpsCamera?.let { target ->
@@ -153,7 +156,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    gpsFixIntervalMs=(fixElapsed-lastAcceptedFixElapsedMs).coerceIn(250L,2_500L)
   }
   val current=positionAt(now)?:displayedGps?:target
-  val moving=location.speed.isFinite() && location.speed>=0.833f
+  val moving=location.speed.isFinite() && location.speed>=1.389f
   val routeHeading=if(moving) routeBearingNear(target.latitude,target.longitude) else null
   val nextHeading=when {
    !moving -> displayedBearing
@@ -162,6 +165,14 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    else -> displayedBearing
   }
   val normalized=((nextHeading%360f)+360f)%360f
+  if(moving){
+   val previous=smoothBearing ?: displayedBearing
+   val delta=((normalized-previous+540f)%360f)-180f
+   if(kotlin.math.abs(delta)>=5f){
+    smoothBearing=((previous+delta*0.38f)%360f+360f)%360f
+    displayedBearing=smoothBearing ?: displayedBearing
+   }
+  }
   val ageAtReceipt=(now-fixElapsed).coerceIn(0L,1_500L)
   val baseAtNow=if(moving) destinationPoint(
    target.latitude,target.longitude,normalized.toDouble(),
@@ -173,17 +184,13 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   gpsAnchor=if(moving) target else current
   gpsAnchorElapsedMs=fixElapsed
   gpsSpeedMetersPerSecond=if(moving) location.speed else 0f
-  if(moving){
-   gpsHeading=normalized
-   displayedBearing=normalized
-   smoothBearing=normalized
-  }
+  if(moving){ gpsHeading=displayedBearing }
   if (followCamera) isFollowMode = true
   followCourseUp=followCamera && isFollowMode
   lastAcceptedFixElapsedMs=fixElapsed
   lastAcceptedFixPriority=priority
-  // Only accepted, chronologically newer GPS fixes may advance the route cursor.
-  trimRouteBehind(target.latitude, target.longitude)
+  // Route geometry is snapped and refreshed together with the arrow on each render frame.
+  if (followCourseUp && isFollowMode) animateFollowCamera(positionAt(now) ?: target, displayedBearing)
   if(displayedGps==null) displayedGps=current
   startFrameLoop()
  }
@@ -210,24 +217,12 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
 
  private fun renderFrame(now:Long){
   if(!styleReady) return
-  val position=positionAt(now)?:return
-  displayedGps=position
-  if (now - lastArrowGeoJsonUpdateAt >= 100L) {
-   setGpsPoint(position, displayedBearing)
-   lastArrowGeoJsonUpdateAt = now
-  }
-  if(followCourseUp && isFollowMode){
-   val m=map?:return
-   // Backward focus offset raises the vehicle glyph above the bottom action card.
-   val currentZoom = 17.0
-   val shiftMeters = cameraFocusShiftCoefficient * Math.pow(2.0, 16.5 - currentZoom)
-   val cameraCenter = offsetLocation(position, -shiftMeters, displayedBearing.toDouble())
-   // Update the vehicle glyph and shifted camera center in the same 60 FPS frame.
-   m.moveCamera(CameraUpdateFactory.newCameraPosition(
-    CameraPosition.Builder().target(cameraCenter).zoom(currentZoom).tilt(45.0)
-     .bearing(displayedBearing.toDouble()).build()
-   ))
-  }
+  val rawPosition=positionAt(now)?:return
+  // Snap the arrow to the remaining route and publish arrow + route from this same frame.
+  val snappedLocation=snapToRemainingRoute(rawPosition)
+  displayedGps=snappedLocation
+  setGpsPoint(snappedLocation, displayedBearing)
+  lastArrowGeoJsonUpdateAt = now
   if(now-lastAcceptedFixElapsedMs>5_000L) stopFrameLoop()
  }
 
@@ -249,6 +244,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   followCourseUp=false
   stopFrameLoop()
   gpsSource=null
+  routeSource=null
   map=null
  }
 
@@ -304,6 +300,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
  fun setRoute(points:List<Point>){
   activeRoutePoints=points.toList()
   routeProgressSegmentIndex=0
+  routeSource=map?.style?.getSourceAs<GeoJsonSource>("route-source")
   map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
  }
  fun setRouteAlternatives(
@@ -315,6 +312,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    val main=routes.getOrNull(selectedIndex).orEmpty()
    activeRoutePoints=main.toList()
    routeProgressSegmentIndex=0
+   routeSource=style.getSourceAs<GeoJsonSource>("route-source")
    val mainSource=style.getSourceAs<GeoJsonSource>("route-source")
    if(main.size<2) {
     mainSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
@@ -356,21 +354,7 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    acceptGpsFix(location,position,false,0)
    return
   }
-  val routeBearing=if(location.speed>=0.833f) routeBearingNear(position.latitude,position.longitude) else null
-  val candidate=when {
-   location.speed < 0.833f -> null
-   routeBearing != null -> routeBearing
-   location.hasBearing() -> location.bearing
-   else -> null
-  }
-  if(candidate!=null && candidate.isFinite()){
-   val normalized=((candidate%360f)+360f)%360f
-   val previous=smoothBearing
-   smoothBearing=if(previous==null) normalized else {
-    val delta=((normalized-previous+540f)%360f)-180f
-    ((previous+delta*0.38f)%360f+360f)%360f
-   }
-  }
+  // Heading filtering is centralized in acceptGpsFix; low-speed compass noise is ignored.
   acceptGpsFix(location,position,true,0)
  }
  
@@ -397,11 +381,10 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   return bestBearing?.takeIf{bestDistance<=25.0}
  }
  
- private fun trimRouteBehind(latitude:Double,longitude:Double){
-  if(activeRoutePoints.size<2) return
-  val now = SystemClock.elapsedRealtime()
-  if (lastRouteGeometryUpdateAt > 0L && now - lastRouteGeometryUpdateAt < 400L) return
-  lastRouteGeometryUpdateAt = now
+ private fun snapToRemainingRoute(position:LatLng):LatLng{
+  if(activeRoutePoints.size<2) return position
+  val latitude=position.latitude
+  val longitude=position.longitude
   val firstSegment=routeProgressSegmentIndex.coerceIn(0,activeRoutePoints.lastIndex-1)
   val cosLat=kotlin.math.cos(Math.toRadians(latitude)).coerceAtLeast(0.01)
   var bestDistance=Double.MAX_VALUE;var bestIndex=firstSegment;var bestT=0.0
@@ -420,17 +403,30 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   }
   routeProgressSegmentIndex=bestIndex
   val a=activeRoutePoints[bestIndex];val b=activeRoutePoints[bestIndex+1]
-  val projection=Point.fromLngLat(
+  val snapped=Point.fromLngLat(
    a.longitude()+(b.longitude()-a.longitude())*bestT,
    a.latitude()+(b.latitude()-a.latitude())*bestT
   )
-  // Start the visible route exactly on its projected road position.
-  // Do not prepend raw GPS coordinates: that leaves a short detached tail behind the car.
   val remaining=ArrayList<Point>()
-  remaining.add(projection)
+  remaining.add(snapped)
   for(i in bestIndex+1 until activeRoutePoints.size) remaining.add(activeRoutePoints[i])
-  if(remaining.size<2) remaining.add(activeRoutePoints.last())
-  map?.getStyle{style->style.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(LineString.fromLngLats(remaining))}
+  if(remaining.size>=2) routeSource?.setGeoJson(LineString.fromLngLats(remaining))
+  return LatLng(snapped.latitude(),snapped.longitude())
+ }
+
+ private fun animateFollowCamera(position:LatLng,bearing:Float){
+  val m=map?:return
+  val now=SystemClock.elapsedRealtime()
+  if(now-lastCameraAnimationAt<250L) return
+  lastCameraAnimationAt=now
+  val zoom=17.0
+  val shiftMeters=cameraFocusShiftCoefficient*Math.pow(2.0,16.5-zoom)
+  val cameraCenter=offsetLocation(position,-shiftMeters,bearing.toDouble())
+  val update=CameraUpdateFactory.newCameraPosition(
+   CameraPosition.Builder().target(cameraCenter).zoom(zoom).tilt(45.0).bearing(bearing.toDouble()).build()
+  )
+  // MapLibre's false easing flag selects a linear interpolator.
+  m.easeCamera(update,950,false)
  }
  
  private fun destinationPoint(latitude:Double,longitude:Double,bearing:Double,distanceMeters:Double):LatLng{
