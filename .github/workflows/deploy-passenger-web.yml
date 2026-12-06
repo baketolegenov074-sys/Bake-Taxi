@@ -45,11 +45,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if grep -R -nE "import[[:space:]]+['\\"]dart:io['\\"]" apps/passenger/lib packages/bake_shared/lib; then
-            echo "::error::dart:io imports are not supported by this passenger Web target."
-            exit 1
-          fi
-          echo "No dart:io imports found in passenger or shared runtime sources."
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          pattern = re.compile(r"""^\\s*import\\s+['"]dart:io['"]""")
+          roots = [Path("apps/passenger/lib"), Path("packages/bake_shared/lib")]
+          matches = []
+          for root in roots:
+              for source in root.rglob("*.dart"):
+                  for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
+                      if pattern.search(line):
+                          matches.append(f"{source}:{number}:{line.strip()}")
+          if matches:
+              print("\\n".join(matches))
+              raise SystemExit("::error::dart:io imports are not supported by this passenger Web target.")
+          print("No dart:io imports found in passenger or shared runtime sources.")
+          PY
 
       - name: Generate PWA and iOS icons from the approved passenger icon
         shell: bash
