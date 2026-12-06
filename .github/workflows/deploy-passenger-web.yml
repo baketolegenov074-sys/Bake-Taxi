@@ -48,7 +48,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-          pattern = re.compile(r"""^\\s*import\\s+['"]dart:io['"]""")
+          pattern = re.compile(r"""^\s*import\s+['"]dart:io['"]""")
           roots = [Path("apps/passenger/lib"), Path("packages/bake_shared/lib")]
           matches = []
           for root in roots:
@@ -57,7 +57,7 @@ jobs:
                       if pattern.search(line):
                           matches.append(f"{source}:{number}:{line.strip()}")
           if matches:
-              print("\\n".join(matches))
+              print("\n".join(matches))
               raise SystemExit("::error::dart:io imports are not supported by this passenger Web target.")
           print("No dart:io imports found in passenger or shared runtime sources.")
           PY
