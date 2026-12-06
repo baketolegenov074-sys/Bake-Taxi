@@ -1,0 +1,113 @@
+name: BAKE Taxi Passenger PWA
+
+on:
+  push:
+    branches:
+      - flutter-migration
+    paths:
+      - 'apps/passenger/**'
+      - 'packages/bake_shared/**'
+      - '.github/workflows/deploy-passenger-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: passenger-pwa-pages
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    name: Build and deploy passenger PWA
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout flutter-migration
+        uses: actions/checkout@v4
+        with:
+          ref: flutter-migration
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+          cache: true
+
+      - name: Enable Flutter Web and install dependencies
+        working-directory: apps/passenger
+        run: |
+          flutter config --enable-web
+          flutter pub get
+
+      - name: Check passenger sources for native-only dart:io imports
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -R -nE "import[[:space:]]+['\"]dart:io['\"]" apps/passenger/lib packages/bake_shared/lib; then
+            echo "::error::dart:io imports are not supported by this passenger Web target."
+            exit 1
+          fi
+          echo "No dart:io imports found in passenger or shared runtime sources."
+
+      - name: Generate PWA and iOS icons from the approved passenger icon
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet Pillow
+          mkdir -p apps/passenger/web/icons
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageOps
+
+          source = Path("apps/passenger_icon.png")
+          if not source.is_file():
+              raise SystemExit("Approved passenger icon is missing: apps/passenger_icon.png")
+          image = Image.open(source).convert("RGBA")
+          bounds = image.getchannel("A").getbbox()
+          if bounds:
+              image = image.crop(bounds)
+          targets = {
+              "apps/passenger/web/icons/Icon-192.png": 192,
+              "apps/passenger/web/icons/Icon-512.png": 512,
+              "apps/passenger/web/icons/apple-touch-icon.png": 180,
+              "apps/passenger/web/icons/favicon-32.png": 32,
+          }
+          for filename, size in targets.items():
+              target = Path(filename)
+              target.parent.mkdir(parents=True, exist_ok=True)
+              ImageOps.fit(
+                  image, (size, size),
+                  method=Image.Resampling.LANCZOS,
+                  centering=(0.5, 0.5),
+              ).save(target, format="PNG", optimize=True)
+              print(f"Created {filename} ({size}x{size})")
+          PY
+
+      - name: Build passenger Web release
+        working-directory: apps/passenger
+        run: flutter build web --release --base-href "/Bake-Taxi/"
+
+      - name: Verify PWA output
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s apps/passenger/build/web/index.html
+          test -s apps/passenger/build/web/manifest.json
+          test -s apps/passenger/build/web/flutter_bootstrap.js
+          test -s apps/passenger/build/web/icons/Icon-192.png
+          test -s apps/passenger/build/web/icons/Icon-512.png
+          test -s apps/passenger/build/web/icons/apple-touch-icon.png
+          grep -q 'Bake Taxi' apps/passenger/build/web/manifest.json
+          echo "Passenger PWA output validated."
+
+      - name: Publish GitHub Pages branch
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: apps/passenger/build/web
+          force_orphan: true
+          keep_files: false
+          commit_message: "Deploy passenger PWA from ${{ github.sha }}"
