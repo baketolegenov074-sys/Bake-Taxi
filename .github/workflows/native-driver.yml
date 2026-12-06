@@ -210,6 +210,10 @@ jobs:
             echo "::warning::Gradle returned $GRADLE_EXIT, but the produced APK passed package validation and will be uploaded."
           fi
 
+      - name: Prepare Kotlin APK release filename
+        shell: bash
+        run: cp dist/BAKE-Taxi-Driver-Kotlin.apk dist/DriverTaxi-Kotlin.apk
+
       - name: Upload Kotlin driver APK
         continue-on-error: true
         uses: actions/upload-artifact@v4
@@ -225,7 +229,7 @@ jobs:
           tag_name: latest
           name: Latest BAKE Taxi APKs
           target_commitish: flutter-migration
-          files: dist/BAKE-Taxi-Driver-Kotlin.apk
+          files: dist/DriverTaxi-Kotlin.apk
           overwrite_files: true
           make_latest: true
           fail_on_unmatched_files: true
