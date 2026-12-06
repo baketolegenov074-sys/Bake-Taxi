@@ -34,14 +34,25 @@ jobs:
                 page: 1
               });
               if (data.artifacts.length === 0) break;
+              let deletedThisPass = 0;
               for (const artifact of data.artifacts) {
-                await github.rest.actions.deleteArtifact({
-                  owner,
-                  repo,
-                  artifact_id: artifact.id
-                });
-                deleted++;
+                try {
+                  await github.rest.actions.deleteArtifact({
+                    owner,
+                    repo,
+                    artifact_id: artifact.id
+                  });
+                  deleted++;
+                  deletedThisPass++;
+                } catch (error) {
+                  if (error.status === 404) {
+                    core.info(`Artifact ${artifact.id} was already deleted by another build.`);
+                  } else {
+                    throw error;
+                  }
+                }
               }
+              if (deletedThisPass === 0) break;
             }
             core.info(`Deleted ${deleted} previous artifacts.`);
 

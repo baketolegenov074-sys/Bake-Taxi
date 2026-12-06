@@ -24,26 +24,28 @@ jobs:
                 page: 1
               });
               if (data.artifacts.length === 0) break;
+              let deletedThisPass = 0;
               for (const artifact of data.artifacts) {
-                await github.rest.actions.deleteArtifact({
-                  owner,
-                  repo,
-                  artifact_id: artifact.id
-                });
-                deleted++;
+                try {
+                  await github.rest.actions.deleteArtifact({
+                    owner,
+                    repo,
+                    artifact_id: artifact.id
+                  });
+                  deleted++;
+                  deletedThisPass++;
+                } catch (error) {
+                  if (error.status === 404) {
+                    core.info(`Artifact ${artifact.id} was already deleted by another build.`);
+                  } else {
+                    throw error;
+                  }
+                }
               }
+              if (deletedThisPass === 0) break;
             }
             core.info(`Deleted ${deleted} previous artifacts.`);
 
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
-        with:
-          accept-android-sdk-licenses: true
-          packages: platform-tools
       - name: Install Android SDK platform and build tools
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
