@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: passenger-pwa-pages
@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if grep -R -nE "import[[:space:]]+['\"]dart:io['\"]" apps/passenger/lib packages/bake_shared/lib; then
+          if grep -R -nE "import[[:space:]]+['\\"]dart:io['\\"]" apps/passenger/lib packages/bake_shared/lib; then
             echo "::error::dart:io imports are not supported by this passenger Web target."
             exit 1
           fi
@@ -87,7 +87,7 @@ jobs:
 
       - name: Build passenger Web release
         working-directory: apps/passenger
-        run: flutter build web --release --base-href "/Bake-Taxi/"
+        run: flutter build web --release --base-href "/Bake/"
 
       - name: Verify PWA output
         shell: bash
@@ -100,12 +100,14 @@ jobs:
           test -s apps/passenger/build/web/icons/Icon-512.png
           test -s apps/passenger/build/web/icons/apple-touch-icon.png
           grep -q 'Bake Taxi' apps/passenger/build/web/manifest.json
+          grep -q 'base href="/Bake/"' apps/passenger/build/web/index.html
           echo "Passenger PWA output validated."
 
-      - name: Publish GitHub Pages branch
+      - name: Publish compiled site to the public Bake repository
         uses: peaceiris/actions-gh-pages@v4
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
+          personal_token: ${{ secrets.WEB_DEPLOY_TOKEN }}
+          external_repository: baketolegenov074-sys/Bake
           publish_branch: gh-pages
           publish_dir: apps/passenger/build/web
           force_orphan: true
