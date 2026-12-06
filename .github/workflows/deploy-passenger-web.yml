@@ -115,12 +115,20 @@ jobs:
           echo "Passenger PWA output validated."
 
       - name: Publish compiled site to the public Bake repository
-        uses: peaceiris/actions-gh-pages@v4
-        with:
-          personal_token: ${{ secrets.WEB_DEPLOY_TOKEN }}
-          external_repository: baketolegenov074-sys/Bake
-          publish_branch: gh-pages
-          publish_dir: apps/passenger/build/web
-          force_orphan: true
-          keep_files: false
-          commit_message: "Deploy passenger PWA from ${{ github.sha }}"
+        shell: bash
+        env:
+          WEB_DEPLOY_TOKEN: ${{ secrets.WEB_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WEB_DEPLOY_TOKEN:-}" ]; then
+            echo "::error::WEB_DEPLOY_TOKEN is missing or empty in Bake-Taxi repository Actions secrets."
+            exit 1
+          fi
+          cd apps/passenger/build/web
+          git init
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git checkout -b gh-pages
+          git add .
+          git commit -m "Deploy Bake Taxi Web"
+          git push -f "https://x-access-token:${WEB_DEPLOY_TOKEN}@github.com/baketolegenov074-sys/Bake.git" gh-pages
