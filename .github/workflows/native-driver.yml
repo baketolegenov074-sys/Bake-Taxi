@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 jobs:
@@ -211,9 +211,22 @@ jobs:
           fi
 
       - name: Upload Kotlin driver APK
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: BAKE-Taxi-Driver-Kotlin
           path: dist/BAKE-Taxi-Driver-Kotlin.apk
           if-no-files-found: error
           retention-days: 2
+
+      - name: Publish Kotlin driver APK to GitHub Release (latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest BAKE Taxi APKs
+          target_commitish: flutter-migration
+          files: dist/BAKE-Taxi-Driver-Kotlin.apk
+          overwrite_files: true
+          make_latest: true
+          fail_on_unmatched_files: true
+          generate_release_notes: false
