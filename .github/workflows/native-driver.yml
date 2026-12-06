@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   build-native-driver:
@@ -19,6 +20,31 @@ jobs:
     timeout-minutes: 40
 
     steps:
+      - name: Delete previous repository artifacts
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            let deleted = 0;
+            while (true) {
+              const { data } = await github.rest.actions.listArtifactsForRepo({
+                owner,
+                repo,
+                per_page: 100,
+                page: 1
+              });
+              if (data.artifacts.length === 0) break;
+              for (const artifact of data.artifacts) {
+                await github.rest.actions.deleteArtifact({
+                  owner,
+                  repo,
+                  artifact_id: artifact.id
+                });
+                deleted++;
+              }
+            }
+            core.info(`Deleted ${deleted} previous artifacts.`);
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -179,4 +205,4 @@ jobs:
           name: BAKE-Taxi-Driver-Kotlin
           path: dist/BAKE-Taxi-Driver-Kotlin.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 2
