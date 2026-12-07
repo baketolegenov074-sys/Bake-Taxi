@@ -391,6 +391,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   int _routeRequestId = 0;
   int _tripResetGeneration = 0;
   Timer? _onlineDriversTimer;
+  Timer? _tariffRefreshTimer;
   List<Map<String, dynamic>> _onlineDrivers = const [];
   Map<String, dynamic>? _activeDriverDetails;
   String? _driverDetailsOrderId;
@@ -418,6 +419,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _service = widget.initialService;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadEnabledTariffs();
+      _tariffRefreshTimer ??= Timer.periodic(const Duration(minutes: 1), (_) => _loadEnabledTariffs());
       _loadActiveOrder();
       _startLocationTracking();
       _startOnlineDriversRefresh();
@@ -450,6 +452,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _arrivalCountdownTimer?.cancel();
     _arrivalBannerTimer?.cancel();
     _onlineDriversTimer?.cancel();
+    _tariffRefreshTimer?.cancel();
     _orderChatSubscription?.cancel();
     _chatBannerTimer?.cancel();
     _driverMarkerController.dispose();
