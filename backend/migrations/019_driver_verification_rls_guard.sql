@@ -1,4 +1,4 @@
--- 018 hardening: prevent driver self-approval and preserve profile edits while pending.
+-- 019 hardening: prevent driver self-approval and preserve profile edits while pending.
 begin;
 
 drop policy if exists taxi_drivers_register_self on public.taxi_drivers;
