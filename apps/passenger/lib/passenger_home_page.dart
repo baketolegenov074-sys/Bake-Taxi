@@ -632,7 +632,7 @@ class _IntercityPageState extends State<IntercityPage> {
       try{
         final a=await _geocode(_from.text.trim()),b=await _geocode(_to.text.trim());
         if(a==null||b==null||!mounted)return;
-        setState(()=>{_distanceKm=_distance(a,b);_updatePrice();});
+        setState(() {_distanceKm=_distance(a,b);_updatePrice();});
       }catch(_){}
     });
   }
@@ -676,12 +676,12 @@ class _IntercityPageState extends State<IntercityPage> {
         TextField(controller:_to,onChanged:(_)=>_previewPrice(),decoration:const InputDecoration(prefixIcon:Icon(Icons.location_on),labelText:'Куда',hintText:'Любой город или адрес')),
         const SizedBox(height:18),
         Card(color:_surface,elevation:0,child:Column(children:[
-          RadioListTile<String>(value:'Место в машине',groupValue:_tripType,onChanged:(v)=>setState(()=>{_tripType=v??_tripType;_updatePrice();}),title:const Text('С попутчиками'),subtitle:const Text('Цена за место')),
+          RadioListTile<String>(value:'Место в машине',groupValue:_tripType,onChanged:(v)=>setState(() {_tripType=v??_tripType;_updatePrice();}),title:const Text('С попутчиками'),subtitle:const Text('Цена за место')),
           if(_tripType=='Место в машине')Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:Row(children:[
             const Expanded(child:Text('Количество мест')),
-            IconButton(onPressed:_seats>1?()=>setState(()=>{_seats--;_updatePrice();}):null,icon:const Icon(Icons.remove_circle_outline)),
+            IconButton(onPressed:_seats>1?()=>setState(() {_seats--;_updatePrice();}):null,icon:const Icon(Icons.remove_circle_outline)),
             Text('$_seats'),
-            IconButton(onPressed:_seats<4?()=>setState(()=>{_seats++;_updatePrice();}):null,icon:const Icon(Icons.add_circle_outline)),
+            IconButton(onPressed:_seats<4?()=>setState(() {_seats++;_updatePrice();}):null,icon:const Icon(Icons.add_circle_outline)),
           ])),
           RadioListTile<String>(value:'Весь салон',groupValue:_tripType,onChanged:(v)=>setState(()=>_tripType=v??_tripType),title:const Text('Весь салон'),subtitle:const Text('Цена за всю машину')),
         ])),
