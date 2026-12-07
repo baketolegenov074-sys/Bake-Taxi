@@ -464,7 +464,7 @@ class _ModerationPage extends State<ModerationPage>{
         const SizedBox(height:4),
         Wrap(spacing:6,runSpacing:4,children:[
           Chip(label:Text(pending?'Новая':x['status']=='approved'?'Одобрена':'Отклонена'),
-            backgroundColor:pending?const Color(0xFFFFE0E0):const Color(0xFFE8F5E9')),
+            backgroundColor:pending?const Color(0xFFFFE0E0):const Color(0xFFE8F5E9)),
           TextButton.icon(onPressed:()=>showPoint(x),icon:const Icon(Icons.map_outlined),label:const Text('На карте')),
           if(pending)TextButton.icon(onPressed:()=>reviewPoint(x,'approved'),icon:const Icon(Icons.check_circle,color:Colors.green),label:const Text('Одобрить')),
           if(pending)TextButton.icon(onPressed:()=>reviewPoint(x,'rejected'),icon:const Icon(Icons.close,color:Colors.red),label:const Text('Отклонить')),
