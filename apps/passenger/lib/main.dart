@@ -3340,6 +3340,7 @@ out center tags;
                     children: [
                       _categoryChip(passengerText(context, 'Такси', 'Такси'), Icons.local_taxi_rounded, BakeServiceType.cityTaxi),
                       _categoryChip(passengerText(context, 'Доставка / Груз', 'Жеткізу / Жүк'), Icons.local_shipping_rounded, BakeServiceType.freight),
+                      if (_tariffConfig.containsKey('Курьер (Мопед)')) _categoryChip('Курьер (Мопед)', Icons.two_wheeler_rounded, BakeServiceType.parcel),
                       _categoryChip(passengerText(context, 'Спецтехника', 'Арнайы техника'), Icons.car_repair_rounded, BakeServiceType.towTruck),
                       _categoryChip(passengerText(context, 'Межгород', 'Қалааралық'), Icons.route_rounded, BakeServiceType.intercity),
                     ],
@@ -4323,11 +4324,10 @@ class TariffDetailPage extends StatelessWidget {
             child: Column(children: [
               const SizedBox(height: 20),
               Expanded(
-                child: Image.asset(
-                  'assets/cars/$asset',
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => const Icon(Icons.directions_car_rounded, size: 120),
-                ),
+                child: asset.endsWith('.svg')
+                    ? SvgPicture.asset('assets/cars/$asset', fit: BoxFit.contain)
+                    : Image.asset('assets/cars/$asset', fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => const Icon(Icons.directions_car_rounded, size: 120)),
               ),
               Text(title, style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900)),
               const SizedBox(height: 8),
