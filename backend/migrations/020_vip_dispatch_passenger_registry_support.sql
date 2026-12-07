@@ -26,6 +26,7 @@ with phone_rollup as (
     regexp_replace(trim(passenger_phone), '[^0-9+]', '', 'g') as phone_key,
     (array_agg(passenger_phone order by created_at desc))[1] as phone,
     (array_agg(passenger_id order by created_at desc))[1] as user_id,
+    count(*)::integer as orders_count,
     count(*) filter (where status = 'completed')::integer as trips_count,
     max(created_at) as last_trip_at,
     (array_agg(passenger_name order by created_at desc))[1] as passenger_name
@@ -40,7 +41,7 @@ one_profile_per_user as (
 )
 insert into public.taxi_passengers(user_id, name, phone, platform, orders_count, trips_count, last_seen_at, updated_at)
 select user_id, nullif(trim(passenger_name), ''), phone, 'android',
-       trips_count, trips_count, coalesce(last_trip_at, now()), now()
+       orders_count, trips_count, coalesce(last_trip_at, now()), now()
 from one_profile_per_user
 where user_rank = 1
 on conflict (user_id) do update set
@@ -66,7 +67,7 @@ begin
   on conflict(user_id) do update set
     name=coalesce(excluded.name, public.taxi_passengers.name),
     phone=coalesce(excluded.phone, public.taxi_passengers.phone),
-    orders_count=public.taxi_passengers.orders_count + case when new.status='completed' then 1 else 0 end,
+    orders_count=public.taxi_passengers.orders_count + 1,
     trips_count=public.taxi_passengers.trips_count + case when new.status='completed' then 1 else 0 end,
     last_seen_at=greatest(public.taxi_passengers.last_seen_at, new.created_at),
     updated_at=now();
