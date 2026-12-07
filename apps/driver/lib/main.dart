@@ -12,6 +12,7 @@ import 'permissions/startup_permissions.dart';
 import 'driver_profile_page.dart';
 import 'driver_search_settings.dart';
 import 'widgets/bake_taxi_splash.dart';
+import 'admin_notices_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,11 +35,11 @@ class BakeDriverApp extends StatelessWidget {
         title: 'Bake Taxi Водитель',
         debugShowCheckedModeBanner: false,
         theme: BakeTheme.light(),
-        home: const BakeTaxiSplash(
+        home: AdminNoticesGate(child: const BakeTaxiSplash(
           gifAsset: 'assets/bake_intro.gif',
           subtitle: 'Кабинет водителя',
           child: DriverAppShell(),
-        ),
+        )),
       );
 }
 
