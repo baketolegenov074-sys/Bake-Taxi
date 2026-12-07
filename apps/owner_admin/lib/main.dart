@@ -207,10 +207,10 @@ class _OwnerShellState extends State<OwnerShell> {
       requestBakeTaxiPermissions();
     });
   }
-  final pages = const [OverviewPage(), DriversPage(), OrdersPage(), TariffsPage(), CashSosPage()];
-  final labels = const ['Обзор', 'Водители', 'Заказы', 'Тарифы', 'Касса / SOS'];
+  final pages = const [OverviewPage(), DriversPage(), OrdersPage(), TariffsPage(), CashSosPage(), ModerationPage(), PassengersPage(), SupportPage()];
+  final labels = const ['Обзор', 'Водители', 'Заказы', 'Тарифы', 'Касса', 'Метки', 'Пассажиры', 'Поддержка'];
   final icons = const [Icons.dashboard_rounded, Icons.groups_rounded, Icons.receipt_long_rounded,
-    Icons.tune_rounded, Icons.account_balance_wallet_rounded];
+    Icons.tune_rounded, Icons.account_balance_wallet_rounded, Icons.fact_check_outlined, Icons.people_alt_outlined, Icons.support_agent];
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -226,7 +226,7 @@ class _OwnerShellState extends State<OwnerShell> {
     bottomNavigationBar: NavigationBar(
       selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v),
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      destinations: List.generate(5, (i) => NavigationDestination(
+      destinations: List.generate(pages.length, (i) => NavigationDestination(
         icon: Icon(icons[i]), label: labels[i])),
     ),
   );
