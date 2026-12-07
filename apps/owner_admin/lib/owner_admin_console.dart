@@ -69,7 +69,7 @@ LayoutBuilder(builder:(context,box){
     subtitle:Text('${(o['pickup'] as Map?)?['address']??'Откуда'} → ${(o['destination'] as Map?)?['address']??'Куда'}'),
     trailing:Text(cash(o['price_kzt'])),
   ))).toList());
-  if(box.maxWidth>=900)return SizedBox(height:560,child:Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+  if(box.maxWidth>=450)return SizedBox(height:560,child:Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Expanded(flex:65,child:map),const SizedBox(width:10),Expanded(flex:35,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text('Лента заказов · ${recentOrders.length}',style:const TextStyle(fontWeight:FontWeight.w900)),Expanded(child:feed),
     ])),
