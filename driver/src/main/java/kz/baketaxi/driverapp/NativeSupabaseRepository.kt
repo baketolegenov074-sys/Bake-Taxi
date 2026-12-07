@@ -208,6 +208,13 @@ class NativeSupabaseRepository(private val context: Context) {
 
     suspend fun uploadDriverDocument(slot: String, bytes: ByteArray, mimeType: String): String = withContext(Dispatchers.IO) {
         val id = ensureAnonymousSession()
+        val existing = JSONArray(execute(authRequest("/rest/v1/taxi_drivers?user_id=eq.$id&select=user_id").get().build()))
+        if (existing.length() == 0) {
+            val initial = JSONObject().put("user_id", id).put("approval_status", "pending")
+                .put("verification_status", "draft").put("is_online", false).put("services", JSONArray())
+            execute(authRequest("/rest/v1/taxi_drivers").header("Prefer", "return=minimal")
+                .post(initial.toString().toRequestBody(JSON)).build())
+        }
         val ext = when (mimeType.lowercase()) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
         val path = id + "/" + slot + "_" + System.currentTimeMillis() + "." + ext
         val request = authRequest("/storage/v1/object/driver-docs/" + path)
