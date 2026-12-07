@@ -3,9 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:bake_shared/bake_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'permissions/startup_permissions.dart';
 import 'owner_admin_console.dart';
-import 'owner_admin_documents.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
