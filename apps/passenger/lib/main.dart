@@ -462,11 +462,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       final rows = await Supabase.instance.client
           .from('taxi_service_tariffs')
           .select('id,title,vehicle_class,service,base_price_kzt,per_km_kzt,minimum_price_kzt,multiplier')
-          .eq('service', 'cityTaxi')
           .eq('is_enabled', true)
           .order('sort_order');
       final enabledRows = (rows as List).map((row) => Map<String,dynamic>.from(row as Map)).toList();
-      final enabled = enabledRows
+      final enabled = enabledRows.where((row)=>row['service']=='cityTaxi')
           .map((row) => (row['vehicle_class'] ?? row['title']).toString())
           .toSet();
       final demand = await Supabase.instance.client.rpc('taxi_user_get_demand');
@@ -1935,7 +1934,7 @@ out center tags;
       case 'Комфорт+':
         return math.max(700, _roundFareTo50(math.max(700, economyRaw * 1.5)));
       default:
-        return _economyFare;
+        return _roundFareTo50(math.max(450, _economyFareRaw * _surgeMultiplier));
     }
   }
 
@@ -2126,7 +2125,7 @@ out center tags;
               ]
             : const [],
         createdAt: DateTime.now(),
-        vehicleClass: _service == BakeServiceType.cityTaxi ? _vehicleClass : null,
+        vehicleClass: (_service == BakeServiceType.cityTaxi || _service == BakeServiceType.parcel) ? _vehicleClass : null,
         note: _note.text.trim().isEmpty ? null : _note.text.trim(),
         passengerName: passengerName.isEmpty ? null : passengerName,
         passengerPhone: passengerPhone.isEmpty ? null : passengerPhone,
@@ -2291,7 +2290,11 @@ out center tags;
         )),
         backgroundColor: active ? const Color(0xFF263445) : const Color(0xFFF1F3F5),
         side: BorderSide.none,
-        onPressed: () => _openServicePicker(service),
+        onPressed: () {
+          if (title == 'Доставка (Авто)' || title == 'Курьер (Мопед)') {
+            setState(() { _service = BakeServiceType.parcel; _vehicleClass = title; _note.text = title + ': '; });
+          } else { _openServicePicker(service); }
+        },
       ),
     );
   }
@@ -3321,6 +3324,8 @@ out center tags;
                     children: [
                       _categoryChip(passengerText(context, 'Такси', 'Такси'), Icons.local_taxi_rounded, BakeServiceType.cityTaxi),
                       _categoryChip(passengerText(context, 'Доставка / Груз', 'Жеткізу / Жүк'), Icons.local_shipping_rounded, BakeServiceType.freight),
+      if (_tariffConfig.containsKey('Доставка (Авто)')) _categoryChip('Доставка (Авто)', Icons.local_shipping_rounded, BakeServiceType.parcel),
+      if (_tariffConfig.containsKey('Курьер (Мопед)')) _categoryChip('Курьер (Мопед)', Icons.two_wheeler_rounded, BakeServiceType.parcel),
                       _categoryChip(passengerText(context, 'Спецтехника', 'Арнайы техника'), Icons.car_repair_rounded, BakeServiceType.towTruck),
                       _categoryChip(passengerText(context, 'Межгород', 'Қалааралық'), Icons.route_rounded, BakeServiceType.intercity),
                     ],
