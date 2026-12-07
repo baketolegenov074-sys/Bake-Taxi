@@ -1,0 +1,104 @@
+name: BAKE Taxi OwnerAdmin Web
+
+on:
+  push:
+    branches:
+      - flutter-migration
+    paths:
+      - 'apps/owner_admin/**'
+      - 'packages/bake_shared/**'
+      - '.github/workflows/deploy-owner-admin-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bake-gh-pages-publish
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build and publish OwnerAdmin at /owner/
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout flutter-migration
+        uses: actions/checkout@v4
+        with:
+          ref: flutter-migration
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+          cache: true
+
+      - name: Prepare Flutter Web and dependencies
+        working-directory: apps/owner_admin
+        run: |
+          flutter config --enable-web
+          flutter create --platforms=web --org kz.baketaxi --project-name bake_owner_admin .
+          flutter pub get
+
+      - name: Reject native-only imports in OwnerAdmin web sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          roots = [Path("apps/owner_admin/lib"), Path("packages/bake_shared/lib")]
+          pattern = re.compile(r"""^\s*import\s+['"]dart:io['"]""")
+          matches = []
+          for root in roots:
+              if not root.exists():
+                  continue
+              for source in root.rglob("*.dart"):
+                  for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
+                      if pattern.search(line):
+                          matches.append(f"{source}:{number}:{line.strip()}")
+          if matches:
+              print("\n".join(matches))
+              raise SystemExit("OwnerAdmin Web contains dart:io imports.")
+          print("OwnerAdmin and shared sources are Web-compatible.")
+          PY
+
+      - name: Build OwnerAdmin Web
+        working-directory: apps/owner_admin
+        run: flutter build web --release --base-href "/owner/"
+
+      - name: Validate web output
+        run: |
+          set -euo pipefail
+          test -s apps/owner_admin/build/web/index.html
+          test -s apps/owner_admin/build/web/flutter_bootstrap.js
+          grep -q 'base href="/owner/"' apps/owner_admin/build/web/index.html
+          echo "OwnerAdmin Web output validated."
+
+      - name: Publish only /owner/ to public Bake Pages
+        shell: bash
+        env:
+          WEB_DEPLOY_TOKEN: ${{ secrets.WEB_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WEB_DEPLOY_TOKEN:-}" ]; then
+            echo "::error::WEB_DEPLOY_TOKEN is missing in Bake-Taxi Actions secrets."
+            exit 1
+          fi
+          PAGES_DIR="$RUNNER_TEMP/bake-pages"
+          git clone --branch gh-pages --single-branch "https://x-access-token:${WEB_DEPLOY_TOKEN}@github.com/baketolegenov074-sys/Bake.git" "$PAGES_DIR"
+          rm -rf "$PAGES_DIR/owner"
+          mkdir -p "$PAGES_DIR/owner"
+          cp -a apps/owner_admin/build/web/. "$PAGES_DIR/owner/"
+          cd "$PAGES_DIR"
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A owner
+          if git diff --cached --quiet; then
+            echo "OwnerAdmin site is unchanged."
+          else
+            git commit -m "Deploy BAKE Taxi OwnerAdmin Web"
+            git push origin gh-pages
+          fi
