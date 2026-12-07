@@ -4,10 +4,6 @@ on:
   push:
     branches:
       - flutter-migration
-    paths:
-      - 'apps/passenger/**'
-      - 'packages/bake_shared/**'
-      - '.github/workflows/deploy-passenger-web.yml'
   workflow_dispatch:
 
 permissions:
