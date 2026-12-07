@@ -13,6 +13,7 @@ import android.speech.RecognizerIntent
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.EditorInfo
 import android.graphics.Color
+import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
@@ -123,6 +124,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private val prefs: SharedPreferences by lazy { getSharedPreferences("bake_driver_native", MODE_PRIVATE) }
     private var online = false
     private var presenceSynced = false
+    private var verificationStatus = "draft"
     private var polling = false
     private var locationUpdatesStarted = false
     private var driverServiceStarted = false
@@ -1055,6 +1057,35 @@ class MainActivity : ComponentActivity(), LocationListener {
     @Deprecated("Deprecated by Android; retained for compatibility with the native speech recognizer intent")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 740) {
+            val uri = data?.data
+            if (resultCode == RESULT_OK && uri != null) {
+                screenScope.launch {
+                    try {
+                        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: throw IOException("Не удалось прочитать фотографию")
+                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            ?: throw IOException("Файл не является изображением")
+                        val sampleWidth = minOf(bitmap.width, 120)
+                        val sampleHeight = minOf(bitmap.height, 120)
+                        var brightness = 0.0
+                        var count = 0
+                        for (y in 0 until sampleHeight) for (x in 0 until sampleWidth) {
+                            val pixel = bitmap.getPixel(x * bitmap.width / sampleWidth, y * bitmap.height / sampleHeight)
+                            brightness += 0.299 * Color.red(pixel) + 0.587 * Color.green(pixel) + 0.114 * Color.blue(pixel)
+                            count++
+                        }
+                        bitmap.recycle()
+                        val average = brightness / count
+                        if (average < 48 || average > 222) throw IOException("Фото размытое или слишком тёмное — перейдите в освещённое место и сфотографируйте заново")
+                        Toast.makeText(this@MainActivity, "Яркость фото допустима.", Toast.LENGTH_LONG).show()
+                    } catch (error: Exception) {
+                        Toast.makeText(this@MainActivity, error.message ?: "Фото не принято", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            return
+        }
         if (requestCode != voiceSearchRequestCode || resultCode != RESULT_OK) return
         val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()?.trim().orEmpty()
@@ -1520,6 +1551,17 @@ class MainActivity : ComponentActivity(), LocationListener {
         onlineButton.isEnabled = false
         screenScope.launch {
             try {
+                if (next) {
+                    val info = repository.driverVerificationInfo()
+                    verificationStatus = info.optString("verification_status", "draft")
+                    if (verificationStatus != "approved") {
+                        val message = if (verificationStatus == "pending")
+                            "Документы на проверке. Ожидайте одобрения администратора Bake Taxi."
+                        else "Загрузите документы водителя и дождитесь одобрения администратора Bake Taxi."
+                        Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                }
                 val fix = if (next) lastRoadSnappedLocation?.let { Location(it) } ?: lastGpsLocation?.let { Location(it) } else null
                 repository.setPresence(next, activeServices, fix)
                 online = next
@@ -2481,6 +2523,13 @@ class MainActivity : ComponentActivity(), LocationListener {
         screenScope.launch {
             try {
                 repository.ensureAnonymousSession()
+                val verification = repository.driverVerificationInfo()
+                verificationStatus = verification.optString("verification_status", "draft")
+                if (verificationStatus == "pending") {
+                    Toast.makeText(this@MainActivity, "Документы на проверке. Ожидайте одобрения администратора Bake Taxi.", Toast.LENGTH_LONG).show()
+                } else if (verificationStatus != "approved") {
+                    Toast.makeText(this@MainActivity, "Для выхода на линию загрузите документы в разделе «Профиль».", Toast.LENGTH_LONG).show()
+                }
                 refreshDriverBalance()
                 // Restore an assigned trip even if Android killed the process while the
                 // driver was offline or the online preference was not persisted.
@@ -2497,7 +2546,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     startOrderPolling()
                     startDriverLocationUpload(currentOrderId)
                 }
-                if (prefs.getBoolean("online", false) && activeServices.isNotEmpty()) {
+                if (prefs.getBoolean("online", false) && activeServices.isNotEmpty() && verificationStatus == "approved") {
                     online=true;updateTripChrome();startLocationUpdates()
                     val fix=awaitFreshGpsFix()
                     if(fix!=null){repository.setPresence(true,activeServices,fix);presenceSynced=true;startOrderPolling();refreshOrders(false);refreshDriverBalance()}
@@ -2553,6 +2602,26 @@ class MainActivity : ComponentActivity(), LocationListener {
                     refreshOrders(false)
                 } else {
                     polling = false
+                }
+            }
+        }
+        screenScope.launch {
+            while (isActive) {
+                delay(5_000L)
+                runCatching {
+                    val info = repository.driverVerificationInfo()
+                    val next = info.optString("verification_status", "draft")
+                    val previous = verificationStatus
+                    verificationStatus = next
+                    if (next == "approved" && previous != "approved") {
+                        Toast.makeText(this@MainActivity, "Документы одобрены. Выход на линию разблокирован.", Toast.LENGTH_LONG).show()
+                    } else if (next != "approved" && online) {
+                        online = false
+                        presenceSynced = false
+                        prefs.edit().putBoolean("online", false).apply()
+                        updateTripChrome()
+                        Toast.makeText(this@MainActivity, "Допуск на линию приостановлен до проверки документов.", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }
@@ -3136,6 +3205,23 @@ class MainActivity : ComponentActivity(), LocationListener {
             "yandex" -> "Яндекс Навигатор"
             "google" -> "Google Карты"
             else -> "BAKE Навигатор"
+        })
+        section("ДОКУМЕНТЫ", when (verificationStatus) {
+            "approved" -> "Одобрены"
+            "pending" -> "На проверке"
+            "rejected" -> "Отклонены · требуется повторная подача"
+            else -> "Не загружены"
+        })
+        root.addView(Button(this).apply {
+            text = "ЗАГРУЗИТЬ ДОКУМЕНТЫ"
+            isAllCaps = false
+            setOnClickListener {
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+                startActivityForResult(picker, 740)
+            }
         })
         section("ID УЧЁТНОЙ ЗАПИСИ", repository.userId ?: "Подключение к Supabase ещё не выполнено")
         val scroll = android.widget.ScrollView(this).apply { addView(root) }
