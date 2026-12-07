@@ -246,7 +246,7 @@ class _Tariffs extends State<TariffsPage>{
       Wrap(spacing:8,runSpacing:8,children:[
         SizedBox(width:145,child:TextField(controller:e['base'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Подача · ₸'))),
         SizedBox(width:145,child:TextField(controller:e['km'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'За км · ₸'))),
-        SizedBox(width:145,child:TextField(controller:e['min'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Минимум · ₸')),
+        SizedBox(width:145,child:TextField(controller:e['min'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Минимум · ₸'))),
       ]),
       Align(alignment:Alignment.centerRight,child:FilledButton.tonal(onPressed:()=>saveTariff(row),child:const Text('Сохранить тариф'))),
     ])));
