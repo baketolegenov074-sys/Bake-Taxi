@@ -365,6 +365,26 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   Map<String,Map<String,dynamic>> _tariffConfig = {};
 
   List<String> get _orderedTaxiTariffs => _taxiTariffOrder.where(_enabledTariffClasses.contains).toList();
+  List<String> get _visibleTariffs {
+    switch (_service) {
+      case BakeServiceType.cityTaxi:
+        return _orderedTaxiTariffs;
+      case BakeServiceType.freight:
+        return const ['Курьер (Мопед)', 'Доставка (Авто)', 'Грузовой']
+            .where((title) => _tariffConfig.containsKey(title)).toList();
+      case BakeServiceType.towTruck:
+      case BakeServiceType.mobileTire:
+        return const ['Эвакуатор', 'Шиномонтаж']
+            .where((title) => _tariffConfig.containsKey(title)).toList();
+      case BakeServiceType.parcel:
+        return const ['Курьер (Мопед)', 'Доставка (Авто)']
+            .where((title) => _tariffConfig.containsKey(title)).toList();
+      case BakeServiceType.intercity:
+        return const ['Межгород'].where((title) => _tariffConfig.containsKey(title)).toList();
+    }
+  }
+
+
   double _surgeMultiplier = 1.0;
   String _payment = 'Наличные';
   bool _addStop = false;
@@ -2266,7 +2286,16 @@ out center tags;
   Widget _tariffCard(String title, String asset, String price) {
     final selected = _vehicleClass == title && _service == BakeServiceType.cityTaxi;
     return GestureDetector(
-      onTap: () => _openTariff(title, asset, price),
+      onTap: () {
+        if (_service == BakeServiceType.cityTaxi) {
+          _openTariff(title, asset, price);
+        } else {
+          setState(() {
+            _vehicleClass = title;
+            _note.text = '$title: ';
+          });
+        }
+      },
       child: Container(
         width: 124,
         margin: const EdgeInsets.only(right: 8),
@@ -2313,9 +2342,14 @@ out center tags;
         backgroundColor: active ? const Color(0xFF263445) : const Color(0xFFF1F3F5),
         side: BorderSide.none,
         onPressed: () {
-          if (title == 'Доставка (Авто)' || title == 'Курьер (Мопед)') {
-            setState(() { _service = BakeServiceType.parcel; _vehicleClass = title; _note.text = title + ': '; });
-          } else { _openServicePicker(service); }
+          setState(() {
+            _service = service;
+            final first = _visibleTariffs;
+            if (first.isNotEmpty && !first.contains(_vehicleClass)) {
+              _vehicleClass = first.first;
+              _note.text = '';
+            }
+          });
         },
       ),
     );
@@ -3340,14 +3374,13 @@ out center tags;
                 ],
                 const SizedBox(height: 5),
                 SizedBox(
-                  height: 34,
+                  height: 42,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
                       _categoryChip(passengerText(context, 'Такси', 'Такси'), Icons.local_taxi_rounded, BakeServiceType.cityTaxi),
                       _categoryChip(passengerText(context, 'Доставка / Груз', 'Жеткізу / Жүк'), Icons.local_shipping_rounded, BakeServiceType.freight),
-                      if (_tariffConfig.containsKey('Курьер (Мопед)')) _categoryChip('Курьер (Мопед)', Icons.two_wheeler_rounded, BakeServiceType.parcel),
-                      _categoryChip(passengerText(context, 'Спецтехника', 'Арнайы техника'), Icons.car_repair_rounded, BakeServiceType.towTruck),
+                      _categoryChip(passengerText(context, 'Автопомощь', 'Автокөмек'), Icons.car_repair_rounded, BakeServiceType.towTruck),
                       _categoryChip(passengerText(context, 'Межгород', 'Қалааралық'), Icons.route_rounded, BakeServiceType.intercity),
                     ],
                   ),
@@ -3392,7 +3425,7 @@ out center tags;
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
-                      ..._orderedTaxiTariffs.map((title) {
+                      ..._visibleTariffs.map((title) {
                         return _tariffCard(title, _tariffAsset(title), _tariffPriceLabel(title));
                       }),
                     ],
