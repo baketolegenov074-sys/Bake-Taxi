@@ -872,7 +872,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 card("Язык голосовых подсказок", if (navigationLanguage == "kk") "Қазақша" else "Русский") {
                     chooseNavigationLanguage(Button(this))
                 }
-                card("Служба поддержки", "Чат поддержки пока не подключён")
+                card("Служба поддержки", "Отправить обращение владельцу") { showDriverSupportDialog() }
                 card("Безопасность и документы", "Раздел будет подключён к кабинету водителя")
                 card("Профиль и GPS", "Открыть технические данные") { showProfile() }
                 val signOut = Button(this).apply {
@@ -1330,6 +1330,49 @@ class MainActivity : ComponentActivity(), LocationListener {
                 else { navigationLanguage = code; prefs.edit().putString("navigation_voice_language", code).apply(); button.text = if (code == "kk") "ЯЗЫК ГОЛОСА: ҚАЗАҚША" else "ЯЗЫК ГОЛОСА: РУССКИЙ" }
                 dialog.dismiss()
             }.setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun showDriverSupportDialog() {
+        val profile = repository.localDriverProfile()
+        val message = EditText(this).apply {
+            hint = "Опишите проблему или задайте вопрос"
+            minLines = 4
+            maxLines = 8
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Поддержка / Помощь")
+            .setView(message)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Отправить", null)
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val body = message.text.toString().trim()
+                        if (body.isEmpty()) {
+                            message.error = "Введите сообщение"
+                            return@setOnClickListener
+                        }
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                        screenScope.launch {
+                            try {
+                                repository.submitSupportTicket(
+                                    profile.optString("driver_name"),
+                                    profile.optString("driver_phone"),
+                                    body
+                                )
+                                if (!isFinishing) Toast.makeText(this@MainActivity, "Обращение отправлено", Toast.LENGTH_LONG).show()
+                                dialog.dismiss()
+                            } catch (error: Exception) {
+                                if (!isFinishing) {
+                                    Toast.makeText(this@MainActivity, "Не удалось отправить: ${error.message}", Toast.LENGTH_LONG).show()
+                                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                                }
+                            }
+                        }
+                    }
+                }
+                dialog.show()
+            }
     }
 
     private fun updateNavigationGuidance(location: Location) {
@@ -3493,14 +3536,14 @@ class MainActivity : ComponentActivity(), LocationListener {
                 RoadWarningType.TRAFFIC_SIGNAL -> "СВЕТОФОР"
                 RoadWarningType.CROSSING -> "ПЕРЕХОД"
             }
-            synchronized(manualRoadWarningPoints) {
-                manualRoadWarningPoints.add(RoadWarningPoint(
-                    "manual:${System.currentTimeMillis()}", point.latitude, point.longitude, type, label
-                ))
+            screenScope.launch {
+                try {
+                    repository.submitDriverMapPoint(type.name.lowercase(), label, point.latitude, point.longitude)
+                    Toast.makeText(this@MainActivity, "Отправлено на модерацию", Toast.LENGTH_LONG).show()
+                } catch (error: Exception) {
+                    Toast.makeText(this@MainActivity, "Не удалось отправить: ${error.message}", Toast.LENGTH_LONG).show()
+                }
             }
-            saveManualRoadWarningPoints()
-            renderRoadWarningPoints(roadWarnings.cachedPoints())
-            Toast.makeText(this, "Точка добавлена", Toast.LENGTH_SHORT).show()
         }.setNegativeButton("Отмена", null).show()
     }
 
