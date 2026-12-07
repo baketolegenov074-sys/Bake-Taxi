@@ -3307,6 +3307,15 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
             updateButtons()
             val status = info.optString("verification_status", verificationStatus)
+            val rejectionReason = info.optString("rejection_reason")
+            if (status == "rejected" && rejectionReason.isNotBlank()) {
+                content.addView(TextView(this@MainActivity).apply {
+                    text = "Причина отклонения: " + rejectionReason
+                    textSize = 13f
+                    setTextColor(Color.rgb(180, 35, 35))
+                    setPadding(0, dp(8), 0, dp(8))
+                })
+            }
             if (status == "pending") {
                 content.addView(TextView(this@MainActivity).apply {
                     text = "Документы на проверке. Ожидайте одобрения администратора Bake Taxi."
