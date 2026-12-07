@@ -83,6 +83,7 @@ begin
 end $$;
 drop trigger if exists taxi_orders_count_passenger on public.taxi_orders;
 create trigger taxi_orders_count_passenger after insert on public.taxi_orders for each row execute function public.taxi_passenger_count_order();
+revoke all on function public.taxi_passenger_count_order() from public, anon, authenticated;
 
 create table if not exists public.support_tickets (
  id uuid primary key default gen_random_uuid(), sender_id uuid references auth.users(id) on delete set null,
