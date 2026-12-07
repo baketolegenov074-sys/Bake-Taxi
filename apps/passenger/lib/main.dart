@@ -377,7 +377,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         return const ['Эвакуатор', 'Шиномонтаж']
             .where((title) => _tariffConfig.containsKey(title)).toList();
       case BakeServiceType.parcel:
-        return const ['Курьер (Мопед)', 'Доставка (Авто)']
+        return const ['Курьер (Мопед)', 'Доставка (Авто)', 'Грузовой']
             .where((title) => _tariffConfig.containsKey(title)).toList();
       case BakeServiceType.intercity:
         return const ['Межгород'].where((title) => _tariffConfig.containsKey(title)).toList();
@@ -2159,7 +2159,7 @@ out center tags;
               ]
             : const [],
         createdAt: DateTime.now(),
-        vehicleClass: (_service == BakeServiceType.cityTaxi || _service == BakeServiceType.parcel) ? _vehicleClass : null,
+        vehicleClass: _service == BakeServiceType.intercity ? null : _vehicleClass,
         note: _note.text.trim().isEmpty ? null : _note.text.trim(),
         passengerName: passengerName.isEmpty ? null : passengerName,
         passengerPhone: passengerPhone.isEmpty ? null : passengerPhone,
@@ -2338,7 +2338,9 @@ out center tags;
   Widget _categoryChip(String title, IconData icon, BakeServiceType service) {
     final active = service == BakeServiceType.towTruck
         ? (_service == BakeServiceType.towTruck || _service == BakeServiceType.mobileTire)
-        : _service == service;
+        : service == BakeServiceType.freight
+            ? (_service == BakeServiceType.freight || _service == BakeServiceType.parcel)
+            : _service == service;
     return Padding(
       padding: const EdgeInsets.only(right: 7),
       child: ActionChip(
