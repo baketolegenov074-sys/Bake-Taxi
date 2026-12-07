@@ -111,9 +111,11 @@ class CityRoadWarnings(private val context: Context) {
         return result.values.toList()
     }
 
-    fun check(location: Location): RoadWarningEvent? {
+    fun check(location: Location, additionalPoints: List<RoadWarningPoint> = emptyList()): RoadWarningEvent? {
         if (!location.speed.isFinite() || location.speed * 3.6f <= 10f) { previousFix = Location(location); return null }
-        val list = synchronized(points) { points.values.toList() }
+        // Include driver-created markers as well as cached city data. These were
+        // previously drawn on the map but never passed into the alert detector.
+        val list = (synchronized(points) { points.values.toList() } + additionalPoints).distinctBy { it.id }
         if (list.isEmpty()) { previousFix = Location(location); return null }
         val prior = previousFix
         val derivedBearing = if (prior != null && prior.distanceTo(location) >= 3f) prior.bearingTo(location) else null
