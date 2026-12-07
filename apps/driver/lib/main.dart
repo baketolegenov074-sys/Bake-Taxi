@@ -61,7 +61,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   Future<Position?>? _locationFuture;
   bool _permissionsReady = false;
   bool _mapReady = false;
-  final Set<String> _services = {'Такси', 'Минивэн', 'Межгород', 'Посылки', 'Грузовой', 'Эвакуатор', 'Шиномонтаж'};
+  final Set<String> _services = {'Такси', 'Минивэн', 'Межгород', 'Посылки', 'Курьер (Мопед)', 'Трезвый водитель', 'Грузовой', 'Эвакуатор', 'Шиномонтаж'};
   List<BakeOrderRequest> _orders = [];
   BakeOrderRequest? _activeOrder;
   bool _loadingOrders = false;
@@ -463,6 +463,8 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
                     _serviceChip('Минивэн', Icons.airport_shuttle_rounded),
                     _serviceChip('Межгород', Icons.route_rounded),
                     _serviceChip('Посылки', Icons.inventory_2_rounded),
+                    _serviceChip('Курьер (Мопед)', Icons.moped_rounded),
+                    _serviceChip('Трезвый водитель', Icons.local_taxi_rounded),
                     _serviceChip('Грузовой', Icons.local_shipping_rounded),
                     _serviceChip('Эвакуатор', Icons.car_crash_rounded),
                     _serviceChip('Шиномонтаж', Icons.build_circle_rounded),
@@ -601,6 +603,8 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
       'Минивэн': BakeServiceType.cityTaxi,
       'Межгород': BakeServiceType.intercity,
       'Посылки': BakeServiceType.parcel,
+      'Курьер (Мопед)': BakeServiceType.parcel,
+      'Трезвый водитель': BakeServiceType.cityTaxi,
       'Грузовой': BakeServiceType.freight,
       'Эвакуатор': BakeServiceType.towTruck,
       'Шиномонтаж': BakeServiceType.mobileTire,
