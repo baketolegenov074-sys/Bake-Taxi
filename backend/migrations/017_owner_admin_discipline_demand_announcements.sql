@@ -232,11 +232,11 @@ begin
     raise exception 'Укажите причину';
   end if;
   if p_target_role='driver' then
-    update public.taxi_drivers set is_blocked=(p_type='block'),
+    update public.taxi_drivers set is_blocked=case when p_type='block' then true else is_blocked end,
       is_online=case when p_type='block' then false else is_online end,updated_at=now()
       where user_id=p_target_id;
   else
-    update public.taxi_passengers set is_blacklisted=(p_type='block'),
+    update public.taxi_passengers set is_blacklisted=case when p_type='block' then true else is_blacklisted end,
       blacklist_reason=case when p_type='block' then trim(p_reason) else blacklist_reason end,
       updated_at=now() where user_id=p_target_id;
   end if;
