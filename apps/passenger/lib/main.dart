@@ -358,9 +358,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   List<LatLng> _route = const [];
 
   late BakeServiceType _service;
-  String _vehicleClass = 'Комфорт';
+  String _vehicleClass = 'Эконом';
   Set<String> _enabledTariffClasses = {'Эконом','Комфорт','Комфорт+'};
+  static const List<String> _taxiTariffOrder = ['Эконом','Комфорт','Комфорт+','Минивэн','Трезвый водитель'];
   Map<String,Map<String,dynamic>> _tariffConfig = {};
+
+  List<String> get _orderedTaxiTariffs => _taxiTariffOrder.where(_enabledTariffClasses.contains).toList();
   double _surgeMultiplier = 1.0;
   String _payment = 'Наличные';
   bool _addStop = false;
@@ -424,7 +427,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       _startLocationTracking();
       _startOnlineDriversRefresh();
     });
-    _vehicleClass = widget.initialClass ?? 'Комфорт';
+    _vehicleClass = widget.initialClass ?? 'Эконом';
     if (widget.initialDestination?.trim().isNotEmpty ?? false) {
       _to.text = widget.initialDestination!.trim();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -478,8 +481,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         _enabledTariffClasses = enabled;
         _tariffConfig = {for(final row in enabledRows) (row['vehicle_class'] ?? row['title']).toString(): row};
         _surgeMultiplier = (demandMap['surge_multiplier'] as num?)?.toDouble() ?? 1.0;
-        if (!_enabledTariffClasses.contains(_vehicleClass) && enabled.isNotEmpty) {
-          _vehicleClass = enabled.first;
+        final ordered = _taxiTariffOrder.where(enabled.contains).toList();
+        if (!enabled.contains(_vehicleClass)) {
+          _vehicleClass = ordered.contains('Эконом') ? 'Эконом' : (ordered.isNotEmpty ? ordered.first : 'Эконом');
         }
       });
     } catch (error) {
@@ -2239,6 +2243,19 @@ out center tags;
     ]),
   );
 
+  String _tariffAsset(String title) => switch (title) {
+    'Эконом' => 'econom.png',
+    'Комфорт' => 'comfort.png',
+    'Комфорт+' => 'business.png',
+    'Минивэн' => 'minivan.png',
+    'Трезвый водитель' => 'sober_driver.svg',
+    'Курьер (Мопед)' => 'moped.svg',
+    'Доставка (Авто)' => 'delivery.png',
+    'Грузовой' => 'cargo.png',
+    'Межгород' => 'intercity.png',
+    _ => 'econom.png',
+  };
+
   Widget _tariffCard(String title, String subtitle, String asset, String price) {
     final selected = _vehicleClass == title && _service == BakeServiceType.cityTaxi;
     return GestureDetector(
@@ -2269,10 +2286,9 @@ out center tags;
               ),
             ),
           ),
-          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
-          Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
+          SizedBox(height: 30, child: Text(title, maxLines: 2, softWrap: true,
+              overflow: TextOverflow.visible,
+              style: const TextStyle(fontSize: 11, height: 1.05, fontWeight: FontWeight.w900))),
           const SizedBox(height: 3),
           Text(price, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
         ]),
@@ -3374,10 +3390,8 @@ out center tags;
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
-                      ..._enabledTariffClasses.map((title) {
-                        final asset = title == 'Эконом' ? 'econom.png'
-                            : title == 'Комфорт' ? 'comfort.png' : 'business.png';
-                        return _tariffCard(title, 'Доступно для заказа', asset, _tariffPriceLabel(title));
+                      ..._orderedTaxiTariffs.map((title) {
+                        return _tariffCard(title, '', _tariffAsset(title), _tariffPriceLabel(title));
                       }),
                     ],
                   ),
