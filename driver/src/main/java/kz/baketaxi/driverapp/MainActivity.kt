@@ -125,6 +125,16 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var online = false
     private var presenceSynced = false
     private var verificationStatus = "draft"
+    private var selectedDocumentSlot: String? = null
+    private var documentsDialog: AlertDialog? = null
+    private val documentSlots = linkedMapOf(
+        "driver_license_front_url" to "Права · лицевая сторона",
+        "driver_license_back_url" to "Права · обратная сторона",
+        "car_reg_front_url" to "Техпаспорт · лицевая сторона",
+        "car_reg_back_url" to "Техпаспорт · обратная сторона",
+        "car_photo_url" to "Автомобиль с госномером"
+    )
+    private val documentPaths = mutableMapOf<String,String>()
     private var polling = false
     private var locationUpdatesStarted = false
     private var driverServiceStarted = false
@@ -1059,28 +1069,58 @@ class MainActivity : ComponentActivity(), LocationListener {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 740) {
             val uri = data?.data
-            if (resultCode == RESULT_OK && uri != null) {
+            val slot = selectedDocumentSlot
+            selectedDocumentSlot = null
+            if (resultCode == RESULT_OK && uri != null && !slot.isNullOrBlank()) {
                 screenScope.launch {
                     try {
                         val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                             ?: throw IOException("Не удалось прочитать фотографию")
-                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        if (bytes.isEmpty() || bytes.size > 12 * 1024 * 1024) throw IOException("Размер фотографии должен быть меньше 12 МБ")
+                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = 4 })
                             ?: throw IOException("Файл не является изображением")
-                        val sampleWidth = minOf(bitmap.width, 120)
-                        val sampleHeight = minOf(bitmap.height, 120)
+                        val w = bitmap.width
+                        val h = bitmap.height
+                        if (w < 160 || h < 120) {
+                            bitmap.recycle()
+                            throw IOException("Низкое разрешение. Сфотографируйте документ заново.")
+                        }
+                        fun gray(x: Int, y: Int): Double {
+                            val pixel = bitmap.getPixel(x, y)
+                            return 0.299 * Color.red(pixel) + 0.587 * Color.green(pixel) + 0.114 * Color.blue(pixel)
+                        }
                         var brightness = 0.0
+                        var clipped = 0
+                        var lapSum = 0.0
+                        var lapSquared = 0.0
                         var count = 0
-                        for (y in 0 until sampleHeight) for (x in 0 until sampleWidth) {
-                            val pixel = bitmap.getPixel(x * bitmap.width / sampleWidth, y * bitmap.height / sampleHeight)
-                            brightness += 0.299 * Color.red(pixel) + 0.587 * Color.green(pixel) + 0.114 * Color.blue(pixel)
+                        for (y in 1 until h - 1 step 2) for (x in 1 until w - 1 step 2) {
+                            val value = gray(x, y)
+                            brightness += value
+                            if (value < 8 || value > 247) clipped++
+                            val lap = gray(x - 1, y) + gray(x + 1, y) + gray(x, y - 1) + gray(x, y + 1) - 4 * value
+                            lapSum += lap
+                            lapSquared += lap * lap
                             count++
                         }
                         bitmap.recycle()
                         val average = brightness / count
-                        if (average < 48 || average > 222) throw IOException("Фото размытое или слишком тёмное — перейдите в освещённое место и сфотографируйте заново")
-                        Toast.makeText(this@MainActivity, "Яркость фото допустима.", Toast.LENGTH_LONG).show()
+                        val meanLap = lapSum / count
+                        val sharpness = lapSquared / count - meanLap * meanLap
+                        if (average < 48 || average > 222 || clipped.toDouble() / count > 0.38 || sharpness < 38) {
+                            throw IOException("Фото размытое или слишком тёмное — перейдите в освещённое место и сфотографируйте заново")
+                        }
+                        val mime = contentResolver.getType(uri) ?: "image/jpeg"
+                        val remotePath = repository.uploadDriverDocument(slot.removeSuffix("_url"), bytes, mime)
+                        documentPaths[slot] = remotePath
+                        prefs.edit().putString("driver_doc_" + slot, remotePath).apply()
+                        Toast.makeText(this@MainActivity, "Фото загружено: " + (documentSlots[slot] ?: slot), Toast.LENGTH_SHORT).show()
+                        documentsDialog?.dismiss()
+                        documentsDialog = null
+                        showDriverDocumentsDialog()
                     } catch (error: Exception) {
                         Toast.makeText(this@MainActivity, error.message ?: "Фото не принято", Toast.LENGTH_LONG).show()
+                        showDriverDocumentsDialog()
                     }
                 }
             }
@@ -2528,7 +2568,8 @@ class MainActivity : ComponentActivity(), LocationListener {
                 if (verificationStatus == "pending") {
                     Toast.makeText(this@MainActivity, "Документы на проверке. Ожидайте одобрения администратора Bake Taxi.", Toast.LENGTH_LONG).show()
                 } else if (verificationStatus != "approved") {
-                    Toast.makeText(this@MainActivity, "Для выхода на линию загрузите документы в разделе «Профиль».", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Для выхода на линию загрузите документы. Откройте раздел «Профиль».", Toast.LENGTH_LONG).show()
+                    showDriverDocumentsDialog()
                 }
                 refreshDriverBalance()
                 // Restore an assigned trip even if Android killed the process while the
@@ -3184,6 +3225,97 @@ class MainActivity : ComponentActivity(), LocationListener {
             }.setNegativeButton("Отмена", null).show()
     }
 
+    private fun showDriverDocumentsDialog() {
+        if (isFinishing || documentsDialog?.isShowing == true) return
+        screenScope.launch {
+            val info = runCatching { repository.driverVerificationInfo() }.getOrElse { JSONObject() }
+            documentPaths.clear()
+            for (key in documentSlots.keys) {
+                val serverPath = info.optString(key).takeIf { it.isNotBlank() && it != "null" }
+                val localPath = prefs.getString("driver_doc_" + key, null)
+                (serverPath ?: localPath)?.let { documentPaths[key] = it }
+            }
+            val content = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(18), dp(8), dp(18), dp(8))
+            }
+            content.addView(TextView(this@MainActivity).apply {
+                text = "Сфотографируйте документ целиком. Поместите его внутрь рамки, избегайте теней и бликов. Фото проверяется на резкость и освещение."
+                textSize = 13f
+                setTextColor(muted)
+            })
+            content.addView(TextView(this@MainActivity).apply {
+                text = "┌──────────────────────────┐\n│     ДОКУМЕНТ В РАМКЕ     │\n└──────────────────────────┘"
+                gravity = Gravity.CENTER
+                textSize = 14f
+                setTextColor(navy)
+                setPadding(0, dp(10), 0, dp(10))
+            })
+            val buttons = linkedMapOf<String,Button>()
+            for ((key, label) in documentSlots) {
+                val button = Button(this@MainActivity).apply {
+                    isAllCaps = false
+                    setOnClickListener {
+                        selectedDocumentSlot = key
+                        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "image/*"
+                        }
+                        startActivityForResult(picker, 740)
+                    }
+                }
+                buttons[key] = button
+                content.addView(button)
+            }
+            fun updateButtons() {
+                for ((key, label) in documentSlots) {
+                    buttons[key]?.text = (if (documentPaths[key].isNullOrBlank()) "＋ " else "✓ ") + label
+                }
+            }
+            updateButtons()
+            val status = info.optString("verification_status", verificationStatus)
+            if (status == "pending") {
+                content.addView(TextView(this@MainActivity).apply {
+                    text = "Документы на проверке. Ожидайте одобрения администратора Bake Taxi."
+                    textSize = 14f
+                    setTextColor(Color.rgb(20, 125, 70))
+                    setPadding(0, dp(10), 0, dp(4))
+                })
+            }
+            val dialog = AlertDialog.Builder(this@MainActivity)
+                .setTitle("Документы водителя")
+                .setView(content)
+                .setNegativeButton("Закрыть", null)
+                .setPositiveButton("Отправить на проверку", null)
+                .create()
+            documentsDialog = dialog
+            dialog.setOnShowListener {
+                val submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                submit.isEnabled = documentSlots.keys.all { !documentPaths[it].isNullOrBlank() } && status != "pending"
+                submit.setOnClickListener {
+                    if (!documentSlots.keys.all { !documentPaths[it].isNullOrBlank() }) {
+                        Toast.makeText(this@MainActivity, "Загрузите все пять фотографий.", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    val payload = JSONObject()
+                    for (key in documentSlots.keys) payload.put(key, documentPaths[key])
+                    screenScope.launch {
+                        try {
+                            repository.submitDriverDocuments(payload)
+                            verificationStatus = "pending"
+                            dialog.dismiss()
+                            documentsDialog = null
+                            Toast.makeText(this@MainActivity, "Документы на проверке. Ожидайте одобрения администратора Bake Taxi.", Toast.LENGTH_LONG).show()
+                        } catch (error: Exception) {
+                            Toast.makeText(this@MainActivity, error.message ?: "Не удалось отправить документы", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+            dialog.show()
+        }
+    }
+
     private fun showProfile() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -3213,15 +3345,9 @@ class MainActivity : ComponentActivity(), LocationListener {
             else -> "Не загружены"
         })
         root.addView(Button(this).apply {
-            text = "ЗАГРУЗИТЬ ДОКУМЕНТЫ"
+            text = "ДОКУМЕНТЫ И ДОПУСК"
             isAllCaps = false
-            setOnClickListener {
-                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/*"
-                }
-                startActivityForResult(picker, 740)
-            }
+            setOnClickListener { showDriverDocumentsDialog() }
         })
         section("ID УЧЁТНОЙ ЗАПИСИ", repository.userId ?: "Подключение к Supabase ещё не выполнено")
         val scroll = android.widget.ScrollView(this).apply { addView(root) }
