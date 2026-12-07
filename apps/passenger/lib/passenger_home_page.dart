@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -600,12 +601,13 @@ class _IntercityPageState extends State<IntercityPage> {
   double _perKm=0,_distanceKm=0;
   String _tripType='Место в машине';
   bool _sending=false;
+  Timer? _priceTimer;
   String? _error;
   @override void initState(){super.initState();_loadTariff();}
-  @override void dispose(){_from.dispose();_to.dispose();super.dispose();}
+  @override void dispose(){_priceTimer?.cancel();_from.dispose();_to.dispose();super.dispose();}
   Future<void> _loadTariff()async{try{
     final r=await Supabase.instance.client.from('taxi_service_tariffs').select('base_price_kzt,per_km_kzt,minimum_price_kzt').eq('service','intercity').eq('is_enabled',true).order('sort_order').limit(1).maybeSingle();
-    if(r!=null&&mounted)setState(()=>{_base=(r['base_price_kzt'] as num?)?.toInt()??0,_perKm=(r['per_km_kzt'] as num?)?.toDouble()??0,_minimum=(r['minimum_price_kzt'] as num?)?.toInt()??0});
+    if(r!=null&&mounted)setState((){_base=(r['base_price_kzt'] as num?)?.toInt()??0;_perKm=(r['per_km_kzt'] as num?)?.toDouble()??0;_minimum=(r['minimum_price_kzt'] as num?)?.toInt()??0;_updatePrice();});
   }catch(_){}}
   Future<({double lat,double lon})?> _geocode(String q)async{
     final uri=Uri.https('nominatim.openstreetmap.org','/search',{'q':q,'format':'jsonv2','limit':'1','countrycodes':'kz'});
@@ -618,14 +620,29 @@ class _IntercityPageState extends State<IntercityPage> {
     final h=math.sin(d1/2)*math.sin(d1/2)+math.cos(a.lat*math.pi/180)*math.cos(b.lat*math.pi/180)*math.sin(d2/2)*math.sin(d2/2);
     return earth*2*math.atan2(math.sqrt(h),math.sqrt(1-h))*1.25;
   }
+  void _updatePrice(){
+    if(_distanceKm<=0)return;
+    final total=math.max(_minimum,(_base+_perKm*_distanceKm).round());
+    _price=_tripType=='Место в машине'?total*_seats:total*4;
+  }
+  void _previewPrice(){
+    _priceTimer?.cancel();
+    _priceTimer=Timer(const Duration(milliseconds:650),()async{
+      if(_from.text.trim().isEmpty||_to.text.trim().isEmpty)return;
+      try{
+        final a=await _geocode(_from.text.trim()),b=await _geocode(_to.text.trim());
+        if(a==null||b==null||!mounted)return;
+        setState(()=>{_distanceKm=_distance(a,b);_updatePrice();});
+      }catch(_){}
+    });
+  }
   Future<void> _placeOrder()async{
     if(_from.text.trim().isEmpty||_to.text.trim().isEmpty){setState(()=>_error='Укажите оба адреса');return;}
     setState(()=>_sending=true);try{
       final a=await _geocode(_from.text.trim()),b=await _geocode(_to.text.trim());
       if(a==null||b==null)throw Exception('Не удалось найти адрес. Уточните город и улицу.');
       _distanceKm=_distance(a,b);
-      final full=math.max(_minimum,(_base+_perKm*_distanceKm).round());
-      _price=_tripType=='Место в машине'?full*_seats:full*4;
+      _updatePrice();
       final prefs=await SharedPreferences.getInstance();
       final name=(prefs.getString('bake_passenger_name')??'').trim(),phone=(prefs.getString('bake_passenger_phone')??'').trim();
       if(name.isEmpty||phone.replaceAll(RegExp(r'\D'),'').length<7)throw Exception('Заполните имя и телефон в профиле пассажира.');
@@ -654,17 +671,17 @@ class _IntercityPageState extends State<IntercityPage> {
       Expanded(child:ListView(padding:const EdgeInsets.all(18),children:[
         const Text('Маршрут поездки',style:TextStyle(fontSize:24,fontWeight:FontWeight.w900,color:_ink)),
         const SizedBox(height:16),
-        TextField(controller:_from,decoration:const InputDecoration(prefixIcon:Icon(Icons.trip_origin),labelText:'Откуда',hintText:'Любой город или адрес')),
+        TextField(controller:_from,onChanged:(_)=>_previewPrice(),decoration:const InputDecoration(prefixIcon:Icon(Icons.trip_origin),labelText:'Откуда',hintText:'Любой город или адрес')),
         const SizedBox(height:10),
-        TextField(controller:_to,decoration:const InputDecoration(prefixIcon:Icon(Icons.location_on),labelText:'Куда',hintText:'Любой город или адрес')),
+        TextField(controller:_to,onChanged:(_)=>_previewPrice(),decoration:const InputDecoration(prefixIcon:Icon(Icons.location_on),labelText:'Куда',hintText:'Любой город или адрес')),
         const SizedBox(height:18),
         Card(color:_surface,elevation:0,child:Column(children:[
-          RadioListTile<String>(value:'Место в машине',groupValue:_tripType,onChanged:(v)=>setState(()=>_tripType=v??_tripType),title:const Text('С попутчиками'),subtitle:const Text('Цена за место')),
+          RadioListTile<String>(value:'Место в машине',groupValue:_tripType,onChanged:(v)=>setState(()=>{_tripType=v??_tripType;_updatePrice();}),title:const Text('С попутчиками'),subtitle:const Text('Цена за место')),
           if(_tripType=='Место в машине')Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:Row(children:[
             const Expanded(child:Text('Количество мест')),
-            IconButton(onPressed:_seats>1?()=>setState(()=>_seats--):null,icon:const Icon(Icons.remove_circle_outline)),
+            IconButton(onPressed:_seats>1?()=>setState(()=>{_seats--;_updatePrice();}):null,icon:const Icon(Icons.remove_circle_outline)),
             Text('$_seats'),
-            IconButton(onPressed:_seats<4?()=>setState(()=>_seats++):null,icon:const Icon(Icons.add_circle_outline)),
+            IconButton(onPressed:_seats<4?()=>setState(()=>{_seats++;_updatePrice();}):null,icon:const Icon(Icons.add_circle_outline)),
           ])),
           RadioListTile<String>(value:'Весь салон',groupValue:_tripType,onChanged:(v)=>setState(()=>_tripType=v??_tripType),title:const Text('Весь салон'),subtitle:const Text('Цена за всю машину')),
         ])),
