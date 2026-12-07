@@ -397,7 +397,7 @@ class NativeSupabaseRepository(private val context: Context) {
             .mapNotNull { raw.optJSONObject(it) }
             .sortedWith(compareByDescending<JSONObject> {
                 it.optString("exclusive_driver_id") == driverId &&
-                    it.optString("exclusive_until").isNotBlank()
+                    runCatching { java.time.Instant.parse(it.optString("exclusive_until")).isAfter(java.time.Instant.now()) }.getOrDefault(false)
             }.thenBy { it.optString("created_at") })
         JSONArray().apply { vipFirst.forEach(::put) }
     }
