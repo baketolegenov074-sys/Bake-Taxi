@@ -1935,6 +1935,9 @@ class MainActivity : ComponentActivity(), LocationListener {
             elevation = dp(28).toFloat()
         }
         card.addView(text("НОВЫЙ ЗАКАЗ · ${serviceLabel(order.optString("service"))}", 13f, muted, true))
+        if (isVipExclusiveOffer(order)) {
+            card.addView(text("★ VIP-ПРИОРИТЕТ · ПЕРВАЯ ОЧЕРЕДЬ", 13f, Color.rgb(180, 112, 0), true))
+        }
         val pickupAddressLabel = text(pickupAddress.ifBlank { "Адрес подачи не указан" }, 17f, navy, true).apply {
             setPadding(0, dp(10), 0, dp(7))
         }
@@ -1960,8 +1963,16 @@ class MainActivity : ComponentActivity(), LocationListener {
             background = panel(Color.rgb(232, 236, 242), 14)
             setOnClickListener {
                 skippedOrderIds.add(orderId)
-                dismissIncomingOrder(false)
-                refreshOrders(false)
+                if (isVipExclusiveOffer(order)) {
+                    screenScope.launch {
+                        runCatching { repository.skipExclusiveOrder(orderId) }
+                        dismissIncomingOrder(false)
+                        refreshOrders(false)
+                    }
+                } else {
+                    dismissIncomingOrder(false)
+                    refreshOrders(false)
+                }
             }
         }
         val accept = Button(this).apply {
@@ -2130,12 +2141,26 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
     }
 
+    private fun isVipExclusiveOffer(order: JSONObject): Boolean {
+        val until = order.optString("exclusive_until")
+        return order.optString("exclusive_driver_id").isNotBlank() &&
+            runCatching { java.time.Instant.parse(until).isAfter(java.time.Instant.now()) }.getOrDefault(false)
+    }
+
     private fun startIncomingOrderCountdown(orderId: String) {
         incomingOrderCountdownJob?.cancel()
         incomingOrderCountdownJob = screenScope.launch {
-            for (seconds in 15 downTo 1) {
+            val current = incomingOrderPayload
+            val vipSeconds = if (current != null && isVipExclusiveOffer(current)) {
+                runCatching {
+                    (java.time.Instant.parse(current.optString("exclusive_until")).epochSecond -
+                        java.time.Instant.now().epochSecond).toInt().coerceIn(1, 10)
+                }.getOrDefault(10)
+            } else 15
+            for (seconds in vipSeconds downTo 1) {
                 if (incomingOrderId != orderId) return@launch
-                incomingOrderTimerLabel?.text = "Принять за $seconds сек."
+                incomingOrderTimerLabel?.text = if (vipSeconds <= 10 && current != null && isVipExclusiveOffer(current))
+                    "VIP-предложение · $seconds сек." else "Принять за $seconds сек."
                 delay(1000)
             }
             if (incomingOrderId == orderId) {
