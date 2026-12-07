@@ -478,6 +478,33 @@ jobs:
               });
             }
 
+      - name: Remove obsolete APK assets from latest Release
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const allowed = new Set(["ClientTaxi.apk", "DriverTaxi.apk", "OwnerAdmin.apk"]);
+            let release;
+            try {
+              ({ data: release } = await github.rest.repos.getReleaseByTag({
+                owner, repo, tag: "latest"
+              }));
+            } catch (error) {
+              if (error.status === 404) {
+                core.info("Release latest does not exist yet; the publish step will create it.");
+                return;
+              }
+              throw error;
+            }
+            for (const asset of release.assets) {
+              if (!allowed.has(asset.name)) {
+                core.info(`Deleting obsolete release asset: ${asset.name} (#${asset.id})`);
+                await github.rest.repos.deleteReleaseAsset({
+                  owner, repo, asset_id: asset.id
+                });
+              }
+            }
       - name: Publish APKs to GitHub Release (latest)
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
