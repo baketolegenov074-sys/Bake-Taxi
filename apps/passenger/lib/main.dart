@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -2275,15 +2276,11 @@ out center tags;
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             child: Center(
-              child: Image.asset(
-                'assets/cars/$asset',
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => const Icon(
-                  Icons.directions_car_rounded,
-                  size: 42,
-                  color: Color(0xFF475569),
-                ),
-              ),
+              child: asset.endsWith('.svg')
+                  ? SvgPicture.asset('assets/cars/$asset', fit: BoxFit.contain,
+                      placeholderBuilder: (_) => const Icon(Icons.directions_car_rounded, size: 42, color: Color(0xFF475569)))
+                  : Image.asset('assets/cars/$asset', fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const Icon(Icons.directions_car_rounded, size: 42, color: Color(0xFF475569))),
             ),
           ),
           SizedBox(height: 30, child: Text(title, maxLines: 2, softWrap: true,
