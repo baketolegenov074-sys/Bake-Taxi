@@ -27,40 +27,34 @@ using (
 -- Each SECURITY DEFINER function independently verifies taxi_admins membership.
 revoke all on function public.taxi_owner_list_support_tickets() from public, anon;
 grant execute on function public.taxi_owner_list_support_tickets() to authenticated;
-
 revoke all on function public.taxi_owner_review_map_point(uuid, text) from public, anon;
 grant execute on function public.taxi_owner_review_map_point(uuid, text) to authenticated;
-
 revoke all on function public.taxi_owner_review_road_report(text, text) from public, anon;
 grant execute on function public.taxi_owner_review_road_report(text, text) to authenticated;
-
 revoke all on function public.taxi_owner_set_tariff_enabled(text, boolean) from public, anon;
 grant execute on function public.taxi_owner_set_tariff_enabled(text, boolean) to authenticated;
-
 revoke all on function public.taxi_owner_list_passengers() from public, anon;
 grant execute on function public.taxi_owner_list_passengers() to authenticated;
-
 revoke all on function public.taxi_owner_reply_support(uuid, text, boolean) from public, anon;
 grant execute on function public.taxi_owner_reply_support(uuid, text, boolean) to authenticated;
-
 revoke all on function public.taxi_owner_close_support(uuid) from public, anon;
 grant execute on function public.taxi_owner_close_support(uuid) to authenticated;
-
 revoke all on function public.taxi_owner_delete_support(uuid) from public, anon;
 grant execute on function public.taxi_owner_delete_support(uuid) to authenticated;
-
 revoke all on function public.taxi_owner_delete_passenger(uuid) from public, anon;
 grant execute on function public.taxi_owner_delete_passenger(uuid) to authenticated;
-
 revoke all on function public.taxi_owner_delete_driver(uuid) from public, anon;
 grant execute on function public.taxi_owner_delete_driver(uuid) to authenticated;
-
 revoke all on function public.taxi_owner_delete_order(uuid) from public, anon;
 grant execute on function public.taxi_owner_delete_order(uuid) to authenticated;
-
 revoke all on function public.taxi_owner_delete_cash_entry(bigint) from public, anon;
 grant execute on function public.taxi_owner_delete_cash_entry(bigint) to authenticated;
 
--- Support submissions require an authenticated (including anonymous-auth) session.
+-- Passenger/driver RPCs also require an authenticated session (anonymous Auth
+-- sessions use the authenticated database role).
 revoke all on function public.taxi_submit_support_ticket(text, text, text, text) from public, anon;
 grant execute on function public.taxi_submit_support_ticket(text, text, text, text) to authenticated;
+revoke all on function public.taxi_passenger_touch(text, text, text) from public, anon;
+grant execute on function public.taxi_passenger_touch(text, text, text) to authenticated;
+revoke all on function public.taxi_submit_driver_map_point(text, text, double precision, double precision) from public, anon;
+grant execute on function public.taxi_submit_driver_map_point(text, text, double precision, double precision) to authenticated;
