@@ -133,7 +133,7 @@ class _OwnerQuickTilesState extends State<OwnerQuickTiles>{
       (title:'Спрос и рассылки',key:'',icon:Icons.campaign,color:Colors.amber,page:const DemandAnnouncementsPage()),
     ];
     return LayoutBuilder(builder:(context,box){
-      final columns=(box.maxWidth/165).floor().clamp(2,5);
+      final columns=(box.maxWidth/165).floor().clamp(2,5).toInt();
       return GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
         itemCount:items.length,gridDelegate:SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount:columns,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:1.05),
