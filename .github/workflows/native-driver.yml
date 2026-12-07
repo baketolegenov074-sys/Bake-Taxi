@@ -55,7 +55,7 @@ jobs:
             core.info(`Deleted ${deleted} previous artifacts.`);
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
 
@@ -81,7 +81,7 @@ jobs:
           echo "Native driver Gradle source matches the triggering commit."
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
