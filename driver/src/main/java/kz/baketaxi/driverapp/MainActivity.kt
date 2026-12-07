@@ -2663,6 +2663,9 @@ class MainActivity : ComponentActivity(), LocationListener {
                     verificationStatus = next
                     if (next == "approved" && previous != "approved") {
                         Toast.makeText(this@MainActivity, "Документы одобрены. Выход на линию разблокирован.", Toast.LENGTH_LONG).show()
+                    } else if (next == "rejected" && previous != "rejected") {
+                        Toast.makeText(this@MainActivity, "Документы отклонены. Откройте профиль, исправьте фото и отправьте повторно.", Toast.LENGTH_LONG).show()
+                        showDriverDocumentsDialog()
                     } else if (next != "approved" && online) {
                         online = false
                         presenceSynced = false
