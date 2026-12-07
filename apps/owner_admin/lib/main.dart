@@ -193,45 +193,109 @@ class _OwnerAuthGateState extends State<OwnerAuthGate> {
 
 class OwnerShell extends StatefulWidget {
   const OwnerShell({super.key});
-  @override
-  State<OwnerShell> createState() => _OwnerShellState();
+  @override State<OwnerShell> createState()=>_OwnerShellState();
 }
-
-class _OwnerShellState extends State<OwnerShell> {
-  int tab = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      requestBakeTaxiPermissions();
+class _OwnerShellState extends State<OwnerShell>{
+  int tab=0;
+  final pages=const [OverviewPage(),PeopleHubPage(),OrdersPage(),TariffsPage(),CenterHubPage()];
+  final labels=const ['Обзор','Люди','Заказы','Тарифы','Центр'];
+  final icons=const [Icons.dashboard_rounded,Icons.groups_rounded,Icons.receipt_long_rounded,Icons.tune_rounded,Icons.hub_rounded];
+  @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_)=>requestBakeTaxiPermissions());}
+  @override Widget build(BuildContext context){
+    final wide=MediaQuery.sizeOf(context).width>=900;
+    return Scaffold(
+      appBar:AppBar(title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Bake Taxi',style:TextStyle(fontWeight:FontWeight.w900,fontSize:21)),
+        Text('КАБИНЕТ ВЛАДЕЛЬЦА • ШЫМКЕНТ',style:TextStyle(fontSize:10,letterSpacing:1.1,color:_muted)),
+      ])),
+      body:SafeArea(child:wide?Row(children:[
+        NavigationRail(extended:true,selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),
+          destinations:List.generate(5,(i)=>NavigationRailDestination(icon:Icon(icons[i]),label:Text(labels[i])))),
+        const VerticalDivider(width:1),
+        Expanded(child:Row(children:[
+          Expanded(flex:7,child:IndexedStack(index:tab,children:pages)),
+          const VerticalDivider(width:1),
+          const SizedBox(width:300,child:OwnerDispatchSidePanel()),
+        ])),
+      ]):IndexedStack(index:tab,children:pages)),
+      bottomNavigationBar:wide?null:NavigationBar(
+        height:68,selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),
+        labelBehavior:NavigationDestinationLabelBehavior.alwaysShow,
+        destinations:List.generate(5,(i)=>NavigationDestination(icon:Icon(icons[i]),label:labels[i])),
+      ),
+    );
+  }
+}
+class PeopleHubPage extends StatelessWidget{
+  const PeopleHubPage({super.key});
+  @override Widget build(BuildContext context)=>DefaultTabController(length:2,child:Column(children:[
+    const Material(color:Colors.white,child:TabBar(tabs:[Tab(text:'Водители'),Tab(text:'Пассажиры')])),
+    const Expanded(child:TabBarView(children:[DriversPage(),PassengersPage()])),
+  ]));
+}
+class CenterHubPage extends StatelessWidget{
+  const CenterHubPage({super.key});
+  @override Widget build(BuildContext context)=>DefaultTabController(length:4,child:Column(children:[
+    const Material(color:Colors.white,child:TabBar(isScrollable:true,tabs:[
+      Tab(text:'Метки'),Tab(text:'Поддержка'),Tab(text:'Касса'),Tab(text:'Спрос и рассылки'),
+    ])),
+    const Expanded(child:TabBarView(children:[ModerationPage(),SupportPage(),CashSosPage(),DemandAnnouncementsPage()])),
+  ]));
+}
+class OwnerDispatchSidePanel extends StatefulWidget{
+  const OwnerDispatchSidePanel({super.key});
+  @override State<OwnerDispatchSidePanel> createState()=>_OwnerDispatchSidePanelState();
+}
+class _OwnerDispatchSidePanelState extends State<OwnerDispatchSidePanel> with SingleTickerProviderStateMixin{
+  late final TabController tabs=TabController(length:3,vsync:this);
+  List<Map<String,dynamic>> drivers=[],passengers=[],orders=[];
+  Map<String,dynamic>? selected;
+  String selectedKind='Заказ';
+  Timer? timer;
+  @override void initState(){super.initState();load();timer=Timer.periodic(const Duration(seconds:8),(_)=>load());}
+  @override void dispose(){timer?.cancel();tabs.dispose();super.dispose();}
+  Future<void>load()async{
+    try{
+      final results=await Future.wait([
+        Supabase.instance.client.rpc('taxi_owner_list_drivers'),
+        Supabase.instance.client.rpc('taxi_owner_list_passengers'),
+        Supabase.instance.client.from('taxi_orders').select().order('created_at',ascending:false).limit(25),
+      ]);
+      if(!mounted)return;
+      setState((){
+        drivers=(results[0] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+        passengers=(results[1] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+        orders=(results[2] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+      });
+    }catch(_){}
+  }
+  Widget list(List<Map<String,dynamic>> rows,String kind){
+    if(rows.isEmpty)return const Center(child:Text('Нет данных'));
+    return ListView.builder(itemCount:rows.length,itemBuilder:(c,i){
+      final x=rows[i];
+      final title=kind=='Водитель'?(x['driver_name']??'Водитель').toString():kind=='Пассажир'?(x['name']??'Пассажир').toString():'Заказ · '+(x['status']??'').toString();
+      return ListTile(dense:true,selected:selected?['id']==x['id']&&selectedKind==kind:false,
+        title:Text(title,maxLines:1,overflow:TextOverflow.ellipsis),
+        subtitle:Text(kind=='Заказ'?'\u0024{x['payment_status']??'unpaid'} · \u0024{x['price_kzt']??0} ₸':(x['driver_phone']??x['phone']??'').toString()),
+        onTap:()=>setState(()=>{selected=x,selectedKind=kind}));
     });
   }
-  final pages = const [OverviewPage(), DriversPage(), OrdersPage(), TariffsPage(), CashSosPage(), ModerationPage(), PassengersPage(), SupportPage()];
-  final labels = const ['Обзор', 'Водители', 'Заказы', 'Тарифы', 'Касса', 'Метки', 'Пассажиры', 'Поддержка'];
-  final icons = const [Icons.dashboard_rounded, Icons.groups_rounded, Icons.receipt_long_rounded,
-    Icons.tune_rounded, Icons.account_balance_wallet_rounded, Icons.fact_check_outlined, Icons.people_alt_outlined, Icons.support_agent];
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Bake Taxi', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 21)),
-        Text('КАБИНЕТ ВЛАДЕЛЬЦА • ШЫМКЕНТ',
-          style: TextStyle(fontSize: 10, letterSpacing: 1.1, color: _muted)),
-      ]),
-      actions: const [],
-    ),
-    body: SafeArea(child: IndexedStack(index: tab, children: pages)),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v),
-      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      destinations: List.generate(pages.length, (i) => NavigationDestination(
-        icon: Icon(icons[i]), label: labels[i])),
-    ),
-  );
+  @override Widget build(BuildContext context)=>Column(children:[
+    const Padding(padding:EdgeInsets.all(12),child:Text('Диспетчер · выбранная карточка',style:TextStyle(fontWeight:FontWeight.w900))),
+    TabBar(controller:tabs,isScrollable:true,tabs:[Tab(text:'Заказы \u0024{orders.length}'),Tab(text:'Водители \u0024{drivers.length}'),Tab(text:'Пассажиры \u0024{passengers.length}')]),
+    SizedBox(height:270,child:TabBarView(controller:tabs,children:[list(orders,'Заказ'),list(drivers,'Водитель'),list(passengers,'Пассажир')])),
+    const Divider(),
+    Expanded(child:Padding(padding:const EdgeInsets.all(14),child:selected==null
+      ?const Center(child:Text('Выберите заказ или человека'))
+      :ListView(children:[
+        Text(selectedKind,style:const TextStyle(color:_muted)),
+        Text((selected!['driver_name']??selected!['name']??'Заказ').toString(),style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
+        const SizedBox(height:8),
+        ...selected!.entries.where((e)=>!['pickup','destination','documents'].contains(e.key)).take(12).map((e)=>Padding(
+          padding:const EdgeInsets.symmetric(vertical:3),child:Text('\u0024{e.key}: \u0024{e.value}',maxLines:2,overflow:TextOverflow.ellipsis))),
+      ]))),
+  ]);
 }
-
 class PageTitle extends StatelessWidget {
   const PageTitle(this.title, {this.subtitle, super.key});
   final String title;
