@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'permissions/startup_permissions.dart';
 import 'owner_admin_console.dart';
+import 'owner_admin_documents.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -191,57 +192,51 @@ class _OwnerAuthGateState extends State<OwnerAuthGate> {
   }
 }
 
-class OwnerShell extends StatefulWidget {
+class OwnerShell extends StatelessWidget {
   const OwnerShell({super.key});
-  @override State<OwnerShell> createState()=>_OwnerShellState();
-}
-class _OwnerShellState extends State<OwnerShell>{
-  int tab=0;
-  final pages=const [OverviewPage(),PeopleHubPage(),OrdersPage(),TariffsPage(),CenterHubPage()];
-  final labels=const ['Обзор','Люди','Заказы','Тарифы','Центр'];
-  final icons=const [Icons.dashboard_rounded,Icons.groups_rounded,Icons.receipt_long_rounded,Icons.tune_rounded,Icons.hub_rounded];
-  @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_)=>requestBakeTaxiPermissions());}
-  @override Widget build(BuildContext context){
-    final wide=MediaQuery.sizeOf(context).width>=900;
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 900;
     return Scaffold(
-      appBar:AppBar(title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const Text('Bake Taxi',style:TextStyle(fontWeight:FontWeight.w900,fontSize:21)),
-        Text('КАБИНЕТ ВЛАДЕЛЬЦА • ШЫМКЕНТ',style:TextStyle(fontSize:10,letterSpacing:1.1,color:_muted)),
-      ])),
-      body:SafeArea(child:wide?Row(children:[
-        NavigationRail(extended:true,selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),
-          destinations:List.generate(5,(i)=>NavigationRailDestination(icon:Icon(icons[i]),label:Text(labels[i])))),
-        const VerticalDivider(width:1),
-        Expanded(child:Row(children:[
-          Expanded(flex:7,child:IndexedStack(index:tab,children:pages)),
-          const VerticalDivider(width:1),
-          const SizedBox(width:300,child:OwnerDispatchSidePanel()),
-        ])),
-      ]):IndexedStack(index:tab,children:pages)),
-      bottomNavigationBar:wide?null:NavigationBar(
-        height:68,selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),
-        labelBehavior:NavigationDestinationLabelBehavior.alwaysShow,
-        destinations:List.generate(5,(i)=>NavigationDestination(icon:Icon(icons[i]),label:labels[i])),
+      appBar: AppBar(
+        title: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Кабинет администратора', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20)),
+          Text('BAKE TAXI • ШЫМКЕНТ', style: TextStyle(fontSize: 10, letterSpacing: 1.1, color: _muted)),
+        ]),
+      ),
+      body: SafeArea(
+        child: wide
+          ? Row(children: [
+              const Expanded(child: OverviewPage()),
+              const VerticalDivider(width: 1),
+              const SizedBox(width: 310, child: OwnerDispatchSidePanel()),
+            ])
+          : const OverviewPage(),
       ),
     );
   }
 }
-class PeopleHubPage extends StatelessWidget{
-  const PeopleHubPage({super.key});
-  @override Widget build(BuildContext context)=>DefaultTabController(length:2,child:Column(children:[
-    const Material(color:Colors.white,child:TabBar(tabs:[Tab(text:'Водители'),Tab(text:'Пассажиры')])),
-    const Expanded(child:TabBarView(children:[DriversPage(),PassengersPage()])),
-  ]));
+
+class OwnerSectionPage extends StatelessWidget {
+  const OwnerSectionPage({super.key, required this.title, required this.child});
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      leading: IconButton(
+        tooltip: 'Назад',
+        icon: const Icon(Icons.arrow_back_rounded),
+        onPressed: () => Navigator.of(context).maybePop(),
+      ),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+    ),
+    body: SafeArea(child: child),
+  );
 }
-class CenterHubPage extends StatelessWidget{
-  const CenterHubPage({super.key});
-  @override Widget build(BuildContext context)=>DefaultTabController(length:4,child:Column(children:[
-    const Material(color:Colors.white,child:TabBar(isScrollable:true,tabs:[
-      Tab(text:'Метки'),Tab(text:'Поддержка'),Tab(text:'Касса'),Tab(text:'Спрос и рассылки'),
-    ])),
-    const Expanded(child:TabBarView(children:[ModerationPage(),SupportPage(),CashSosPage(),DemandAnnouncementsPage()])),
-  ]));
-}
+
 class OwnerDispatchSidePanel extends StatefulWidget{
   const OwnerDispatchSidePanel({super.key});
   @override State<OwnerDispatchSidePanel> createState()=>_OwnerDispatchSidePanelState();
