@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bake-gh-pages-publish
+  group: bake-passenger-gh-pages-publish
   cancel-in-progress: false
 
 jobs:
@@ -133,5 +133,16 @@ jobs:
             echo "Passenger site is unchanged."
           else
             git commit -m "Deploy Bake Taxi Passenger PWA"
-            git push origin gh-pages
+            for attempt in 1 2 3 4 5; do
+  git fetch origin gh-pages
+  git rebase origin/gh-pages
+  if git push origin gh-pages; then
+    break
+  fi
+  if [ "$attempt" -eq 5 ]; then
+    echo "::error::Could not publish after 5 retries."
+    exit 1
+  fi
+  sleep $((attempt * 5))
+done
           fi
