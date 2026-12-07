@@ -110,7 +110,7 @@ Widget driverCard(Map d){
     Text((d['driver_name']??'ФИО не заполнено').toString(),style:const TextStyle(fontWeight:FontWeight.bold)),
     Text((d['driver_phone']??'—').toString()+' · '+(d['vehicle_make']??'—').toString()+' · '+(d['vehicle_color']??'').toString()+' · '+(d['vehicle_plate']??'—').toString()),
     Text('Категории: '+categories),
-    Text('Баланс: '+cash(d['balance_kzt'])),
+    Text('Баланс: '+cash(d['balance_kzt'])+' · Приоритет: ${d['priority_score']??0} · Отмен сегодня: ${d['cancels_today']??0}'),
     Wrap(children:[
       if(!approved) TextButton(onPressed:()=>approve(d,'approved'),child:const Text('Одобрить')),
       if(d['approval_status']=='pending') TextButton(onPressed:()=>approve(d,'rejected'),child:const Text('Отклонить')),
