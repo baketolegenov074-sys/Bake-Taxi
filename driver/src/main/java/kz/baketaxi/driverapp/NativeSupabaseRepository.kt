@@ -383,16 +383,27 @@ class NativeSupabaseRepository(private val context: Context) {
     }
 
     suspend fun availableOrders(services: Set<String>): JSONArray = withContext(Dispatchers.IO) {
-        ensureAnonymousSession()
+        val driverId = ensureAnonymousSession()
         if (services.isEmpty()) return@withContext JSONArray()
         val encoded = services
             .filter { it.matches(Regex("[A-Za-z0-9_-]+")) }
             .joinToString(",")
         if (encoded.isBlank()) return@withContext JSONArray()
-        // Free orders remain visible after the short incoming-order popup expires.
-        // Only unassigned rows in either active dispatch state are returned.
-        val path = "/rest/v1/taxi_orders?status=in.(new,searching)&driver_id=is.null&service=in.($encoded)&order=created_at.asc&select=*"
-        JSONArray(execute(authRequest(path).get().build()))
+        // RLS exposes an active exclusive offer only to its VIP driver.
+        // Expired offers become visible to every eligible online driver.
+        val path = "/rest/v1/taxi_orders?status=eq.searching&driver_id=is.null&service=in.($encoded)&order=created_at.asc&select=*"
+        val raw = JSONArray(execute(authRequest(path).get().build()))
+        val vipFirst = (0 until raw.length())
+            .mapNotNull { raw.optJSONObject(it) }
+            .sortedWith(compareByDescending<JSONObject> {
+                it.optString("exclusive_driver_id") == driverId &&
+                    it.optString("exclusive_until").isNotBlank()
+            }.thenBy { it.optString("created_at") })
+        JSONArray().apply { vipFirst.forEach(::put) }
+    }
+
+    suspend fun skipExclusiveOrder(orderId: String) {
+        rpc("taxi_driver_skip_exclusive_order", JSONObject().put("p_order_id", orderId))
     }
 
     suspend fun driverBalance(): Long = withContext(Dispatchers.IO) {
