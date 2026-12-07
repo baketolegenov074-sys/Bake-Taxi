@@ -1985,13 +1985,19 @@ out center tags;
       );
       return;
     }
-    final selected = await Navigator.of(context).push<BakeServiceType>(
+    final selected = await Navigator.of(context).push<(BakeServiceType, String?)>(
       MaterialPageRoute(
         builder: (_) => ServiceSelectionPage(initialService: service),
       ),
     );
     if (selected != null && mounted) {
-      setState(() => _service = selected);
+      setState(() {
+        _service = selected.$1;
+        if (selected.$2 != null) {
+          _vehicleClass = selected.$2!;
+          _note.text = '${selected.$2}: ';
+        }
+      });
     }
   }
 
@@ -2257,7 +2263,7 @@ out center tags;
     _ => 'econom.png',
   };
 
-  Widget _tariffCard(String title, String subtitle, String asset, String price) {
+  Widget _tariffCard(String title, String asset, String price) {
     final selected = _vehicleClass == title && _service == BakeServiceType.cityTaxi;
     return GestureDetector(
       onTap: () => _openTariff(title, asset, price),
@@ -3387,7 +3393,7 @@ out center tags;
                     scrollDirection: Axis.horizontal,
                     children: [
                       ..._orderedTaxiTariffs.map((title) {
-                        return _tariffCard(title, '', _tariffAsset(title), _tariffPriceLabel(title));
+                        return _tariffCard(title, _tariffAsset(title), _tariffPriceLabel(title));
                       }),
                     ],
                   ),
@@ -4357,11 +4363,11 @@ class ServiceSelectionPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final options = <(String, String, String, BakeServiceType)>[
-      ('Доставка / Посылка', 'delivery.png', 'от 1 000 ₸', BakeServiceType.parcel),
-      ('Грузовой', 'cargo.png', '100 ₸/км', BakeServiceType.freight),
-      ('Эвакуатор', 'tow.png', 'По тарифу', BakeServiceType.towTruck),
-      ('Шиномонтаж', 'tire.png', 'По тарифу', BakeServiceType.mobileTire),
+    final options = <(String, String, String, BakeServiceType, String?)>[
+      ('Доставка (Авто)', 'delivery.png', 'от 1 000 ₸', BakeServiceType.parcel, 'Доставка (Авто)'),
+      ('Грузовой', 'cargo.png', '100 ₸/км', BakeServiceType.freight, 'Грузовой'),
+      ('Эвакуатор', 'tow.png', 'По тарифу', BakeServiceType.towTruck, null),
+      ('Шиномонтаж', 'tire.png', 'По тарифу', BakeServiceType.mobileTire, null),
     ];
     return Scaffold(
       backgroundColor: Colors.white,
@@ -4390,7 +4396,7 @@ class ServiceSelectionPage extends StatelessWidget {
             title: Text(option.$1, style: const TextStyle(fontWeight: FontWeight.w900)),
             subtitle: Text(option.$3),
             trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => Navigator.pop(context, option.$4),
+            onTap: () => Navigator.pop(context, (option.$4, option.$5)),
           ),
         )).toList(),
       ),
