@@ -2353,6 +2353,10 @@ out center tags;
         backgroundColor: active ? const Color(0xFF263445) : const Color(0xFFF1F3F5),
         side: BorderSide.none,
         onPressed: () {
+          if (service == BakeServiceType.intercity) {
+            _openServicePicker(service);
+            return;
+          }
           setState(() {
             _service = service;
             final first = _visibleTariffs;
