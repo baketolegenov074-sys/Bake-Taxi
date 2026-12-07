@@ -463,7 +463,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
                     _serviceChip('Минивэн', Icons.airport_shuttle_rounded),
                     _serviceChip('Межгород', Icons.route_rounded),
                     _serviceChip('Посылки', Icons.inventory_2_rounded),
-                    _serviceChip('Курьер (Мопед)', Icons.moped_rounded),
+                    _serviceChip('Курьер (Мопед)', Icons.two_wheeler_rounded),
                     _serviceChip('Трезвый водитель', Icons.local_taxi_rounded),
                     _serviceChip('Грузовой', Icons.local_shipping_rounded),
                     _serviceChip('Эвакуатор', Icons.car_crash_rounded),
