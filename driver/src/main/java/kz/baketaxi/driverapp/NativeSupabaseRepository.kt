@@ -399,7 +399,7 @@ class NativeSupabaseRepository(private val context: Context) {
                 it.optString("exclusive_driver_id") == driverId &&
                     runCatching { java.time.Instant.parse(it.optString("exclusive_until")).isAfter(java.time.Instant.now()) }.getOrDefault(false)
             }.thenBy { it.optString("created_at") })
-        JSONArray().apply { vipFirst.forEach(::put) }
+        JSONArray().apply { vipFirst.forEach { put(it) } }
     }
 
     suspend fun skipExclusiveOrder(orderId: String) {
