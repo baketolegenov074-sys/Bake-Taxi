@@ -20,6 +20,10 @@ values
 on conflict (id) do update set
   title=excluded.title, service=excluded.service, vehicle_class=excluded.vehicle_class,
   sort_order=excluded.sort_order;
+-- These three service groups map to the existing order-domain service types:
+-- minivan and sober-driver are city taxi classes; moped courier is parcel delivery.
+update public.taxi_service_tariffs set service='cityTaxi' where id in ('minivan','sober_driver');
+update public.taxi_service_tariffs set service='parcel' where id='moped_courier';
 
 -- Operational fields. Existing is_online and is_blocked are retained.
 alter table public.taxi_orders
