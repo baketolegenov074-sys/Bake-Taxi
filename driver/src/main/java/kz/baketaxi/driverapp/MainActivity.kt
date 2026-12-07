@@ -14,6 +14,11 @@ import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.EditorInfo
 import android.graphics.Color
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.UUID
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
@@ -126,6 +131,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var presenceSynced = false
     private var verificationStatus = "draft"
     private var selectedDocumentSlot: String? = null
+    private var pendingDocumentPhotoUri: Uri? = null
     private var documentsDialog: AlertDialog? = null
     private val documentSlots = linkedMapOf(
         "driver_license_front_url" to "Права · лицевая сторона",
@@ -1068,7 +1074,8 @@ class MainActivity : ComponentActivity(), LocationListener {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 740) {
-            val uri = data?.data
+            val uri = pendingDocumentPhotoUri ?: data?.data
+            pendingDocumentPhotoUri = null
             val slot = selectedDocumentSlot
             selectedDocumentSlot = null
             if (resultCode == RESULT_OK && uri != null && !slot.isNullOrBlank()) {
@@ -3257,11 +3264,34 @@ class MainActivity : ComponentActivity(), LocationListener {
                     isAllCaps = false
                     setOnClickListener {
                         selectedDocumentSlot = key
-                        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "image/*"
-                        }
-                        startActivityForResult(picker, 740)
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle(label)
+                            .setItems(arrayOf("Сфотографировать камерой", "Выбрать готовое фото")) { _, choice ->
+                                if (choice == 0) {
+                                    try {
+                                        val folder = File(cacheDir, "driver-docs").apply { mkdirs() }
+                                        val photo = File(folder, UUID.randomUUID().toString() + ".jpg")
+                                        pendingDocumentPhotoUri = FileProvider.getUriForFile(
+                                            this@MainActivity, packageName + ".fileprovider", photo
+                                        )
+                                        val camera = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                                            putExtra(MediaStore.EXTRA_OUTPUT, pendingDocumentPhotoUri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                                        }
+                                        startActivityForResult(camera, 740)
+                                    } catch (error: Exception) {
+                                        Toast.makeText(this@MainActivity, error.message ?: "Камера недоступна", Toast.LENGTH_LONG).show()
+                                    }
+                                } else {
+                                    val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                        addCategory(Intent.CATEGORY_OPENABLE)
+                                        type = "image/*"
+                                    }
+                                    startActivityForResult(picker, 740)
+                                }
+                            }
+                            .setNegativeButton("Отмена", null)
+                            .show()
                     }
                 }
                 buttons[key] = button
