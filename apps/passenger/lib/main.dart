@@ -2262,7 +2262,7 @@ out center tags;
     return GestureDetector(
       onTap: () => _openTariff(title, asset, price),
       child: Container(
-        width: 112,
+        width: 124,
         margin: const EdgeInsets.only(right: 8),
         padding: const EdgeInsets.all(7),
         decoration: BoxDecoration(
@@ -3340,8 +3340,6 @@ out center tags;
                     children: [
                       _categoryChip(passengerText(context, 'Такси', 'Такси'), Icons.local_taxi_rounded, BakeServiceType.cityTaxi),
                       _categoryChip(passengerText(context, 'Доставка / Груз', 'Жеткізу / Жүк'), Icons.local_shipping_rounded, BakeServiceType.freight),
-      if (_tariffConfig.containsKey('Доставка (Авто)')) _categoryChip('Доставка (Авто)', Icons.local_shipping_rounded, BakeServiceType.parcel),
-      if (_tariffConfig.containsKey('Курьер (Мопед)')) _categoryChip('Курьер (Мопед)', Icons.two_wheeler_rounded, BakeServiceType.parcel),
                       _categoryChip(passengerText(context, 'Спецтехника', 'Арнайы техника'), Icons.car_repair_rounded, BakeServiceType.towTruck),
                       _categoryChip(passengerText(context, 'Межгород', 'Қалааралық'), Icons.route_rounded, BakeServiceType.intercity),
                     ],
@@ -3383,7 +3381,7 @@ out center tags;
                 ]),
                 const SizedBox(height: 6),
                 SizedBox(
-                  height: 132,
+                  height: 142,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
