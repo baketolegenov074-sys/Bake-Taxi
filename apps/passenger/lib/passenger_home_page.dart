@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:bake_shared/bake_shared.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'permissions/startup_permissions.dart';
 import 'main.dart';
 
@@ -305,6 +306,52 @@ class _PassengerProfilePageState extends State<PassengerProfilePage> {
     }
   }
 
+  Future<void> _openSupport() async {
+    final prefs=await SharedPreferences.getInstance();
+    final name=TextEditingController(text:prefs.getString('bake_passenger_name')??'');
+    final phone=TextEditingController(text:prefs.getString('bake_passenger_phone')??'');
+    final message=TextEditingController();
+    Map<String,dynamic> contacts={};
+    try { final r=await Supabase.instance.client.rpc('taxi_public_support_contacts'); contacts=Map<String,dynamic>.from(r as Map); } catch (_) {}
+    if(!mounted)return;
+    await showModalBottomSheet<void>(context:context,isScrollControlled:true,backgroundColor:_surface,builder:(sheet)=>StatefulBuilder(builder:(sheet,setSheet){
+      var sending=false;
+      Future<void> send() async {
+        if(message.text.trim().isEmpty)return;
+        setSheet(()=>sending=true);
+        try {
+          final client=Supabase.instance.client;
+          if(client.auth.currentSession==null)await client.auth.signInAnonymously();
+          await client.rpc('taxi_submit_support_ticket',params:{'p_sender_role':'passenger','p_sender_name':name.text.trim(),'p_sender_phone':phone.text.trim(),'p_message':message.text.trim()});
+          await client.rpc('taxi_passenger_touch',params:{'p_name':name.text.trim(),'p_phone':phone.text.trim(),'p_platform':kIsWeb?'ios_web':'android'});
+          if(sheet.mounted)Navigator.pop(sheet);
+          if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Обращение отправлено')));
+        } catch(e) { if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Ошибка отправки: $e'))); }
+        finally { if(sheet.mounted)setSheet(()=>sending=false); }
+      }
+      Widget contact(String title,String value,IconData icon,String scheme){
+        if(value.trim().isEmpty)return const SizedBox.shrink();
+        final uri=scheme=='tel'?Uri(scheme:'tel',path:value):Uri.parse(scheme=='whatsapp'?'https://wa.me/${value.replaceAll(RegExp(r'\\D'),'')}':value.startsWith('http')?value:'https://t.me/${value.replaceAll('@','')}');
+        return ListTile(leading:Icon(icon,color:_ink),title:Text(title),onTap:()=>launchUrl(uri,mode:LaunchMode.externalApplication));
+      }
+      return Padding(padding:EdgeInsets.fromLTRB(18,18,18,MediaQuery.viewInsetsOf(sheet).bottom+20),child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Служба поддержки',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:_ink)),
+        const Text('Связь с диспетчером парка BAKE TAXI',style:TextStyle(color:_muted)),
+        contact('Позвонить',(contacts['support_phone']??'').toString(),Icons.call,'tel'),
+        contact('WhatsApp',(contacts['support_whatsapp']??'').toString(),Icons.chat,'whatsapp'),
+        contact('Telegram',(contacts['support_telegram']??'').toString(),Icons.send,'telegram'),
+        const Divider(),
+        const Text('Написать в поддержку',style:TextStyle(fontWeight:FontWeight.w900)),
+        TextField(controller:name,decoration:const InputDecoration(labelText:'Ваше имя')),
+        TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Телефон')),
+        TextField(controller:message,minLines:3,maxLines:5,decoration:const InputDecoration(labelText:'Сообщение')),
+        const SizedBox(height:12),
+        SizedBox(width:double.infinity,child:FilledButton(onPressed:sending?null:send,child:Text(sending?'Отправка…':'Отправить обращение'))),
+      ])));
+    }));
+    name.dispose();phone.dispose();message.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: _page,
@@ -340,7 +387,7 @@ class _PassengerProfilePageState extends State<PassengerProfilePage> {
       _profileItem(Icons.favorite_border_rounded, 'Избранные адреса', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PassengerFavoritesPage()))),
       _profileItem(Icons.credit_card_rounded, 'Способы оплаты'),
       _profileItem(Icons.notifications_none_rounded, 'Уведомления'),
-      _profileItem(Icons.help_outline_rounded, 'Поддержка'),
+      _profileItem(Icons.help_outline_rounded, 'Поддержка', onTap: _openSupport),
       _profileItem(Icons.info_outline_rounded, 'О приложении'),
     ]),
   );
