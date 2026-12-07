@@ -406,7 +406,7 @@ Future<void>resolve(String id)async{await db.rpc('taxi_owner_resolve_sos',params
 
 class ModerationPage extends StatefulWidget{const ModerationPage({super.key});@override State<ModerationPage>createState()=>_ModerationPage();}
 class _ModerationPage extends State<ModerationPage>{
-  List<Map<String,dynamic>>points=[],reports=[];bool busy=true;
+  List<Map<String,dynamic>>points=[],reports=[];bool busy=true;String category='speed_camera';
   @override void initState(){super.initState();load();}
   Future<void>load()async{try{
     final a=await db.from('taxi_map_points').select().order('created_at',ascending:false);
@@ -423,6 +423,17 @@ class _ModerationPage extends State<ModerationPage>{
     final pin=await askOwnerPin(context);if(pin==null)return;
     try{await db.rpc('taxi_owner_delete_map_point',params:{'p_pin':pin,'p_point_id':x['id']});await load();}
     catch(e){if(mounted)sayOwnerError(context,e);}
+  }
+  Future<void>addPoint(LatLng point)async{
+    final pin=await askOwnerPin(context);if(pin==null)return;
+    try{
+      await db.rpc('taxi_owner_add_map_point',params:{
+        'p_pin':pin,'p_category':category,'p_title':mapPointLabels[category]??category,
+        'p_latitude':point.latitude,'p_longitude':point.longitude
+      });
+      await load();
+      if(mounted)say(context,'Метка опубликована и сразу доступна в DriverTaxi');
+    }catch(e){if(mounted)sayOwnerError(context,e);}
   }
   void showPoint(Map x){
     final point=LatLng((x['latitude'] as num).toDouble(),(x['longitude'] as num).toDouble());
@@ -465,6 +476,23 @@ class _ModerationPage extends State<ModerationPage>{
   @override Widget build(BuildContext c)=>RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
     head('Метки и камеры','Проверка дорожных объектов · опубликованные точки сразу видны водителям'),
     if(busy)const LinearProgressIndicator(),
+    sec('Добавить дорожный объект'),
+    DropdownButtonFormField<String>(value:category,items:const [
+      DropdownMenuItem(value:'speed_camera',child:Text('Камера «Сергек»')),
+      DropdownMenuItem(value:'speed_limit_40',child:Text('Ограничение 40 км/ч')),
+      DropdownMenuItem(value:'speed_limit_60',child:Text('Ограничение 60 км/ч')),
+      DropdownMenuItem(value:'crosswalk',child:Text('Пешеходный переход')),
+      DropdownMenuItem(value:'traffic_light',child:Text('Светофор')),
+      DropdownMenuItem(value:'speed_bump',child:Text('Лежачий полицейский')),
+      DropdownMenuItem(value:'police',child:Text('Пост ДПС')),
+      DropdownMenuItem(value:'road_works',child:Text('Дорожные работы')),
+      DropdownMenuItem(value:'no_turn',child:Text('Запрещённый поворот')),
+    ],onChanged:(v)=>setState(()=>category=v??category)),
+    const Text('Выберите тип и нажмите на карту. Новая метка публикуется после PIN владельца.',style:TextStyle(color:muted)),
+    SizedBox(height:280,child:OwnerMap(tap:(_,point)=>addPoint(point),layers:[MarkerLayer(markers:points.map((p)=>Marker(
+      point:LatLng((p['latitude'] as num).toDouble(),(p['longitude'] as num).toDouble()),
+      width:38,height:38,child:Icon(pIcon(p['category']),color:pColor(p['category']),size:28)
+    )).toList())])),
     sec('Метки карты · ${points.length}'),
     ...points.map(pointCard),
     sec('Дорожные сообщения'),
