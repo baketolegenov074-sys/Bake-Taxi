@@ -2284,13 +2284,20 @@ out center tags;
   };
 
   Widget _tariffCard(String title, String asset, String price) {
-    final selected = _vehicleClass == title && _service == BakeServiceType.cityTaxi;
+    final selected = _vehicleClass == title;
     return GestureDetector(
       onTap: () {
         if (_service == BakeServiceType.cityTaxi) {
           _openTariff(title, asset, price);
         } else {
           setState(() {
+            _service = switch (title) {
+              'Курьер (Мопед)' || 'Доставка (Авто)' => BakeServiceType.parcel,
+              'Грузовой' => BakeServiceType.freight,
+              'Эвакуатор' => BakeServiceType.towTruck,
+              'Шиномонтаж' => BakeServiceType.mobileTire,
+              _ => _service,
+            };
             _vehicleClass = title;
             _note.text = '$title: ';
           });
@@ -2329,7 +2336,9 @@ out center tags;
   }
 
   Widget _categoryChip(String title, IconData icon, BakeServiceType service) {
-    final active = _service == service;
+    final active = service == BakeServiceType.towTruck
+        ? (_service == BakeServiceType.towTruck || _service == BakeServiceType.mobileTire)
+        : _service == service;
     return Padding(
       padding: const EdgeInsets.only(right: 7),
       child: ActionChip(
