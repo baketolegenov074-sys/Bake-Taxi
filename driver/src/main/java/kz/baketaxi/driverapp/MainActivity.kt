@@ -1118,6 +1118,9 @@ class MainActivity : ComponentActivity(), LocationListener {
                             throw IOException("Фото размытое или слишком тёмное — перейдите в освещённое место и сфотографируйте заново")
                         }
                         val mime = contentResolver.getType(uri) ?: "image/jpeg"
+                        if (mime !in setOf("image/jpeg", "image/png", "image/webp")) {
+                            throw IOException("Поддерживаются фотографии JPEG, PNG или WEBP.")
+                        }
                         val remotePath = repository.uploadDriverDocument(slot.removeSuffix("_url"), bytes, mime)
                         documentPaths[slot] = remotePath
                         prefs.edit().putString("driver_doc_" + slot, remotePath).apply()
@@ -2593,6 +2596,9 @@ class MainActivity : ComponentActivity(), LocationListener {
                     navigateToActiveOrder(activeOrder)
                     startOrderPolling()
                     startDriverLocationUpload(currentOrderId)
+                }
+                if (prefs.getBoolean("online", false) && verificationStatus != "approved") {
+                    prefs.edit().putBoolean("online", false).apply()
                 }
                 if (prefs.getBoolean("online", false) && activeServices.isNotEmpty() && verificationStatus == "approved") {
                     online=true;updateTripChrome();startLocationUpdates()
