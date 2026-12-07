@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
@@ -32,8 +31,8 @@ Future<String?> askAdminReason(BuildContext context,{String title='Причин�
   return result?.trim().isNotEmpty==true?result!.trim():null;
 }
 bool isOwnerNetworkError(Object error) =>
-    error is SocketException ||
     error is http.ClientException ||
+    error.toString().contains('SocketException') ||
     error is TimeoutException;
 void sayOwnerError(BuildContext context, Object error, {String? action}) {
   if (!context.mounted) return;
