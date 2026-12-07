@@ -164,8 +164,6 @@ class OwnerSectionScaffold extends StatelessWidget{
     body:SafeArea(child:child));
 }
 
-class DriversPage
-
 class DriversPage extends StatefulWidget{const DriversPage({super.key});@override State<DriversPage>createState()=>_Drivers();}
 class _Drivers extends State<DriversPage>{List<Map<String,dynamic>>rows=[];String filter='Все';bool busy=true;RealtimeChannel? channel;@override void initState(){super.initState();load();channel=db.channel('owner-drivers').onPostgresChanges(event:PostgresChangeEvent.all,schema:'public',table:'taxi_drivers',callback:(_)=>load()).subscribe();}@override void dispose(){if(channel!=null)db.removeChannel(channel!);super.dispose();}Future<void>load()async{try{final r=await db.rpc('taxi_owner_list_drivers');if(mounted)setState(()=>rows=(r as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());}catch(e){if(mounted)reportBackgroundError(context,e,'список водителей');}finally{if(mounted)setState(()=>busy=false);}}
 Future<void>docs(Map d)async{final items=d['documents'] as List? ?? [];final photo=(d['driver_photo_url']??'').toString();await showModalBottomSheet<void>(context:context,showDragHandle:true,builder:(c)=>ListView(shrinkWrap:true,padding:const EdgeInsets.all(16),children:[Text('Документы · '+(d['driver_name']??'Водитель').toString(),style:const TextStyle(fontSize:19,fontWeight:FontWeight.bold)),if(photo.isNotEmpty)Image.network(photo,height:180,fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Text('Фото недоступно')),if(items.isEmpty)const Text('Документы не приложены'),...items.map((x){final v=x is Map?(x['url']??x['path']??x['name']??jsonEncode(x)).toString():x.toString();return ListTile(title:Text(v),onTap:()=>launchUrl(Uri.tryParse(v)??Uri(),mode:LaunchMode.externalApplication));})]));}
