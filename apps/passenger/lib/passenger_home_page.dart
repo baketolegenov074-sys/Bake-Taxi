@@ -622,7 +622,7 @@ class _IntercityPageState extends State<IntercityPage> {
   }
   void _updatePrice(){
     if(_distanceKm<=0)return;
-    final total=math.max(_minimum,(_base+_perKm*_distanceKm).round());
+    final total=math.max(_minimum,(_base+_perKm*_distanceKm).round()).toInt();
     _price=_tripType=='Место в машине'?total*_seats:total*4;
   }
   void _previewPrice(){
