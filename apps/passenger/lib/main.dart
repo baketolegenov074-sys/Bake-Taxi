@@ -360,6 +360,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   late BakeServiceType _service;
   String _vehicleClass = 'Комфорт';
   Set<String> _enabledTariffClasses = {'Эконом','Комфорт','Комфорт+'};
+  Map<String,Map<String,dynamic>> _tariffConfig = {};
+  double _surgeMultiplier = 1.0;
   String _payment = 'Наличные';
   bool _addStop = false;
   bool _searching = false;
@@ -459,16 +461,21 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     try {
       final rows = await Supabase.instance.client
           .from('taxi_service_tariffs')
-          .select('title,vehicle_class')
+          .select('id,title,vehicle_class,service,base_price_kzt,per_km_kzt,minimum_price_kzt,multiplier')
           .eq('service', 'cityTaxi')
           .eq('is_enabled', true)
           .order('sort_order');
-      final enabled = (rows as List)
+      final enabledRows = (rows as List).map((row) => Map<String,dynamic>.from(row as Map)).toList();
+      final enabled = enabledRows
           .map((row) => (row['vehicle_class'] ?? row['title']).toString())
           .toSet();
+      final demand = await Supabase.instance.client.rpc('taxi_user_get_demand');
+      final demandMap = Map<String,dynamic>.from(demand as Map);
       if (!mounted) return;
       setState(() {
         _enabledTariffClasses = enabled;
+        _tariffConfig = {for(final row in enabledRows) (row['vehicle_class'] ?? row['title']).toString(): row};
+        _surgeMultiplier = (demandMap['surge_multiplier'] as num?)?.toDouble() ?? 1.0;
         if (!_enabledTariffClasses.contains(_vehicleClass) && enabled.isNotEmpty) {
           _vehicleClass = enabled.first;
         }
@@ -1910,7 +1917,17 @@ out center tags;
   int get _economyFare => math.max(450, _roundFareTo50(_economyFareRaw));
 
   int _fareForClass(String vehicleClass) {
-    final economyRaw = _economyFareRaw;
+    final config = _tariffConfig[vehicleClass];
+    if (config != null) {
+      final base = (config['base_price_kzt'] as num?)?.toDouble() ?? 250;
+      final perKm = (config['per_km_kzt'] as num?)?.toDouble() ?? 100;
+      final minimum = (config['minimum_price_kzt'] as num?)?.toDouble() ?? 450;
+      final multiplier = (config['multiplier'] as num?)?.toDouble() ?? 1;
+      final distanceKm = _routeDistanceMeters / 1000;
+      final total = (base + distanceKm * perKm) * multiplier * _surgeMultiplier;
+      return _roundFareTo50(math.max(minimum, total).round());
+    }
+    final economyRaw = _economyFareRaw * _surgeMultiplier;
     switch (vehicleClass) {
       case 'Комфорт':
         return _roundFareTo50(math.max(550, economyRaw * 1.25));
@@ -3349,9 +3366,11 @@ out center tags;
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
-                      if (_enabledTariffClasses.contains('Эконом')) _tariffCard('Эконом', 'от 4 мин', 'econom.png', _tariffPriceLabel('Эконом')),
-                      if (_enabledTariffClasses.contains('Комфорт')) _tariffCard('Комфорт', 'от 2 мин', 'comfort.png', _tariffPriceLabel('Комфорт')),
-                      if (_enabledTariffClasses.contains('Комфорт+')) _tariffCard('Комфорт+', 'от 5 мин', 'business.png', _tariffPriceLabel('Комфорт+')),
+                      ..._enabledTariffClasses.map((title) {
+                        final asset = title == 'Эконом' ? 'econom.png'
+                            : title == 'Комфорт' ? 'comfort.png' : 'business.png';
+                        return _tariffCard(title, 'Доступно для заказа', asset, _tariffPriceLabel(title));
+                      }),
                     ],
                   ),
                 ),
