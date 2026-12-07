@@ -256,7 +256,7 @@ class _OwnerDispatchSidePanelState extends State<OwnerDispatchSidePanel> with Si
   @override void dispose(){timer?.cancel();tabs.dispose();super.dispose();}
   Future<void>load()async{
     try{
-      final results=await Future.wait([
+      final results=await Future.wait<dynamic>(<Future<dynamic>>[
         Supabase.instance.client.rpc('taxi_owner_list_drivers'),
         Supabase.instance.client.rpc('taxi_owner_list_passengers'),
         Supabase.instance.client.from('taxi_orders').select().order('created_at',ascending:false).limit(25),
