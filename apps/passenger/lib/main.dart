@@ -358,6 +358,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
 
   late BakeServiceType _service;
   String _vehicleClass = 'Комфорт';
+  Set<String> _enabledTariffClasses = {'Эконом','Комфорт','Комфорт+'};
   String _payment = 'Наличные';
   bool _addStop = false;
   bool _searching = false;
@@ -413,6 +414,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       });
     _service = widget.initialService;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadEnabledTariffs();
       _loadActiveOrder();
       _startLocationTracking();
       _startOnlineDriversRefresh();
@@ -450,6 +452,29 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _driverMarkerController.dispose();
     _locationSubscription?.cancel();
     super.dispose();
+  }
+
+  Future<void> _loadEnabledTariffs() async {
+    try {
+      final rows = await Supabase.instance.client
+          .from('taxi_service_tariffs')
+          .select('title,vehicle_class')
+          .eq('service', 'cityTaxi')
+          .eq('is_enabled', true)
+          .order('sort_order');
+      final enabled = (rows as List)
+          .map((row) => (row['vehicle_class'] ?? row['title']).toString())
+          .toSet();
+      if (!mounted) return;
+      setState(() {
+        _enabledTariffClasses = enabled;
+        if (!_enabledTariffClasses.contains(_vehicleClass) && enabled.isNotEmpty) {
+          _vehicleClass = enabled.first;
+        }
+      });
+    } catch (error) {
+      _message('Не удалось загрузить доступные тарифы: $error');
+    }
   }
 
   void _message(String value) {
@@ -3323,10 +3348,9 @@ out center tags;
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
-                      _tariffCard('Эконом', 'от 4 мин', 'econom.png', _tariffPriceLabel('Эконом')),
-                      _tariffCard('Комфорт', 'от 2 мин', 'comfort.png', _tariffPriceLabel('Комфорт')),
-                      _tariffCard('Комфорт+', 'от 5 мин', 'business.png', _tariffPriceLabel('Комфорт+')),
-                      _tariffCard('Минивэн', 'от 6 мин', 'minivan.png', '100 ₸/км'),
+                      if (_enabledTariffClasses.contains('Эконом')) _tariffCard('Эконом', 'от 4 мин', 'econom.png', _tariffPriceLabel('Эконом')),
+                      if (_enabledTariffClasses.contains('Комфорт')) _tariffCard('Комфорт', 'от 2 мин', 'comfort.png', _tariffPriceLabel('Комфорт')),
+                      if (_enabledTariffClasses.contains('Комфорт+')) _tariffCard('Комфорт+', 'от 5 мин', 'business.png', _tariffPriceLabel('Комфорт+')),
                     ],
                   ),
                 ),
