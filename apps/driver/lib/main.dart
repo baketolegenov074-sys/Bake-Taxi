@@ -691,6 +691,15 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         if (_services.contains('Минивэн') && !_services.contains('Такси')) {
           orders.removeWhere((order) => order.service == BakeServiceType.cityTaxi && order.vehicleClass != 'Минивэн');
         }
+        if (_services.contains('Трезвый водитель') && !_services.contains('Такси')) {
+          orders.removeWhere((order) => order.service == BakeServiceType.cityTaxi && order.vehicleClass != 'Трезвый водитель');
+        }
+        if (_services.contains('Курьер (Мопед)') && !_services.contains('Посылки')) {
+          orders.removeWhere((order) => order.service == BakeServiceType.parcel && order.vehicleClass != 'Курьер (Мопед)');
+        }
+        if (_services.contains('Посылки') && !_services.contains('Курьер (Мопед)')) {
+          orders.removeWhere((order) => order.service == BakeServiceType.parcel && order.vehicleClass == 'Курьер (Мопед)');
+        }
         final driverPoint = _driverPoint;
         if (driverPoint != null) {
           orders.sort((a, b) => Geolocator.distanceBetween(
