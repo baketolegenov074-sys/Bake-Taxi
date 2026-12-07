@@ -190,7 +190,18 @@ Future<void>warnDriver(Map d)async{
   catch(e){if(mounted)sayOwnerError(context,e);}
 }
 Future<void>adjust(Map d,bool add)async{final a=TextEditingController(),r=TextEditingController(text:'Kaspi / комиссия парка');await showDialog(context:context,builder:(c)=>AlertDialog(title:Text(add?'Пополнить баланс':'Списать'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:a,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Сумма ₸')),TextField(controller:r,decoration:const InputDecoration(labelText:'Основание'))]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),FilledButton(onPressed:()async{final n=int.tryParse(a.text);if(n==null||n<=0)return;try{await db.rpc('taxi_owner_adjust_driver_balance',params:{'p_driver_id':d['user_id'],'p_amount_kzt':add?n:-n,'p_reason':r.text});if(c.mounted)Navigator.pop(c);await load();}catch(e){sayOwnerError(context,e);}},child:const Text('Подтвердить'))]));a.dispose();r.dispose();}
-Future<void>approve(Map d,String status)async{try{await db.from('taxi_drivers').update({'approval_status':status,if(status!='approved')'is_online':false}).eq('user_id',d['user_id']);await load();}catch(e){if(mounted)sayOwnerError(context,e);}}
+Future<void>approve(Map d,String status)async{
+  final pin=await askOwnerPin(context);if(pin==null)return;
+  try{
+    if(status=='approved'){
+      await db.rpc('taxi_owner_approve_driver_documents',params:{'p_pin':pin,'p_driver_id':d['user_id']});
+    }else{
+      final reason=await askAdminReason(context,title:'Причина отклонения документов');if(reason==null)return;
+      await db.rpc('taxi_owner_reject_driver_documents',params:{'p_pin':pin,'p_driver_id':d['user_id'],'p_reason':reason});
+    }
+    await load();
+  }catch(e){if(mounted)sayOwnerError(context,e);}
+}
 Widget driverCard(Map d){
   final blocked=d['is_blocked']==true;
   final approved=d['approval_status']=='approved';
