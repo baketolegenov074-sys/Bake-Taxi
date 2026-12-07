@@ -2,13 +2,6 @@ name: Bake Taxi - Passenger Validation Only
 # This workflow never builds or packages DriverTaxi.apk.
 
 on:
-  push:
-    branches:
-      - flutter-migration
-    paths:
-      - 'apps/passenger/**'
-      - 'packages/bake_shared/**'
-      - '.github/workflows/build-passenger.yml'
   workflow_dispatch:
 
 permissions:

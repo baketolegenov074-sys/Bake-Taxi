@@ -1,9 +1,6 @@
 name: BAKE Taxi Passenger PWA
 
 on:
-  push:
-    branches:
-      - flutter-migration
   workflow_dispatch:
 
 permissions:

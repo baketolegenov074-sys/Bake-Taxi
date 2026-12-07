@@ -1,9 +1,6 @@
 name: BAKE Taxi OwnerAdmin Web
 
 on:
-  push:
-    branches:
-      - flutter-migration
   workflow_dispatch:
 
 permissions:

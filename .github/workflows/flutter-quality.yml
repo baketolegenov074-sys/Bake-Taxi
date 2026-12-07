@@ -1,12 +1,6 @@
 name: Flutter quality checks
 
 on:
-  push:
-    branches:
-      - flutter-migration
-  pull_request:
-    branches:
-      - flutter-migration
   workflow_dispatch:
 
 concurrency:

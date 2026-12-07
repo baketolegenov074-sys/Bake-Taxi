@@ -1,13 +1,6 @@
 name: Bake Taxi - Passenger Analyze Only
 
 on:
-  push:
-    branches:
-      - flutter-migration
-    paths:
-      - 'apps/passenger/**'
-      - 'packages/jibek_shared/**'
-      - '.github/workflows/analyze-passenger.yml'
   workflow_dispatch:
 
 permissions:

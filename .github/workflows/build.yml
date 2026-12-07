@@ -1,15 +1,6 @@
 name: Bake Taxi - Build 3 APKs
 
 on:
-  push:
-    branches:
-      - flutter-migration
-    tags:
-      - 'v*'
-  pull_request:
-    branches:
-      - main
-      - flutter-migration
   workflow_dispatch:
 
 permissions:

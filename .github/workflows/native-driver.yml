@@ -1,9 +1,6 @@
 name: BAKE Taxi Kotlin Driver APK
 
 on:
-  push:
-    branches:
-      - flutter-migration
   workflow_dispatch:
 
 permissions:
