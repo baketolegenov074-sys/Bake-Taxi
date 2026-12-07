@@ -81,8 +81,7 @@ as $$
 begin
   if old.status is distinct from 'completed' and new.status='completed' then
     update public.taxi_passengers
-       set orders_count=orders_count+1,
-           trips_count=trips_count+1,
+       set trips_count=trips_count+1,
            last_seen_at=greatest(last_seen_at, new.updated_at),
            updated_at=now()
      where user_id=new.passenger_id;
