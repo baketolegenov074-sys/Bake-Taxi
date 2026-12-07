@@ -20,6 +20,7 @@ import 'passenger_app_settings.dart';
 import 'passenger_chat_page.dart';
 import 'passenger_home_page.dart';
 import 'widgets/bake_taxi_splash.dart';
+import 'admin_notices_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,11 +42,11 @@ class BakePassengerApp extends StatelessWidget {
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           debugShowCheckedModeBanner: false,
           theme: BakeTheme.light(),
-          home: BakeTaxiSplash(
+          home: AdminNoticesGate(child: BakeTaxiSplash(
             gifAsset: 'assets/bake_intro.gif',
             subtitle: locale.languageCode == 'kk' ? 'Шымкенттегі сенімді жолыңыз' : 'Ваш надёжный путь по Шымкенту',
             child: PassengerMapPage(),
-          ),
+          )),
         ),
       );
 }
