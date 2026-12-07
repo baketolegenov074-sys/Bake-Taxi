@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:bake_shared/bake_shared.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'permissions/startup_permissions.dart';
 import 'main.dart';
 
@@ -218,7 +219,7 @@ class _PassengerDrawer extends StatelessWidget {
       }),
       _drawerItem(context, Icons.credit_card_rounded, 'Способы оплаты', () => _showInfo(context, 'Способы оплаты')),
       _drawerItem(context, Icons.notifications_none_rounded, 'Уведомления', () => _showInfo(context, 'Уведомления')),
-      _drawerItem(context, Icons.help_outline_rounded, 'Поддержка', () => _showInfo(context, 'Поддержка')),
+      _drawerItem(context, Icons.help_outline_rounded, 'Поддержка', () { Navigator.pop(context); Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PassengerSupportPage())); }),
       _drawerItem(context, Icons.info_outline_rounded, 'О приложении', () => _showInfo(context, 'Bake Taxi')),
     ])),
   );
@@ -230,6 +231,40 @@ class _PassengerDrawer extends StatelessWidget {
     Navigator.pop(context);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$title — раздел будет подключён отдельно')));
   }
+}
+
+class PassengerSupportPage extends StatefulWidget {
+  const PassengerSupportPage({super.key});
+  @override State<PassengerSupportPage> createState() => _PassengerSupportPageState();
+}
+class _PassengerSupportPageState extends State<PassengerSupportPage> {
+  final _name = TextEditingController();
+  final _phone = TextEditingController();
+  final _message = TextEditingController();
+  bool _sending = false;
+  @override void dispose() { _name.dispose(); _phone.dispose(); _message.dispose(); super.dispose(); }
+  Future<void> _send() async {
+    final message = _message.text.trim();
+    if (message.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Введите сообщение'))); return; }
+    setState(() => _sending = true);
+    try {
+      final client = Supabase.instance.client;
+      if (client.auth.currentSession == null) await client.auth.signInAnonymously();
+      final platform = kIsWeb ? 'ios_web' : 'android';
+      await client.rpc('taxi_submit_support_ticket', params: {'p_sender_role':'passenger','p_sender_name':_name.text.trim(),'p_sender_phone':_phone.text.trim(),'p_message':message});
+      await client.rpc('taxi_passenger_touch', params: {'p_name':_name.text.trim(),'p_phone':_phone.text.trim(),'p_platform':platform});
+      _message.clear();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Обращение отправлено')));
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Не удалось отправить: $e'))); }
+    finally { if (mounted) setState(() => _sending = false); }
+  }
+  @override Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Поддержка / Помощь')), body: ListView(padding: const EdgeInsets.all(18), children: [
+    const Text('Опишите вопрос. Ответ появится после обработки обращения.', style: TextStyle(color: _muted)),
+    const SizedBox(height: 14), TextField(controller: _name, decoration: const InputDecoration(labelText: 'Ваше имя')),
+    const SizedBox(height: 10), TextField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Телефон')),
+    const SizedBox(height: 10), TextField(controller: _message, minLines: 5, maxLines: 8, maxLength: 4000, decoration: const InputDecoration(labelText: 'Сообщение')),
+    const SizedBox(height: 12), FilledButton(onPressed: _sending ? null : _send, child: Text(_sending ? 'Отправка…' : 'Отправить обращение'))
+  ]));
 }
 
 class PassengerProfilePage extends StatefulWidget {
