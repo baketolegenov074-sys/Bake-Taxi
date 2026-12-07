@@ -274,10 +274,10 @@ class _OwnerDispatchSidePanelState extends State<OwnerDispatchSidePanel> with Si
     return ListView.builder(itemCount:rows.length,itemBuilder:(c,i){
       final x=rows[i];
       final title=kind=='Водитель'?(x['driver_name']??'Водитель').toString():kind=='Пассажир'?(x['name']??'Пассажир').toString():'Заказ · '+(x['status']??'').toString();
-      return ListTile(dense:true,selected:selected?['id']==x['id']&&selectedKind==kind:false,
+      return ListTile(dense:true,selected:selected!=null&&(selected!['id']??selected!['user_id'])==(x['id']??x['user_id'])&&selectedKind==kind,
         title:Text(title,maxLines:1,overflow:TextOverflow.ellipsis),
         subtitle:Text(kind=='Заказ'?'\u0024{x['payment_status']??'unpaid'} · \u0024{x['price_kzt']??0} ₸':(x['driver_phone']??x['phone']??'').toString()),
-        onTap:()=>setState(()=>{selected=x,selectedKind=kind}));
+        onTap:()=>setState((){selected=x;selectedKind=kind;}));
     });
   }
   @override Widget build(BuildContext context)=>Column(children:[
