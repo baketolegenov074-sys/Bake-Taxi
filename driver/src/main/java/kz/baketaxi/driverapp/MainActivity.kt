@@ -3741,12 +3741,13 @@ class MainActivity : ComponentActivity(), LocationListener {
                     for (i in 0 until approved.length()) {
                         val row = approved.optJSONObject(i) ?: continue
                         val type = when (row.optString("category")) {
-                            "sergek_camera", "camera" -> RoadWarningType.CAMERA
+                            "speed_camera", "sergek_camera", "camera" -> RoadWarningType.CAMERA
                             "speed_limit_40", "speed_40" -> RoadWarningType.SPEED_40
                             "speed_limit_50", "speed_50" -> RoadWarningType.SPEED_50
                             "speed_limit_60", "speed_60" -> RoadWarningType.SPEED_60
-                            "traffic_signal" -> RoadWarningType.TRAFFIC_SIGNAL
-                            "pedestrian_crossing", "crossing", "speed_bump" -> RoadWarningType.CROSSING
+                            "traffic_light", "traffic_signal" -> RoadWarningType.TRAFFIC_SIGNAL
+                            "crosswalk", "pedestrian_crossing", "crossing", "speed_bump",
+                            "police", "road_works", "no_turn" -> RoadWarningType.CROSSING
                             else -> null
                         } ?: continue
                         add(RoadWarningPoint(
