@@ -86,19 +86,21 @@ void showDriver(Map x){final phone=(x['driver_phone']??'').toString();showModalB
 LayoutBuilder(builder:(context,box){
   final roadMarkers=mapPoints.map((p)=>Marker(point:LatLng((p['latitude'] as num).toDouble(),(p['longitude'] as num).toDouble()),width:36,height:36,child:Icon(pIcon(p['category']),color:pColor(p['category']),size:26))).toList();final map=OwnerMap(layers:[MarkerLayer(markers:[...m,...roadMarkers])]);
   final feed=ListView(children:recentOrders.map((o)=>Card(child:ListTile(
-    dense:true,title:Text('${service(o['service'])} · ${o['status']}'),
+    dense:true,title:Text('${service(o['service'])} · ${ownerOrderStatus(o['status'])}'),
     subtitle:Text('${(o['pickup'] as Map?)?['address']??'Откуда'} → ${(o['destination'] as Map?)?['address']??'Куда'}'),
     trailing:Text(cash(o['price_kzt'])),
   ))).toList());
-  if(box.maxWidth>=450)return SizedBox(height:560,child:Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Expanded(flex:65,child:map),const SizedBox(width:10),Expanded(flex:35,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('Лента заказов · ${recentOrders.length}',style:const TextStyle(fontWeight:FontWeight.w900)),Expanded(child:feed),
-    ])),
-  ]));
-  return Column(children:[SizedBox(height:300,child:map),const SizedBox(height:8),Text('Лента заказов · ${recentOrders.length}',style:const TextStyle(fontWeight:FontWeight.w900)),SizedBox(height:260,child:feed)]);
+  return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    SizedBox(height:box.maxWidth>=900?420:300,child:map),
+    const SizedBox(height:12),
+    sec('Разделы кабинета'),
+    const OwnerQuickTiles(),
+    const SizedBox(height:16),
+    Text('Лента заказов · ${recentOrders.length}',style:const TextStyle(fontWeight:FontWeight.w900)),
+    SizedBox(height:260,child:feed),
+  ]);
 }),
-FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:yellow,foregroundColor:ink),onPressed:newOrder,icon:const Icon(Icons.add),label:const Text('Создать заказ по телефону')),
-const SizedBox(height:12),sec('Разделы кабинета'),const OwnerQuickTiles()
+FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:yellow,foregroundColor:ink),onPressed:newOrder,icon:const Icon(Icons.add),label:const Text('Создать заказ по телефону'))
 ]));}}
 
 class OwnerQuickTiles extends StatefulWidget{const OwnerQuickTiles({super.key});@override State<OwnerQuickTiles>createState()=>_OwnerQuickTilesState();}
@@ -243,6 +245,16 @@ Widget driverCard(Map d){
 }
 @override Widget build(BuildContext c){final l=rows.where((x)=>filter=='Все'||(filter=='На проверке'&&x['approval_status']=='pending')||(filter=='Активные'&&x['approval_status']=='approved')||(filter=='Заблокированные'&&x['is_blocked']==true)).toList();return RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(18),children:[head('Водители','Модерация, баланс, категории и блокировка'),Wrap(children:['Все','На проверке','Активные','Заблокированные'].map((x)=>ChoiceChip(label:Text(x),selected:filter==x,onSelected:(_)=>setState(()=>filter=x))).toList()),if(busy)const LinearProgressIndicator(),...l.map(driverCard)]));}}
 
+String ownerOrderStatus(Object? raw)=>switch(raw?.toString()){
+  'inProgress' || 'in_progress'=>'В пути',
+  'completed'=>'Завершён',
+  'cancelled'=>'Отменён',
+  'searching' || 'new'=>'Поиск машины',
+  'accepted'=>'Водитель найден',
+  'driverArriving'=>'Водитель едет',
+  'arrived'=>'Водитель на месте',
+  _=>(raw??'—').toString(),
+};
 class OrdersPage extends StatefulWidget{const OrdersPage({super.key});@override State<OrdersPage>createState()=>_Orders();}
 class _Orders extends State<OrdersPage>{List<Map<String,dynamic>>orders=[],drivers=[];String filter='Активные';bool busy=true;RealtimeChannel?channel;@override void initState(){super.initState();load();channel=db.channel('owner-orders-live').onPostgresChanges(event:PostgresChangeEvent.all,schema:'public',table:'taxi_orders',callback:(_)=>load()).onPostgresChanges(event:PostgresChangeEvent.all,schema:'public',table:'taxi_drivers',callback:(_)=>load()).subscribe();}@override void dispose(){if(channel!=null)db.removeChannel(channel!);super.dispose();}
 Future<void>load()async{try{final orderResult=await db.from('taxi_orders').select().order('created_at',ascending:false).limit(200);final driverResult=await db.rpc('taxi_owner_list_drivers');if(mounted){setState((){orders=List<Map<String,dynamic>>.from(orderResult as List);drivers=(driverResult as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();});}}catch(e){if(mounted)reportBackgroundError(context,e,'фоновое обновление');}finally{if(mounted)setState(()=>busy=false);}}
@@ -262,7 +274,7 @@ Widget orderCard(Map o){
   for(final d in drivers){if(d['user_id'].toString()==(o['driver_id']??'').toString())driverName=(d['driver_name']??'Водитель').toString();}
   final active=['searching','accepted','driverArriving','inProgress'].contains(o['status']);
   return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text(service(o['service'])+' · '+o['status']+' · '+cash(o['price_kzt']),style:const TextStyle(fontWeight:FontWeight.bold)),
+    Text(service(o['service'])+' · '+ownerOrderStatus(o['status'])+' · '+cash(o['price_kzt']),style:const TextStyle(fontWeight:FontWeight.bold)),
     Text((pickup['address']??'Откуда').toString()+' → '+(destination['address']??'Куда').toString()),
     Text('Телефон: '+(o['passenger_phone']??'—').toString()),
     Text('Водитель: '+driverName),
@@ -558,8 +570,32 @@ class SupportPage extends StatefulWidget {
 }
 class _SupportPage extends State<SupportPage> {
   List<Map<String,dynamic>> rows = [];
-  bool busy = true;
-  @override void initState() { super.initState(); load(); }
+  bool busy = true, contactsBusy=true, savingContacts=false;
+  final phoneController=TextEditingController(), whatsappController=TextEditingController(), telegramController=TextEditingController();
+  @override void initState() { super.initState(); load(); loadContacts(); }
+  @override void dispose(){phoneController.dispose();whatsappController.dispose();telegramController.dispose();super.dispose();}
+  Future<void> loadContacts() async {
+    try {
+      final r=await db.rpc('taxi_public_support_contacts');
+      final x=Map<String,dynamic>.from(r as Map);
+      phoneController.text=(x['support_phone']??'').toString();
+      whatsappController.text=(x['support_whatsapp']??'').toString();
+      telegramController.text=(x['support_telegram']??'').toString();
+    } catch(e){if(mounted)sayOwnerError(context,e);}
+    finally{if(mounted)setState(()=>contactsBusy=false);}
+  }
+  Future<void> saveContacts() async {
+    final pin=await askOwnerPin(context);if(pin==null)return;
+    setState(()=>savingContacts=true);
+    try{
+      await db.rpc('taxi_owner_save_support_contacts',params:{
+        'p_pin':pin,'p_support_phone':phoneController.text.trim(),
+        'p_support_whatsapp':whatsappController.text.trim(),'p_support_telegram':telegramController.text.trim(),
+      });
+      if(mounted)say(context,'Контакты диспетчера сохранены');
+    }catch(e){if(mounted)sayOwnerError(context,e);}
+    finally{if(mounted)setState(()=>savingContacts=false);}
+  }
   Future<void> load() async {
     try {
       final r = await db.rpc('taxi_owner_list_support_tickets');
@@ -597,7 +633,16 @@ class _SupportPage extends State<SupportPage> {
     onRefresh:load,
     child:ListView(padding:const EdgeInsets.all(16),children:[
       head('Поддержка','Обращения пассажиров и водителей'),
-      if(busy) const LinearProgressIndicator(),
+      if(busy||contactsBusy) const LinearProgressIndicator(),
+      Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Контакты диспетчера для клиентов и водителей',style:TextStyle(fontWeight:FontWeight.w900,fontSize:15)),
+        TextField(controller:phoneController,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Телефон')),
+        TextField(controller:whatsappController,decoration:const InputDecoration(labelText:'WhatsApp')),
+        TextField(controller:telegramController,decoration:const InputDecoration(labelText:'Telegram')),
+        const SizedBox(height:8),
+        FilledButton.icon(onPressed:savingContacts?null:saveContacts,icon:const Icon(Icons.save),label:Text(savingContacts?'Сохранение…':'Сохранить')),
+      ]))),
+      if(rows.isEmpty&&!busy) const Card(child:Padding(padding:EdgeInsets.all(18),child:Center(child:Text('Новых обращений пока нет')))),
       ...rows.map((x)=>Card(
         child:Padding(
           padding:const EdgeInsets.all(12),
