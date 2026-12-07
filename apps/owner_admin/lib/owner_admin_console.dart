@@ -125,15 +125,74 @@ Future<void>load()async{try{final a=await db.from('taxi_map_points').select().or
 Future<void>reviewPoint(Map x,String status)async{try{await db.rpc('taxi_owner_review_map_point',params:{'p_id':x['id'],'p_status':status});await load();}catch(e){if(mounted)sayOwnerError(context,e);}}
 Future<void>deletePoint(Map x)async{if(await confirmOwnerDelete(context,'Удалить метку?')!=true)return;try{await db.from('taxi_map_points').delete().eq('id',x['id']);await load();}catch(e){if(mounted)sayOwnerError(context,e);}}
 Future<void>reviewReport(Map x,String status)async{try{await db.rpc('taxi_owner_review_road_report',params:{'p_id':x['id'],'p_status':status});await load();}catch(e){if(mounted)sayOwnerError(context,e);}}
-@override Widget build(BuildContext c)=>RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[head('Модерация','Камеры «Сергек» и дорожные метки'),if(busy)const LinearProgressIndicator(),sec('Метки карты'),...points.map((x)=>Card(child:ListTile(title:Text((x['title']??x['category']??'Метка').toString()),subtitle:Text('${x['status']} · ${x['latitude']}, ${x['longitude']}'),trailing:Wrap(mainAxisSize:MainAxisSize.min,children:[if(x['status']=='pending')IconButton(onPressed:()=>reviewPoint(x,'approved'),icon:const Icon(Icons.check,color:Colors.green)),IconButton(onPressed:()=>deletePoint(x),icon:const Icon(Icons.delete_outline))])))),sec('Дорожные сообщения'),...reports.map((x)=>Card(child:ListTile(title:Text((x['title']??x['type']??'Сообщение').toString()),subtitle:Text('${x['moderation_status']??x['status']} · ${x['address']??''}'),trailing:Wrap(mainAxisSize:MainAxisSize.min,children:[if((x['moderation_status']??'pending')=='pending')IconButton(onPressed:()=>reviewReport(x,'approved'),icon:const Icon(Icons.check,color:Colors.green)),IconButton(onPressed:()=>reviewReport(x,'rejected'),icon:const Icon(Icons.close,color:Colors.red))]))))]));}
+@override Widget build(BuildContext c)=>RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[head('Модерация','Камеры «Сергек» и дорожные метки'),if(busy)const LinearProgressIndicator(),sec('Метки карты'),...points.map((x)=>Card(child:ListTile(title:Text((x['title']??x['category']??'Метка').toString()),subtitle:Text('${x['status']} · ${x['latitude']}, ${x['longitude']}'),trailing:Wrap(children:[if(x['status']=='pending')IconButton(onPressed:()=>reviewPoint(x,'approved'),icon:const Icon(Icons.check,color:Colors.green)),IconButton(onPressed:()=>deletePoint(x),icon:const Icon(Icons.delete_outline))])))),sec('Дорожные сообщения'),...reports.map((x)=>Card(child:ListTile(title:Text((x['title']??x['type']??'Сообщение').toString()),subtitle:Text('${x['moderation_status']??x['status']} · ${x['address']??''}'),trailing:Wrap(children:[if((x['moderation_status']??'pending')=='pending')IconButton(onPressed:()=>reviewReport(x,'approved'),icon:const Icon(Icons.check,color:Colors.green)),IconButton(onPressed:()=>reviewReport(x,'rejected'),icon:const Icon(Icons.close,color:Colors.red))]))))]));}
 Future<bool?> confirmOwnerDelete(BuildContext context,String title)=>showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text(title),content:const Text('Действие нельзя отменить.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Отмена')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Удалить'))]));
 class PassengersPage extends StatefulWidget{const PassengersPage({super.key});@override State<PassengersPage>createState()=>_PassengersPage();}
 class _PassengersPage extends State<PassengersPage>{List<Map<String,dynamic>>rows=[];bool busy=true;@override void initState(){super.initState();load();}Future<void>load()async{try{final r=await db.rpc('taxi_owner_list_passengers');if(mounted)setState(()=>rows=(r as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());}catch(e){if(mounted)sayOwnerError(context,e);}finally{if(mounted)setState(()=>busy=false);}}
 Future<void>del(Map x)async{if(await confirmOwnerDelete(context,'Удалить пассажира?')!=true)return;try{await db.rpc('taxi_owner_delete_passenger',params:{'p_id':x['user_id']});await load();}catch(e){if(mounted)sayOwnerError(context,e);}}
-@override Widget build(BuildContext c)=>RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[head('Пассажиры','Android и iPhone / Web'),if(busy)const LinearProgressIndicator(),...rows.map((x){final phone=(x['phone']??'').toString();return Card(child:ListTile(title:Text((x['name']??'Пассажир').toString()),subtitle:Text('${x['platform']} · Заказов: ${x['orders_count']} · ${phone.isEmpty?'телефон не указан':phone}'),trailing:Wrap(mainAxisSize:MainAxisSize.min,children:[if(phone.isNotEmpty)IconButton(onPressed:()=>launchUrl(Uri(scheme:'tel',path:phone)),icon:const Icon(Icons.call)),IconButton(onPressed:()=>del(x),icon:const Icon(Icons.delete_outline))])));})]));}
-class SupportPage extends StatefulWidget{const SupportPage({super.key});@override State<SupportPage>createState()=>_SupportPage();}
-class _SupportPage extends State<SupportPage>{List<Map<String,dynamic>>rows=[];bool busy=true;@override void initState(){super.initState();load();}Future<void>load()async{try{final r=await db.rpc('taxi_owner_list_support_tickets');if(mounted)setState(()=>rows=(r as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());}catch(e){if(mounted)sayOwnerError(context,e);}finally{if(mounted)setState(()=>busy=false);}}
-Future<void>reply(Map x)async{final c=TextEditingController();await showDialog<void>(context:context,builder:(d)=>AlertDialog(title:const Text('Ответить на обращение'),content:TextField(controller:c,minLines:3,maxLines:6,decoration:const InputDecoration(hintText:'Ответ владельца')),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('Отмена')),FilledButton(onPressed:()async{try{await db.rpc('taxi_owner_reply_support',params:{'p_id':x['id'],'p_reply':c.text,'p_close':false});if(d.mounted)Navigator.pop(d);await load();}catch(e){if(mounted)sayOwnerError(context,e);}},child:const Text('Отправить'))]));c.dispose();}
-Future<void>close(Map x)async{try{await db.rpc('taxi_owner_close_support',params:{'p_id':x['id']});await load();}catch(e){if(mounted)sayOwnerError(context,e);}}
-Future<void>del(Map x)async{if(await confirmOwnerDelete(context,'Удалить обращение?')!=true)return;try{await db.rpc('taxi_owner_delete_support',params:{'p_id':x['id']});await load();}catch(e){if(mounted)sayOwnerError(context,e);}}
-@override Widget build(BuildContext c)=>RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[head('Поддержка','Обращения пассажиров и водителей'),if(busy)const LinearProgressIndicator(),...rows.map((x)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${x['sender_role']} · ${x['sender_name']??'Без имени'} · ${x['sender_phone']??''}',style:const TextStyle(fontWeight:FontWeight.bold)),Text((x['message']??'').toString()),if((x['admin_reply']??'').toString().isNotEmpty)Text('Ответ: ${x['admin_reply']}'),Text('Статус: ${x['status']}'),Wrap(children:[TextButton(onPressed:()=>reply(x),child:const Text('Ответить')),TextButton(onPressed:()=>close(x),child:const Text('Закрыть')),TextButton(onPressed:()=>del(x),child:const Text('Удалить'))])])))]));}
+@override Widget build(BuildContext c)=>RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[head('Пассажиры','Android и iPhone / Web'),if(busy)const LinearProgressIndicator(),...rows.map((x){final phone=(x['phone']??'').toString();return Card(child:ListTile(title:Text((x['name']??'Пассажир').toString()),subtitle:Text('${x['platform']} · Заказов: ${x['orders_count']} · ${phone.isEmpty?'телефон не указан':phone}'),trailing:Wrap(children:[if(phone.isNotEmpty)IconButton(onPressed:()=>launchUrl(Uri(scheme:'tel',path:phone)),icon:const Icon(Icons.call)),IconButton(onPressed:()=>del(x),icon:const Icon(Icons.delete_outline))])));})]));}
+class SupportPage extends StatefulWidget {
+  const SupportPage({super.key});
+  @override State<SupportPage> createState() => _SupportPage();
+}
+class _SupportPage extends State<SupportPage> {
+  List<Map<String,dynamic>> rows = [];
+  bool busy = true;
+  @override void initState() { super.initState(); load(); }
+  Future<void> load() async {
+    try {
+      final r = await db.rpc('taxi_owner_list_support_tickets');
+      if (mounted) setState(() => rows = (r as List).map((x) => Map<String,dynamic>.from(x as Map)).toList());
+    } catch (e) { if (mounted) sayOwnerError(context,e); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+  Future<void> reply(Map x) async {
+    final controller = TextEditingController();
+    await showDialog<void>(context:context,builder:(d)=>AlertDialog(
+      title:const Text('Ответить на обращение'),
+      content:TextField(controller:controller,minLines:3,maxLines:6,decoration:const InputDecoration(hintText:'Ответ владельца')),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(d),child:const Text('Отмена')),
+        FilledButton(onPressed:() async {
+          try {
+            await db.rpc('taxi_owner_reply_support',params:{'p_id':x['id'],'p_reply':controller.text,'p_close':false});
+            if(d.mounted) Navigator.pop(d);
+            await load();
+          } catch(e) { if(mounted) sayOwnerError(context,e); }
+        },child:const Text('Отправить'))
+      ]));
+    controller.dispose();
+  }
+  Future<void> close(Map x) async {
+    try { await db.rpc('taxi_owner_close_support',params:{'p_id':x['id']}); await load(); }
+    catch(e) { if(mounted) sayOwnerError(context,e); }
+  }
+  Future<void> del(Map x) async {
+    if(await confirmOwnerDelete(context,'Удалить обращение?')!=true) return;
+    try { await db.rpc('taxi_owner_delete_support',params:{'p_id':x['id']}); await load(); }
+    catch(e) { if(mounted) sayOwnerError(context,e); }
+  }
+  @override Widget build(BuildContext c) => RefreshIndicator(
+    onRefresh:load,
+    child:ListView(padding:const EdgeInsets.all(16),children:[
+      head('Поддержка','Обращения пассажиров и водителей'),
+      if(busy) const LinearProgressIndicator(),
+      ...rows.map((x)=>Card(
+        child:Padding(
+          padding:const EdgeInsets.all(12),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('${x['sender_role']} · ${x['sender_name']??'Без имени'} · ${x['sender_phone']??''}',style:const TextStyle(fontWeight:FontWeight.bold)),
+            Text((x['message']??'').toString()),
+            if((x['admin_reply']??'').toString().isNotEmpty) Text('Ответ: ${x['admin_reply']}'),
+            Text('Статус: ${x['status']}'),
+            Wrap(children:[
+              TextButton(onPressed:()=>reply(x),child:const Text('Ответить')),
+              TextButton(onPressed:()=>close(x),child:const Text('Закрыть')),
+              TextButton(onPressed:()=>del(x),child:const Text('Удалить'))
+            ])
+          ])
+        )
+      ))
+    ])
+  );
+}
