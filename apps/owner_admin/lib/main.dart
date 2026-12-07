@@ -276,13 +276,13 @@ class _OwnerDispatchSidePanelState extends State<OwnerDispatchSidePanel> with Si
       final title=kind=='Водитель'?(x['driver_name']??'Водитель').toString():kind=='Пассажир'?(x['name']??'Пассажир').toString():'Заказ · '+(x['status']??'').toString();
       return ListTile(dense:true,selected:selected!=null&&(selected!['id']??selected!['user_id'])==(x['id']??x['user_id'])&&selectedKind==kind,
         title:Text(title,maxLines:1,overflow:TextOverflow.ellipsis),
-        subtitle:Text(kind=='Заказ'?'\u0024{x['payment_status']??'unpaid'} · \u0024{x['price_kzt']??0} ₸':(x['driver_phone']??x['phone']??'').toString()),
+        subtitle:Text(kind=='Заказ'?"${x['payment_status']??'unpaid'} · ${x['price_kzt']??0} ₸":(x['driver_phone']??x['phone']??'').toString()),
         onTap:()=>setState((){selected=x;selectedKind=kind;}));
     });
   }
   @override Widget build(BuildContext context)=>Column(children:[
     const Padding(padding:EdgeInsets.all(12),child:Text('Диспетчер · выбранная карточка',style:TextStyle(fontWeight:FontWeight.w900))),
-    TabBar(controller:tabs,isScrollable:true,tabs:[Tab(text:'Заказы \u0024{orders.length}'),Tab(text:'Водители \u0024{drivers.length}'),Tab(text:'Пассажиры \u0024{passengers.length}')]),
+    TabBar(controller:tabs,isScrollable:true,tabs:[Tab(text:'Заказы ${orders.length}'),Tab(text:'Водители ${drivers.length}'),Tab(text:'Пассажиры ${passengers.length}')]),
     SizedBox(height:270,child:TabBarView(controller:tabs,children:[list(orders,'Заказ'),list(drivers,'Водитель'),list(passengers,'Пассажир')])),
     const Divider(),
     Expanded(child:Padding(padding:const EdgeInsets.all(14),child:selected==null
@@ -292,7 +292,7 @@ class _OwnerDispatchSidePanelState extends State<OwnerDispatchSidePanel> with Si
         Text((selected!['driver_name']??selected!['name']??'Заказ').toString(),style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
         const SizedBox(height:8),
         ...selected!.entries.where((e)=>!['pickup','destination','documents'].contains(e.key)).take(12).map((e)=>Padding(
-          padding:const EdgeInsets.symmetric(vertical:3),child:Text('\u0024{e.key}: \u0024{e.value}',maxLines:2,overflow:TextOverflow.ellipsis))),
+          padding:const EdgeInsets.symmetric(vertical:3),child:Text("${e.key}: ${e.value}",maxLines:2,overflow:TextOverflow.ellipsis))),
       ]))),
   ]);
 }
