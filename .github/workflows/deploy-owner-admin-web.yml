@@ -4,10 +4,6 @@ on:
   push:
     branches:
       - flutter-migration
-    paths:
-      - 'apps/owner_admin/**'
-      - 'packages/bake_shared/**'
-      - '.github/workflows/deploy-owner-admin-web.yml'
   workflow_dispatch:
 
 permissions:
