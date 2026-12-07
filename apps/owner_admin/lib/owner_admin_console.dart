@@ -11,6 +11,25 @@ final db=Supabase.instance.client;
 const ink=Color(0xFF172B3A),muted=Color(0xFF718096),yellow=Color(0xFFFFC928),center=LatLng(42.3417,69.5901);
 String cash(dynamic x)=>((x as num?)?.round()??0).toString()+' ₸';
 void say(BuildContext c,String x)=>ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text(x)));
+Future<String?> askOwnerPin(BuildContext context) async {
+  final controller=TextEditingController();
+  final result=await showDialog<String>(context:context,builder:(c)=>AlertDialog(
+    title:const Text('Подтверждение PIN владельца'),
+    content:TextField(controller:controller,obscureText:true,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'PIN владельца')),
+    actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),
+      FilledButton(onPressed:()=>Navigator.pop(c,controller.text.trim()),child:const Text('Подтвердить'))]));
+  controller.dispose();
+  return result?.isNotEmpty==true?result:null;
+}
+Future<String?> askAdminReason(BuildContext context,{String title='Причина'}) async {
+  final controller=TextEditingController();
+  final result=await showDialog<String>(context:context,builder:(c)=>AlertDialog(
+    title:Text(title),content:TextField(controller:controller,minLines:2,maxLines:4,decoration:const InputDecoration(hintText:'Укажите причину')),
+    actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),
+      FilledButton(onPressed:()=>Navigator.pop(c,controller.text.trim()),child:const Text('Продолжить'))]));
+  controller.dispose();
+  return result?.trim().isNotEmpty==true?result!.trim():null;
+}
 bool isOwnerNetworkError(Object error) =>
     error is SocketException ||
     error is http.ClientException ||
@@ -48,7 +67,24 @@ class DriversPage extends StatefulWidget{const DriversPage({super.key});@overrid
 class _Drivers extends State<DriversPage>{List<Map<String,dynamic>>rows=[];String filter='Все';bool busy=true;RealtimeChannel? channel;@override void initState(){super.initState();load();channel=db.channel('owner-drivers').onPostgresChanges(event:PostgresChangeEvent.all,schema:'public',table:'taxi_drivers',callback:(_)=>load()).subscribe();}@override void dispose(){if(channel!=null)db.removeChannel(channel!);super.dispose();}Future<void>load()async{try{final r=await db.rpc('taxi_owner_list_drivers');if(mounted)setState(()=>rows=(r as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());}catch(e){if(mounted)reportBackgroundError(context,e,'список водителей');}finally{if(mounted)setState(()=>busy=false);}}
 Future<void>docs(Map d)async{final items=d['documents'] as List? ?? [];final photo=(d['driver_photo_url']??'').toString();await showModalBottomSheet<void>(context:context,showDragHandle:true,builder:(c)=>ListView(shrinkWrap:true,padding:const EdgeInsets.all(16),children:[Text('Документы · '+(d['driver_name']??'Водитель').toString(),style:const TextStyle(fontSize:19,fontWeight:FontWeight.bold)),if(photo.isNotEmpty)Image.network(photo,height:180,fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Text('Фото недоступно')),if(items.isEmpty)const Text('Документы не приложены'),...items.map((x){final v=x is Map?(x['url']??x['path']??x['name']??jsonEncode(x)).toString():x.toString();return ListTile(title:Text(v),onTap:()=>launchUrl(Uri.tryParse(v)??Uri(),mode:LaunchMode.externalApplication));})]));}
 Future<void>balance(Map d,bool add)=>adjust(d,add);
-Future<void>block(Map d,bool allowed)async{try{await db.rpc('taxi_owner_set_driver_access',params:{'p_driver_id':d['user_id'],'p_allowed':allowed});await load();}catch(e){sayOwnerError(context,e);}}
+Future<void>block(Map d,bool allowed)async{
+  final pin=await askOwnerPin(context);if(pin==null)return;
+  final reason=allowed?'Доступ открыт':await askAdminReason(context,title:'Причина закрытия доступа');
+  if(!allowed&&reason==null)return;
+  try{await db.rpc('taxi_owner_set_access',params:{'p_pin':pin,'p_target_role':'driver','p_target_id':d['user_id'],'p_allowed':allowed,'p_reason':reason??'Решение администрации'});await load();}
+  catch(e){if(mounted)sayOwnerError(context,e);}
+}
+Future<void>takeOffline(Map d)async{
+  final pin=await askOwnerPin(context);if(pin==null)return;
+  try{await db.rpc('taxi_owner_take_driver_offline',params:{'p_pin':pin,'p_driver_id':d['user_id']});await load();}
+  catch(e){if(mounted)sayOwnerError(context,e);}
+}
+Future<void>warnDriver(Map d)async{
+  final reason=await askAdminReason(context,title:'Предупреждение водителю');if(reason==null)return;
+  final pin=await askOwnerPin(context);if(pin==null)return;
+  try{await db.rpc('taxi_owner_send_warning',params:{'p_pin':pin,'p_target_role':'driver','p_target_id':d['user_id'],'p_type':'warning','p_reason':reason});await load();}
+  catch(e){if(mounted)sayOwnerError(context,e);}
+}
 Future<void>adjust(Map d,bool add)async{final a=TextEditingController(),r=TextEditingController(text:'Kaspi / комиссия парка');await showDialog(context:context,builder:(c)=>AlertDialog(title:Text(add?'Пополнить баланс':'Списать'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:a,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Сумма ₸')),TextField(controller:r,decoration:const InputDecoration(labelText:'Основание'))]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),FilledButton(onPressed:()async{final n=int.tryParse(a.text);if(n==null||n<=0)return;try{await db.rpc('taxi_owner_adjust_driver_balance',params:{'p_driver_id':d['user_id'],'p_amount_kzt':add?n:-n,'p_reason':r.text});if(c.mounted)Navigator.pop(c);await load();}catch(e){sayOwnerError(context,e);}},child:const Text('Подтвердить'))]));a.dispose();r.dispose();}
 Future<void>approve(Map d,String status)async{try{await db.from('taxi_drivers').update({'approval_status':status,if(status!='approved')'is_online':false}).eq('user_id',d['user_id']);await load();}catch(e){if(mounted)sayOwnerError(context,e);}}
 Widget driverCard(Map d){
@@ -67,8 +103,13 @@ Widget driverCard(Map d){
       TextButton(onPressed:()=>adjust(d,true),child:const Text('+ Пополнить баланс')),
       TextButton(onPressed:()=>adjust(d,false),child:const Text('− Списать')),
     ]),
-    Switch(value:!blocked,onChanged:(v)=>block(d,v)),
     Text(blocked?'Заблокирован':'Допущен к заказам'),
+    Wrap(spacing:4,children:[
+      TextButton(onPressed:()=>warnDriver(d),child:const Text('Предупреждение 🟨')),
+      TextButton(onPressed:()=>block(d,false),child:const Text('Закрыть доступ')),
+      TextButton(onPressed:()=>block(d,true),child:const Text('Открыть доступ')),
+      TextButton(onPressed:()=>takeOffline(d),child:const Text('Снять с линии')),
+    ]),
   ])));
 }
 @override Widget build(BuildContext c){final l=rows.where((x)=>filter=='Все'||(filter=='На проверке'&&x['approval_status']=='pending')||(filter=='Активные'&&x['approval_status']=='approved')||(filter=='Заблокированные'&&x['is_blocked']==true)).toList();return RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(18),children:[head('Водители','Модерация, баланс, категории и блокировка'),Wrap(children:['Все','На проверке','Активные','Заблокированные'].map((x)=>ChoiceChip(label:Text(x),selected:filter==x,onSelected:(_)=>setState(()=>filter=x))).toList()),if(busy)const LinearProgressIndicator(),...l.map(driverCard)]));}}
@@ -78,6 +119,12 @@ class _Orders extends State<OrdersPage>{List<Map<String,dynamic>>orders=[],drive
 Future<void>load()async{try{final orderResult=await db.from('taxi_orders').select().order('created_at',ascending:false).limit(200);final driverResult=await db.rpc('taxi_owner_list_drivers');if(mounted){setState((){orders=List<Map<String,dynamic>>.from(orderResult as List);drivers=(driverResult as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();});}}catch(e){if(mounted)reportBackgroundError(context,e,'фоновое обновление');}finally{if(mounted)setState(()=>busy=false);}}
 Future<void>cancel(Map o)async{try{await db.rpc('taxi_owner_cancel_order',params:{'p_order_id':o['id']});await load();}catch(e){sayOwnerError(context,e);}}
 Future<void>deleteOrder(Map o)async{if(await confirmOwnerDelete(context,'Удалить заказ?')!=true)return;try{await db.rpc('taxi_owner_delete_order',params:{'p_id':o['id']});await load();}catch(e){sayOwnerError(context,e);}}
+Future<void>markUnpaidAndBlacklist(Map o)async{
+  final reason=await askAdminReason(context,title:'Неоплаченный заказ · причина ЧС');if(reason==null)return;
+  final pin=await askOwnerPin(context);if(pin==null)return;
+  try{await db.rpc('taxi_owner_mark_order_unpaid_and_blacklist',params:{'p_pin':pin,'p_order_id':o['id'],'p_reason':reason});await load();}
+  catch(e){if(mounted)sayOwnerError(context,e);}
+}
 Future<void>assign(Map o)async{final free=drivers.where((d)=>d['approval_status']=='approved'&&d['is_online']==true&&d['is_blocked']!=true&&(d['services'] as List? ?? []).contains(o['service'])&&!orders.any((x)=>x['driver_id']==d['user_id']&&['accepted','driverArriving','inProgress'].contains(x['status']))).toList();if(free.isEmpty){say(context,'Свободных водителей нет');return;}String selected=free.first['user_id'].toString();await showDialog<void>(context:context,builder:(c)=>StatefulBuilder(builder:(c,ss)=>AlertDialog(title:const Text('Назначить водителя'),content:DropdownButtonFormField<String>(value:selected,items:free.map((d)=>DropdownMenuItem(value:d['user_id'].toString(),child:Text((d['driver_name']??'Водитель').toString()+' · '+(d['vehicle_plate']??'—').toString()))).toList(),onChanged:(v)=>ss(()=>selected=v??selected)),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),FilledButton(onPressed:()async{try{await db.rpc('taxi_owner_assign_driver',params:{'p_order_id':o['id'],'p_driver_id':selected});if(c.mounted)Navigator.pop(c);await load();}catch(e){sayOwnerError(context,e);}},child:const Text('Назначить'))])));}
 Widget orderCard(Map o){
   final pickup=Map<String,dynamic>.from(o['pickup'] as Map);
@@ -90,6 +137,10 @@ Widget orderCard(Map o){
     Text((pickup['address']??'Откуда').toString()+' → '+(destination['address']??'Куда').toString()),
     Text('Телефон: '+(o['passenger_phone']??'—').toString()),
     Text('Водитель: '+driverName),
+    Text('Оплата: '+({'paid':'Оплачен','unpaid':'НЕ ОПЛАЧЕН','disputed':'Спор'}[o['payment_status']]??'Не указано'),
+      style:TextStyle(fontWeight:FontWeight.w900,color:o['payment_status']=='unpaid'?Colors.red:ink)),
+    if(o['payment_status']!='paid') TextButton(
+      onPressed:()=>markUnpaidAndBlacklist(o),child:const Text('Не оплачен · В чёрный список')),
     if(o['status']=='searching'&&o['driver_id']==null) TextButton(onPressed:()=>assign(o),child:const Text('Назначить водителя')),
     if(active) TextButton(onPressed:()=>cancel(o),child:const Text('Отменить заказ')),
     if(o['status']=='completed'||o['status']=='cancelled') TextButton(onPressed:()=>deleteOrder(o),child:const Text('Удалить заказ')),
@@ -98,16 +149,139 @@ Widget orderCard(Map o){
 @override Widget build(BuildContext c){final l=orders.where((o)=>filter=='Активные'?['searching','accepted','driverArriving','inProgress'].contains(o['status']):filter=='Завершённые'?o['status']=='completed':o['status']=='cancelled').toList();return RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(18),children:[head('Заказы','Активные, завершённые и отменённые'),Wrap(children:['Активные','Завершённые','Отменённые'].map((x)=>ChoiceChip(label:Text(x),selected:filter==x,onSelected:(_)=>setState(()=>filter=x))).toList()),if(busy)const LinearProgressIndicator(),...l.map(orderCard)]));}}
 
 class TariffsPage extends StatefulWidget{const TariffsPage({super.key});@override State<TariffsPage>createState()=>_Tariffs();}
-class _Tariffs extends State<TariffsPage>{final pin=TextEditingController();final f={for(final k in ['commission_percent','economy_pickup_kzt','economy_per_km_kzt','economy_min_kzt','comfort_multiplier','comfort_min_kzt','comfort_plus_multiplier','comfort_plus_min_kzt','minimum_driver_balance_kzt'])k:TextEditingController()};bool open=false,busy=false;List<Map<String,dynamic>> tariffRows=[];@override void dispose(){pin.dispose();for(final x in f.values)x.dispose();super.dispose();}
-Future<void>verify()async{setState(()=>busy=true);try{final ok=await db.rpc('taxi_owner_verify_pin',params:{'p_pin':pin.text});if(ok==true){final s=await db.rpc('taxi_owner_get_settings') as Map;for(final k in f.keys)f[k]!.text=s[k].toString();await loadTariffs();setState(()=>open=true);}else{say(context,'Неверный PIN');}}catch(e){sayOwnerError(context,e);}finally{if(mounted)setState(()=>busy=false);}}
-Future<void>save()async{try{await db.rpc('taxi_owner_save_settings',params:{'p_pin':pin.text,'p_commission_percent':double.parse(f['commission_percent']!.text),'p_economy_pickup_kzt':int.parse(f['economy_pickup_kzt']!.text),'p_economy_per_km_kzt':int.parse(f['economy_per_km_kzt']!.text),'p_economy_min_kzt':int.parse(f['economy_min_kzt']!.text),'p_comfort_multiplier':double.parse(f['comfort_multiplier']!.text),'p_comfort_min_kzt':int.parse(f['comfort_min_kzt']!.text),'p_comfort_plus_multiplier':double.parse(f['comfort_plus_multiplier']!.text),'p_comfort_plus_min_kzt':int.parse(f['comfort_plus_min_kzt']!.text),'p_minimum_driver_balance_kzt':int.parse(f['minimum_driver_balance_kzt']!.text)});say(context,'Сохранено');}catch(e){sayOwnerError(context,e);}}
-Future<void>changePin()async{final old=TextEditingController(text:pin.text),next=TextEditingController(),confirm=TextEditingController();await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('Сменить PIN владельца'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:old,obscureText:true,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Текущий PIN')),TextField(controller:next,obscureText:true,decoration:const InputDecoration(labelText:'Новый PIN · 4–12 цифр')),TextField(controller:confirm,obscureText:true,decoration:const InputDecoration(labelText:'Повторите PIN'))]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),FilledButton(onPressed:()async{if(next.text.length<4||next.text.length>12||next.text!=confirm.text){say(context,'PIN не совпадает или длина недопустима');return;}try{final ok=await db.rpc('taxi_owner_change_pin',params:{'p_current_pin':old.text,'p_new_pin':next.text});if(ok==true){pin.text=next.text;if(c.mounted)Navigator.pop(c);say(context,'PIN изменён');}else{say(context,'Текущий PIN неверен');}}catch(e){sayOwnerError(context,e);}},child:const Text('Сменить'))]));old.dispose();next.dispose();confirm.dispose();}
-Future<void>loadTariffs()async{final r=await db.from('taxi_service_tariffs').select().order('sort_order');tariffRows=List<Map<String,dynamic>>.from(r as List);}
-Future<void>toggleTariff(Map<String,dynamic> t,bool v)async{try{await db.rpc('taxi_owner_set_tariff_enabled',params:{'p_id':t['id'],'p_enabled':v});await loadTariffs();if(mounted)setState((){});}catch(e){if(mounted)sayOwnerError(context,e);}}
-Widget field(String label,String k)=>TextField(controller:f[k],keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:label));
-
-@override Widget build(BuildContext c){return ListView(padding:const EdgeInsets.all(18),children:[head('Тарифы','Серверный PIN владельца'),if(!open)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(children:[TextField(controller:pin,obscureText:true,decoration:const InputDecoration(labelText:'PIN владельца')),FilledButton(onPressed:busy?null:verify,child:Text(busy?'Проверка…':'Разблокировать')),const Text('Начальный PIN: 1234. Смените после входа.',style:TextStyle(color:muted))])))else ...[sec('Услуги · доступность для пассажиров'),...tariffRows.map((t)=>SwitchListTile(contentPadding:EdgeInsets.zero,title:Text((t['title']??t['id']).toString()),subtitle:Text('База: '+cash(t['base_price_kzt'])+' · км: '+cash(t['per_km_kzt'])+' · минимум: '+cash(t['minimum_price_kzt'])),value:t['is_enabled']==true,onChanged:(v)=>toggleTariff(t,v))),sec('Комиссия'),field('Комиссия (%)','commission_percent'),sec('Эконом'),field('Подача · 250 ₸','economy_pickup_kzt'),field('За км · 100 ₸','economy_per_km_kzt'),field('Минимум · 450 ₸','economy_min_kzt'),sec('Комфорт'),field('Множитель · 1.25','comfort_multiplier'),field('Минимум · 550 ₸','comfort_min_kzt'),sec('Комфорт+'),field('Множитель · 1.50','comfort_plus_multiplier'),field('Минимум · 700 ₸','comfort_plus_min_kzt'),sec('Минимальный баланс'),field('Баланс для выхода на линию','minimum_driver_balance_kzt'),FilledButton(onPressed:save,child:const Text('Сохранить')),TextButton(onPressed:changePin,child:const Text('Сменить PIN владельца'))]]);}
+class _Tariffs extends State<TariffsPage>{
+  final pin=TextEditingController();
+  final f={for(final k in ['commission_percent','economy_pickup_kzt','economy_per_km_kzt','economy_min_kzt','comfort_multiplier','comfort_min_kzt','comfort_plus_multiplier','comfort_plus_min_kzt','minimum_driver_balance_kzt'])k:TextEditingController()};
+  final Map<String,Map<String,TextEditingController>> editors={};
+  bool open=false,busy=false;
+  List<Map<String,dynamic>> tariffRows=[];
+  @override void dispose(){pin.dispose();for(final x in f.values)x.dispose();for(final row in editors.values){for(final c in row.values){c.dispose();}}super.dispose();}
+  Future<void>verify()async{
+    setState(()=>busy=true);
+    try{final ok=await db.rpc('taxi_owner_verify_pin',params:{'p_pin':pin.text});
+      if(ok==true){final settings=await db.rpc('taxi_owner_get_settings') as Map;for(final k in f.keys){f[k]!.text=settings[k].toString();}
+        await loadTariffs();setState(()=>open=true);
+      }else{say(context,'Неверный PIN');}
+    }catch(e){sayOwnerError(context,e);}finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void>loadTariffs()async{
+    final r=await db.from('taxi_service_tariffs').select().order('sort_order');
+    tariffRows=List<Map<String,dynamic>>.from(r as List);
+    for(final row in tariffRows){
+      final id=row['id'].toString();
+      final old=editors[id];
+      if(old==null){editors[id]={
+        'base':TextEditingController(text:row['base_price_kzt'].toString()),
+        'km':TextEditingController(text:row['per_km_kzt'].toString()),
+        'min':TextEditingController(text:row['minimum_price_kzt'].toString()),
+      };}
+      else{old['base']!.text=row['base_price_kzt'].toString();old['km']!.text=row['per_km_kzt'].toString();old['min']!.text=row['minimum_price_kzt'].toString();}
+    }
+  }
+  Future<void>saveTariff(Map<String,dynamic> row,{bool? enabled})async{
+    try{
+      final e=editors[row['id'].toString()]!;
+      await db.rpc('taxi_owner_update_tariff',params:{
+        'p_pin':pin.text,'p_id':row['id'],
+        'p_base_price_kzt':int.parse(e['base']!.text),
+        'p_per_km_kzt':int.parse(e['km']!.text),
+        'p_minimum_price_kzt':int.parse(e['min']!.text),
+        'p_is_enabled':enabled??(row['is_enabled']==true),
+      });
+      await loadTariffs();if(mounted)setState((){});if(mounted)say(context,'Тариф сохранён');
+    }catch(e){if(mounted)sayOwnerError(context,e,action:'Сохранение тарифа');}
+  }
+  Future<void>saveSettings()async{
+    try{await db.rpc('taxi_owner_save_settings',params:{
+      'p_pin':pin.text,'p_commission_percent':double.parse(f['commission_percent']!.text),
+      'p_economy_pickup_kzt':int.parse(f['economy_pickup_kzt']!.text),
+      'p_economy_per_km_kzt':int.parse(f['economy_per_km_kzt']!.text),
+      'p_economy_min_kzt':int.parse(f['economy_min_kzt']!.text),
+      'p_comfort_multiplier':double.parse(f['comfort_multiplier']!.text),
+      'p_comfort_min_kzt':int.parse(f['comfort_min_kzt']!.text),
+      'p_comfort_plus_multiplier':double.parse(f['comfort_plus_multiplier']!.text),
+      'p_comfort_plus_min_kzt':int.parse(f['comfort_plus_min_kzt']!.text),
+      'p_minimum_driver_balance_kzt':int.parse(f['minimum_driver_balance_kzt']!.text),
+    });if(mounted)say(context,'Настройки сохранены');}
+    catch(e){if(mounted)sayOwnerError(context,e);}
+  }
+  Future<void>changePin()async{
+    final old=TextEditingController(text:pin.text),next=TextEditingController(),confirm=TextEditingController();
+    await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('Сменить PIN владельца'),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        TextField(controller:old,obscureText:true,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Текущий PIN')),
+        TextField(controller:next,obscureText:true,decoration:const InputDecoration(labelText:'Новый PIN · 4–12 цифр')),
+        TextField(controller:confirm,obscureText:true,decoration:const InputDecoration(labelText:'Повторите PIN'))]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),
+        FilledButton(onPressed:()async{
+          if(next.text.length<4||next.text.length>12||next.text!=confirm.text){say(context,'PIN не совпадает или длина недопустима');return;}
+          try{final ok=await db.rpc('taxi_owner_change_pin',params:{'p_current_pin':old.text,'p_new_pin':next.text});
+            if(ok==true){pin.text=next.text;if(c.mounted)Navigator.pop(c);say(context,'PIN изменён');}
+            else{say(context,'Текущий PIN неверен');}
+          }catch(e){sayOwnerError(context,e);}
+        },child:const Text('Сменить'))]));old.dispose();next.dispose();confirm.dispose();
+  }
+  Widget field(String label,String k)=>TextField(controller:f[k],keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:label));
+  Widget tariffCard(Map<String,dynamic> row){
+    final e=editors[row['id'].toString()]!;
+    return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[Expanded(child:Text(row['title'].toString(),style:const TextStyle(fontWeight:FontWeight.w900,fontSize:17))),
+        Switch(value:row['is_enabled']==true,onChanged:(v)=>saveTariff(row,enabled:v))]),
+      Text(row['service'].toString(),style:const TextStyle(color:muted,fontSize:12)),
+      Wrap(spacing:8,runSpacing:8,children:[
+        SizedBox(width:145,child:TextField(controller:e['base'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Подача · ₸'))),
+        SizedBox(width:145,child:TextField(controller:e['km'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'За км · ₸'))),
+        SizedBox(width:145,child:TextField(controller:e['min'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Минимум · ₸')),
+      ]),
+      Align(alignment:Alignment.centerRight,child:FilledButton.tonal(onPressed:()=>saveTariff(row),child:const Text('Сохранить тариф'))),
+    ])));
+  }
+  @override Widget build(BuildContext c)=>ListView(padding:const EdgeInsets.all(18),children:[
+    head('Тарифы','Единый каталог · 11 услуг · PIN владельца'),
+    if(!open)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
+      TextField(controller:pin,obscureText:true,decoration:const InputDecoration(labelText:'PIN владельца')),
+      FilledButton(onPressed:busy?null:verify,child:Text(busy?'Проверка…':'Разблокировать')),
+    ]))) else ...[
+      sec('Все тарифы · подача / километр / минимум / доступность'),
+      ...tariffRows.map(tariffCard),
+      sec('Комиссия и баланс парка'),
+      field('Комиссия (%)','commission_percent'),
+      field('Минимальный баланс для выхода на линию · ₸','minimum_driver_balance_kzt'),
+      FilledButton(onPressed:saveSettings,child:const Text('Сохранить настройки парка')),
+      TextButton(onPressed:changePin,child:const Text('Сменить PIN владельца')),
+    ],
+  ]);
 }
+class DemandAnnouncementsPage extends StatefulWidget{const DemandAnnouncementsPage({super.key});@override State<DemandAnnouncementsPage>createState()=>_DemandAnnouncementsPageState();}
+class _DemandAnnouncementsPageState extends State<DemandAnnouncementsPage>{
+  final multiplier=TextEditingController(text:'1.0'),bonus=TextEditingController(text:'0'),label=TextEditingController(text:'Обычный спрос');
+  final title=TextEditingController(),body=TextEditingController();
+  String audience='all';bool enabled=false,busy=false;
+  @override void initState(){super.initState();load();}
+  @override void dispose(){multiplier.dispose();bonus.dispose();label.dispose();title.dispose();body.dispose();super.dispose();}
+  Future<void>load()async{try{final r=await db.rpc('taxi_user_get_demand') as Map;if(mounted)setState((){multiplier.text=(r['surge_multiplier']??1).toString();bonus.text=(r['surge_bonus']??0).toString();label.text=(r['surge_label']??'Обычный спрос').toString();enabled=double.tryParse(multiplier.text)!>1||int.tryParse(bonus.text)!>0;});}catch(e){if(mounted)sayOwnerError(context,e);}}
+  Future<void>saveDemand()async{final pin=await askOwnerPin(context);if(pin==null)return;try{await db.rpc('taxi_owner_set_demand',params:{'p_pin':pin,'p_surge_multiplier':double.parse(multiplier.text),'p_surge_bonus':int.parse(bonus.text),'p_surge_label':label.text});if(mounted)say(context,'Повышенный спрос обновлён');}catch(e){if(mounted)sayOwnerError(context,e);}}
+  Future<void>sendAnnouncement()async{final pin=await askOwnerPin(context);if(pin==null)return;try{await db.rpc('taxi_owner_send_announcement',params:{'p_pin':pin,'p_audience':audience,'p_title':title.text,'p_body':body.text});title.clear();body.clear();if(mounted)say(context,'Объявление отправлено');}catch(e){if(mounted)sayOwnerError(context,e);}}
+  @override Widget build(BuildContext c)=>ListView(padding:const EdgeInsets.all(18),children:[
+    head('Спрос и рассылки','Управление спросом и объявлениями парка'),
+    sec('Повышенный спрос · погода / час пик'),
+    SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Повышенный спрос'),subtitle:Text(enabled?'Активен':'Обычный режим'),value:enabled,onChanged:(v){setState((){enabled=v;if(!v){multiplier.text='1.0';bonus.text='0';label.text='Обычный спрос';}else{if(double.tryParse(multiplier.text)!<=1)multiplier.text='1.25';label.text='Погода / Час пик';}});}),
+    TextField(controller:multiplier,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Множитель тарифа · 1.0–10.0')),
+    TextField(controller:bonus,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Бонус водителю · ₸')),
+    TextField(controller:label,decoration:const InputDecoration(labelText:'Подпись спроса')),
+    FilledButton(onPressed:saveDemand,child:const Text('Сохранить спрос')),
+    sec('Рассылка объявлений'),
+    DropdownButtonFormField<String>(value:audience,decoration:const InputDecoration(labelText:'Получатели'),items:const [
+      DropdownMenuItem(value:'all',child:Text('Всем пользователям')),
+      DropdownMenuItem(value:'drivers',child:Text('Только водителям')),
+      DropdownMenuItem(value:'passengers',child:Text('Только пассажирам')),
+    ],onChanged:(v)=>setState(()=>audience=v??'all')),
+    TextField(controller:title,decoration:const InputDecoration(labelText:'Заголовок')),
+    TextField(controller:body,minLines:3,maxLines:6,decoration:const InputDecoration(labelText:'Текст объявления')),
+    FilledButton.icon(onPressed:sendAnnouncement,icon:const Icon(Icons.send),label:const Text('Отправить объявление')),
+  ]);
+}
+
 class CashSosPage extends StatefulWidget{const CashSosPage({super.key});@override State<CashSosPage>createState()=>_CashSos();}
 class _CashSos extends State<CashSosPage>{String period='День',category='sergek_camera';Map<String,dynamic>report={};List<Map<String,dynamic>>sos=[],points=[];RealtimeChannel?channel;bool busy=true,showMap=false;@override void initState(){super.initState();load();channel=db.channel('owner-sos').onPostgresChanges(event:PostgresChangeEvent.all,schema:'public',table:'taxi_sos_alerts',callback:(_)=>loadSos()).subscribe();}@override void dispose(){if(channel!=null)db.removeChannel(channel!);super.dispose();}
 DateTime get start{final n=DateTime.now();if(period=='Неделя')return DateTime(n.year,n.month,n.day).subtract(Duration(days:n.weekday-1)).toUtc();if(period=='Месяц')return DateTime(n.year,n.month,1).toUtc();return today();}
@@ -130,7 +304,31 @@ Future<bool?> confirmOwnerDelete(BuildContext context,String title)=>showDialog<
 class PassengersPage extends StatefulWidget{const PassengersPage({super.key});@override State<PassengersPage>createState()=>_PassengersPage();}
 class _PassengersPage extends State<PassengersPage>{List<Map<String,dynamic>>rows=[];bool busy=true;@override void initState(){super.initState();load();}Future<void>load()async{try{final r=await db.rpc('taxi_owner_list_passengers');if(mounted)setState(()=>rows=(r as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());}catch(e){if(mounted)sayOwnerError(context,e);}finally{if(mounted)setState(()=>busy=false);}}
 Future<void>del(Map x)async{if(await confirmOwnerDelete(context,'Удалить пассажира?')!=true)return;try{await db.rpc('taxi_owner_delete_passenger',params:{'p_id':x['user_id']});await load();}catch(e){if(mounted)sayOwnerError(context,e);}}
-@override Widget build(BuildContext c)=>RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[head('Пассажиры','Android и iPhone / Web'),if(busy)const LinearProgressIndicator(),...rows.map((x){final phone=(x['phone']??'').toString();return Card(child:ListTile(title:Text((x['name']??'Пассажир').toString()),subtitle:Text('${x['platform']} · Заказов: ${x['orders_count']} · ${phone.isEmpty?'телефон не указан':phone}'),trailing:Wrap(children:[if(phone.isNotEmpty)IconButton(onPressed:()=>launchUrl(Uri(scheme:'tel',path:phone)),icon:const Icon(Icons.call)),IconButton(onPressed:()=>del(x),icon:const Icon(Icons.delete_outline))])));})]));}
+Future<void>access(Map x,bool allowed)async{
+  final pin=await askOwnerPin(context);if(pin==null)return;
+  final reason=allowed?'Доступ открыт':await askAdminReason(context,title:'Причина закрытия доступа');
+  if(!allowed&&reason==null)return;
+  try{await db.rpc('taxi_owner_set_access',params:{'p_pin':pin,'p_target_role':'passenger','p_target_id':x['user_id'],'p_allowed':allowed,'p_reason':reason??'Решение администрации'});await load();}
+  catch(e){if(mounted)sayOwnerError(context,e);}
+}
+Future<void>warn(Map x)async{
+  final reason=await askAdminReason(context,title:'Предупреждение пассажиру');if(reason==null)return;
+  final pin=await askOwnerPin(context);if(pin==null)return;
+  try{await db.rpc('taxi_owner_send_warning',params:{'p_pin':pin,'p_target_role':'passenger','p_target_id':x['user_id'],'p_type':'warning','p_reason':reason});await load();}
+  catch(e){if(mounted)sayOwnerError(context,e);}
+}
+@override Widget build(BuildContext c)=>RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[head('Пассажиры','Android и iPhone / Web'),if(busy)const LinearProgressIndicator(),...rows.map((x){final phone=(x['phone']??'').toString();return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+  Text((x['name']??'Пассажир').toString(),style:const TextStyle(fontWeight:FontWeight.bold)),
+  Text('${x['platform']} · Заказов: ${x['orders_count']} · ${phone.isEmpty?'телефон не указан':phone} · Отмен сегодня: ${x['cancels_today']??0}'),
+  if(x['is_blacklisted']==true)Text('ЧЁРНЫЙ СПИСОК · ${x['blacklist_reason']??''}',style:const TextStyle(color:Colors.red,fontWeight:FontWeight.bold)),
+  Wrap(children:[
+    if(phone.isNotEmpty)IconButton(onPressed:()=>launchUrl(Uri(scheme:'tel',path:phone)),icon:const Icon(Icons.call)),
+    TextButton(onPressed:()=>warn(x),child:const Text('Предупреждение 🟨')),
+    TextButton(onPressed:()=>access(x,false),child:const Text('Закрыть доступ')),
+    TextButton(onPressed:()=>access(x,true),child:const Text('Открыть доступ')),
+    IconButton(onPressed:()=>del(x),icon:const Icon(Icons.delete_outline)),
+  ])
+])));})]));}
 class SupportPage extends StatefulWidget {
   const SupportPage({super.key});
   @override State<SupportPage> createState() => _SupportPage();
