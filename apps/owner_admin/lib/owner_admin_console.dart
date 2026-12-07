@@ -261,7 +261,6 @@ class _Tariffs extends State<TariffsPage>{
       ...tariffRows.map(tariffCard),
       sec('Комиссия и баланс парка'),
       field('Комиссия (%)','commission_percent'),
-      field('Минимальный баланс для выхода на линию · ₸','minimum_driver_balance_kzt'),
       FilledButton(onPressed:saveSettings,child:const Text('Сохранить настройки парка')),
       TextButton(onPressed:changePin,child:const Text('Сменить PIN владельца')),
     ],
