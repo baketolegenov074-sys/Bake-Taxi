@@ -22,6 +22,7 @@ dependencies:
   permission_handler: ^12.0.0
   http: ^1.3.0
   shared_preferences: ^2.5.3
+  flutter_svg: ^2.0.17
 
 dev_dependencies:
   flutter_test:
