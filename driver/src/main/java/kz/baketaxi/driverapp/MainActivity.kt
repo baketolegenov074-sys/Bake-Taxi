@@ -3310,7 +3310,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         if (System.currentTimeMillis() - location.time > 30_000L) return
         val previous = lastGpsLocation
         if (previous != null && location.elapsedRealtimeNanos <= previous.elapsedRealtimeNanos) return
-        roadWarnings.check(location)?.let { showRoadWarning(it) }
+        val manualWarnings = synchronized(manualRoadWarningPoints) { manualRoadWarningPoints.toList() }
+        roadWarnings.check(location, manualWarnings)?.let { showRoadWarning(it) }
         lastGpsLocation = Location(location)
         if (online && !presenceSynced) {
             presenceSynced = true
