@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'owner_admin_documents.dart';
 final db=Supabase.instance.client;
 const ink=Color(0xFF172B3A),muted=Color(0xFF718096),yellow=Color(0xFFFFC928),center=LatLng(42.3417,69.5901);
 String cash(dynamic x)=>((x as num?)?.round()??0).toString()+' ₸';
@@ -52,8 +53,29 @@ Widget sec(String x)=>Padding(padding:const EdgeInsets.only(top:18,bottom:8),chi
 Widget metric(BuildContext c,String x,dynamic y,IconData i)=>SizedBox(width:(MediaQuery.sizeOf(c).width-48)/2,child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(i,color:Colors.orange),Text(y.toString(),style:const TextStyle(fontSize:22,fontWeight:FontWeight.w900)),Text(x,style:const TextStyle(color:muted,fontSize:12))]))));
 String service(dynamic s)=>const {'cityTaxi':'Такси','intercity':'Междугород','parcel':'Доставка','freight':'Грузовой','towTruck':'Эвакуатор','mobileTire':'Шиномонтаж','comfortPlus':'Комфорт+','business':'Комфорт+','Бизнес':'Комфорт+','Посылка':'Доставка'}[s]??s.toString();
 Future<int> fare(LatLng a,LatLng b,String tariff)async{const d=Distance();final km=d.as(LengthUnit.Kilometer,a,b);final mult=tariff=='Комфорт+'?1.5:tariff=='Комфорт'?1.25:1.0;final min=tariff=='Комфорт+'?700:tariff=='Комфорт'?550:450;return (250+km*100*mult).round().clamp(min,1000000).toInt();}
-IconData pIcon(dynamic x)=>const {'sergek_camera':Icons.videocam,'speed_limit_40':Icons.speed,'speed_limit_60':Icons.speed,'pedestrian_crossing':Icons.directions_walk,'speed_bump':Icons.warning_amber}[x]??Icons.place;
-class OwnerMap extends StatelessWidget{const OwnerMap({super.key,required this.layers,this.tap});final List<Widget>layers;final void Function(TapPosition,LatLng)?tap;@override Widget build(BuildContext c)=>ClipRRect(borderRadius:BorderRadius.circular(18),child:FlutterMap(options:MapOptions(initialCenter:center,initialZoom:12.5,onTap:tap),children:[TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',userAgentPackageName:'kz.baketaxi.owneradmin'),...layers]));}
+const mapPointLabels = <String,String>{
+  'speed_camera':'Камера «Сергек»','sergek_camera':'Камера «Сергек»',
+  'speed_limit_40':'Ограничение 40 км/ч','speed_limit_60':'Ограничение 60 км/ч',
+  'crosswalk':'Пешеходный переход','pedestrian_crossing':'Пешеходный переход',
+  'traffic_light':'Светофор','speed_bump':'Лежачий полицейский',
+  'police':'Пост ДПС','road_works':'Дорожные работы','no_turn':'Запрещённый поворот',
+};
+IconData pIcon(dynamic x)=>const {
+  'speed_camera':Icons.videocam_rounded,'sergek_camera':Icons.videocam_rounded,
+  'speed_limit_40':Icons.speed_rounded,'speed_limit_60':Icons.speed_rounded,
+  'crosswalk':Icons.directions_walk_rounded,'pedestrian_crossing':Icons.directions_walk_rounded,
+  'traffic_light':Icons.traffic_rounded,'speed_bump':Icons.warning_amber_rounded,
+  'police':Icons.local_police_rounded,'road_works':Icons.construction_rounded,
+  'no_turn':Icons.turn_right_rounded,
+}[x]??Icons.place_rounded;
+Color pColor(dynamic x)=>const {
+  'speed_camera':Colors.red,'sergek_camera':Colors.red,
+  'speed_limit_40':Colors.deepOrange,'speed_limit_60':Colors.deepOrange,
+  'crosswalk':Colors.blue,'pedestrian_crossing':Colors.blue,
+  'traffic_light':Colors.amber,'speed_bump':Colors.purple,
+  'police':Colors.indigo,'road_works':Colors.orange,'no_turn':Colors.redAccent,
+}[x]??Colors.blueGrey;
+class OwnerMap extends StatelessWidget{const OwnerMap({super.key,required this.layers,this.tap,this.initialCenter=center,this.initialZoom=12.5});final List<Widget>layers;final void Function(TapPosition,LatLng)?tap;final LatLng initialCenter;final double initialZoom;@override Widget build(BuildContext c)=>ClipRRect(borderRadius:BorderRadius.circular(18),child:FlutterMap(options:MapOptions(initialCenter:initialCenter,initialZoom:initialZoom,onTap:tap),children:[TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',userAgentPackageName:'kz.baketaxi.owneradmin'),...layers]));}
 
 class OverviewPage extends StatefulWidget{const OverviewPage({super.key});@override State<OverviewPage>createState()=>_Overview();}
 class _Overview extends State<OverviewPage>{Timer?t;Map<String,dynamic>s={};List<Map<String,dynamic>>d=[],recentOrders=[];bool busy=false;@override void initState(){super.initState();load();t=Timer.periodic(const Duration(seconds:5),(_)=>load());}@override void dispose(){t?.cancel();super.dispose();}
@@ -76,7 +98,74 @@ LayoutBuilder(builder:(context,box){
   ]));
   return Column(children:[SizedBox(height:300,child:map),const SizedBox(height:8),Text('Лента заказов · ${recentOrders.length}',style:const TextStyle(fontWeight:FontWeight.w900)),SizedBox(height:260,child:feed)]);
 }),
-FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:yellow,foregroundColor:ink),onPressed:newOrder,icon:const Icon(Icons.add),label:const Text('Создать заказ по телефону'))]));}}
+FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:yellow,foregroundColor:ink),onPressed:newOrder,icon:const Icon(Icons.add),label:const Text('Создать заказ по телефону')),
+const SizedBox(height:12),sec('Разделы кабинета'),const OwnerQuickTiles()
+]));}}
+
+class OwnerQuickTiles extends StatefulWidget{const OwnerQuickTiles({super.key});@override State<OwnerQuickTiles>createState()=>_OwnerQuickTilesState();}
+class _OwnerQuickTilesState extends State<OwnerQuickTiles>{
+  Map<String,int> counts={};bool loading=true;
+  @override void initState(){super.initState();load();}
+  Future<void>load()async{try{
+    final r=await Future.wait<dynamic>(<Future<dynamic>>[
+      db.rpc('taxi_owner_list_driver_documents'),
+      db.from('taxi_map_points').select('id').eq('status','pending'),
+      db.rpc('taxi_owner_list_drivers'),
+      db.rpc('taxi_owner_list_passengers'),
+      db.from('taxi_orders').select('id').inFilter('status',['searching','accepted','driverArriving','inProgress']),
+    ]);
+    if(mounted)setState(()=>counts={
+      'docs':(r[0] as List).where((x)=>(x as Map)['verification_status']=='pending').length,
+      'points':(r[1] as List).length,'drivers':(r[2] as List).length,
+      'passengers':(r[3] as List).length,'orders':(r[4] as List).length,
+    });
+  }catch(_){ }finally{if(mounted)setState(()=>loading=false);}}
+  void open(BuildContext c,String title,Widget page)=>Navigator.of(c).push(MaterialPageRoute(builder:(_)=>OwnerSectionScaffold(title:title,child:page)));
+  @override Widget build(BuildContext c){
+    final items=<({String title,String key,IconData icon,Color color,Widget page})>[
+      (title:'Водители',key:'drivers',icon:Icons.local_taxi,color:Colors.blue,page:const DriversPage()),
+      (title:'Документы (новые)',key:'docs',icon:Icons.fact_check,color:Colors.deepOrange,page:const DriverDocumentsPage()),
+      (title:'Пассажиры',key:'passengers',icon:Icons.people_alt,color:Colors.teal,page:const PassengersPage()),
+      (title:'Заказы',key:'orders',icon:Icons.receipt_long,color:Colors.indigo,page:const OrdersPage()),
+      (title:'Тарифы',key:'',icon:Icons.price_change,color:Colors.purple,page:const TariffsPage()),
+      (title:'Метки и камеры',key:'points',icon:Icons.traffic,color:Colors.red,page:const ModerationPage()),
+      (title:'Поддержка',key:'',icon:Icons.support_agent,color:Colors.cyan,page:const SupportPage()),
+      (title:'Касса и ЧС',key:'',icon:Icons.account_balance_wallet,color:Colors.green,page:const CashSosPage()),
+      (title:'Спрос и рассылки',key:'',icon:Icons.campaign,color:Colors.amber,page:const DemandAnnouncementsPage()),
+    ];
+    return LayoutBuilder(builder:(context,box){
+      final columns=(box.maxWidth/165).floor().clamp(2,5);
+      return GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
+        itemCount:items.length,gridDelegate:SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount:columns,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:1.05),
+        itemBuilder:(context,index){final item=items[index];final count=counts[item.key]??0;
+          return InkWell(onTap:()=>open(context,item.title,item.page),borderRadius:BorderRadius.circular(20),
+            child:Card(child:Stack(children:[
+              Positioned.fill(child:Padding(padding:const EdgeInsets.all(14),child:Column(
+                crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+                  Container(width:48,height:48,decoration:BoxDecoration(color:item.color.withOpacity(.12),borderRadius:BorderRadius.circular(15)),
+                    child:Icon(item.icon,color:item.color,size:28)),
+                  Text(item.title,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:14)),
+                ]))),
+              if(count>0)Positioned(right:8,top:8,child:Container(
+                padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),
+                decoration:const BoxDecoration(color:Colors.red,shape:BoxShape.circle),
+                child:Text(count>99?'99+':count.toString(),style:const TextStyle(color:Colors.white,fontSize:11,fontWeight:FontWeight.w900)))),
+            ])));
+        });
+    });
+  }
+}
+class OwnerSectionScaffold extends StatelessWidget{
+  const OwnerSectionScaffold({super.key,required this.title,required this.child});
+  final String title;final Widget child;
+  @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(
+    leading:IconButton(icon:const Icon(Icons.arrow_back),tooltip:'Назад',onPressed:()=>Navigator.of(c).maybePop()),
+    title:Text(title,style:const TextStyle(fontWeight:FontWeight.w800))),
+    body:SafeArea(child:child));
+}
+
+class DriversPage
 
 class DriversPage extends StatefulWidget{const DriversPage({super.key});@override State<DriversPage>createState()=>_Drivers();}
 class _Drivers extends State<DriversPage>{List<Map<String,dynamic>>rows=[];String filter='Все';bool busy=true;RealtimeChannel? channel;@override void initState(){super.initState();load();channel=db.channel('owner-drivers').onPostgresChanges(event:PostgresChangeEvent.all,schema:'public',table:'taxi_drivers',callback:(_)=>load()).subscribe();}@override void dispose(){if(channel!=null)db.removeChannel(channel!);super.dispose();}Future<void>load()async{try{final r=await db.rpc('taxi_owner_list_drivers');if(mounted)setState(()=>rows=(r as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());}catch(e){if(mounted)reportBackgroundError(context,e,'список водителей');}finally{if(mounted)setState(()=>busy=false);}}
@@ -301,19 +390,86 @@ class _CashSos extends State<CashSosPage>{String period='День',category='ser
 DateTime get start{final n=DateTime.now();if(period=='Неделя')return DateTime(n.year,n.month,n.day).subtract(Duration(days:n.weekday-1)).toUtc();if(period=='Месяц')return DateTime(n.year,n.month,1).toUtc();return today();}
 Future<void>load()async{try{final reportResult=await db.rpc('taxi_owner_financial_report',params:{'p_period_start':start.toIso8601String()});final sosResult=await db.from('taxi_sos_alerts').select().order('created_at',ascending:false).limit(50);final pointsResult=await db.from('taxi_map_points').select().order('created_at',ascending:false);if(mounted){setState((){report=Map<String,dynamic>.from(reportResult as Map);sos=List<Map<String,dynamic>>.from(sosResult as List);points=List<Map<String,dynamic>>.from(pointsResult as List);});}}catch(e){if(mounted)sayOwnerError(context,e);}finally{if(mounted)setState(()=>busy=false);}}
 Future<void>loadSos()async{try{final r=await db.from('taxi_sos_alerts').select().order('created_at',ascending:false).limit(50);if(mounted)setState(()=>sos=List<Map<String,dynamic>>.from(r));}catch(e){if(mounted)reportBackgroundError(context,e,'SOS');}}
-Future<void>add(LatLng p)async{try{await db.rpc('taxi_owner_add_map_point',params:{'p_category':category,'p_title':category,'p_latitude':p.latitude,'p_longitude':p.longitude});await load();}catch(e){sayOwnerError(context,e);}}
-Future<void>del(String id)async{try{await db.rpc('taxi_owner_delete_map_point',params:{'p_point_id':id});await load();}catch(e){sayOwnerError(context,e);}}
+Future<void>add(LatLng p)async{final pin=await askOwnerPin(context);if(pin==null)return;try{await db.rpc('taxi_owner_add_map_point',params:{'p_pin':pin,'p_category':category,'p_title':mapPointLabels[category]??category,'p_latitude':p.latitude,'p_longitude':p.longitude});await load();if(mounted)say(context,'Метка опубликована в DriverTaxi');}catch(e){sayOwnerError(context,e);}}
+Future<void>del(String id)async{final pin=await askOwnerPin(context);if(pin==null)return;try{await db.rpc('taxi_owner_delete_map_point',params:{'p_pin':pin,'p_point_id':id});await load();}catch(e){sayOwnerError(context,e);}}
 Future<void>resolve(String id)async{await db.rpc('taxi_owner_resolve_sos',params:{'p_alert_id':id});await loadSos();}
 @override Widget build(BuildContext c){final markers=points.map((p)=>Marker(point:LatLng((p['latitude'] as num).toDouble(),(p['longitude'] as num).toDouble()),width:42,height:42,child:GestureDetector(onTap:()=>del(p['id'].toString()),child:Icon(pIcon(p['category']),color:Colors.deepOrange,size:30)))).toList();return RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(18),children:[head('Касса / SOS','Финансы и безопасность'),sec('Финансовый отчёт'),Wrap(children:['День','Неделя','Месяц'].map((x)=>ChoiceChip(label:Text(x),selected:period==x,onSelected:(_){setState(()=>period=x);load();})).toList()),if(busy)const LinearProgressIndicator(),Wrap(spacing:8,runSpacing:8,children:[metric(c,'Завершено',report['completed_orders']??0,Icons.receipt),metric(c,'Выручка',cash(report['revenue_kzt']),Icons.payments),metric(c,'Комиссия парка',cash(report['commission_kzt']),Icons.account_balance_wallet)]),sec('SOS · реальное время'),...sos.map((x)=>Card(child:ListTile(leading:const Icon(Icons.sos,color:Colors.red),title:Text('Водитель '+x['driver_id'].toString()),subtitle:Text((x['message']??'SOS').toString()),trailing:x['status']=='new'?IconButton(onPressed:()=>resolve(x['id'].toString()),icon:const Icon(Icons.check)):const Text('Закрыт')))),sec('Камеры и знаки'),SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Слой камер и знаков'),value:showMap,onChanged:(v)=>setState(()=>showMap=v)),if(showMap)...[DropdownButtonFormField<String>(value:category,items:const [DropdownMenuItem(value:'sergek_camera',child:Text('Камера Сергек')),DropdownMenuItem(value:'speed_limit_40',child:Text('Знак 40')),DropdownMenuItem(value:'speed_limit_60',child:Text('Знак 60')),DropdownMenuItem(value:'pedestrian_crossing',child:Text('Пешеходный переход')),DropdownMenuItem(value:'speed_bump',child:Text('Лежачий полицейский'))],onChanged:(v)=>setState(()=>category=v??category)),const Text('Нажмите карту для добавления, значок — для удаления.',style:TextStyle(color:muted)),SizedBox(height:330,child:OwnerMap(tap:(_,p)=>add(p),layers:[MarkerLayer(markers:markers)])),Text('Точек в базе: '+points.length.toString())]]));}}
 
 
 class ModerationPage extends StatefulWidget{const ModerationPage({super.key});@override State<ModerationPage>createState()=>_ModerationPage();}
-class _ModerationPage extends State<ModerationPage>{List<Map<String,dynamic>>points=[],reports=[];bool busy=true;@override void initState(){super.initState();load();}
-Future<void>load()async{try{final a=await db.from('taxi_map_points').select().order('created_at',ascending:false);final b=await db.from('road_reports').select().order('created_at',ascending:false);if(mounted)setState((){points=List<Map<String,dynamic>>.from(a as List);reports=List<Map<String,dynamic>>.from(b as List);});}catch(e){if(mounted)sayOwnerError(context,e);}finally{if(mounted)setState(()=>busy=false);}}
-Future<void>reviewPoint(Map x,String status)async{try{await db.rpc('taxi_owner_review_map_point',params:{'p_id':x['id'],'p_status':status});await load();}catch(e){if(mounted)sayOwnerError(context,e);}}
-Future<void>deletePoint(Map x)async{if(await confirmOwnerDelete(context,'Удалить метку?')!=true)return;try{await db.from('taxi_map_points').delete().eq('id',x['id']);await load();}catch(e){if(mounted)sayOwnerError(context,e);}}
-Future<void>reviewReport(Map x,String status)async{try{await db.rpc('taxi_owner_review_road_report',params:{'p_id':x['id'],'p_status':status});await load();}catch(e){if(mounted)sayOwnerError(context,e);}}
-@override Widget build(BuildContext c)=>RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[head('Модерация','Камеры «Сергек» и дорожные метки'),if(busy)const LinearProgressIndicator(),sec('Метки карты'),...points.map((x)=>Card(child:ListTile(title:Text((x['title']??x['category']??'Метка').toString()),subtitle:Text('${x['status']} · ${x['latitude']}, ${x['longitude']}'),trailing:Wrap(children:[if(x['status']=='pending')IconButton(onPressed:()=>reviewPoint(x,'approved'),icon:const Icon(Icons.check,color:Colors.green)),IconButton(onPressed:()=>deletePoint(x),icon:const Icon(Icons.delete_outline))])))),sec('Дорожные сообщения'),...reports.map((x)=>Card(child:ListTile(title:Text((x['title']??x['type']??'Сообщение').toString()),subtitle:Text('${x['moderation_status']??x['status']} · ${x['address']??''}'),trailing:Wrap(children:[if((x['moderation_status']??'pending')=='pending')IconButton(onPressed:()=>reviewReport(x,'approved'),icon:const Icon(Icons.check,color:Colors.green)),IconButton(onPressed:()=>reviewReport(x,'rejected'),icon:const Icon(Icons.close,color:Colors.red))]))))]));}
+class _ModerationPage extends State<ModerationPage>{
+  List<Map<String,dynamic>>points=[],reports=[];bool busy=true;
+  @override void initState(){super.initState();load();}
+  Future<void>load()async{try{
+    final a=await db.from('taxi_map_points').select().order('created_at',ascending:false);
+    final b=await db.from('road_reports').select().order('created_at',ascending:false);
+    if(mounted)setState((){points=List<Map<String,dynamic>>.from(a as List);reports=List<Map<String,dynamic>>.from(b as List);});
+  }catch(e){if(mounted)sayOwnerError(context,e);}finally{if(mounted)setState(()=>busy=false);}}
+  Future<void>reviewPoint(Map x,String status)async{
+    final pin=await askOwnerPin(context);if(pin==null)return;
+    try{await db.rpc('taxi_owner_review_map_point',params:{'p_pin':pin,'p_id':x['id'],'p_status':status});await load();}
+    catch(e){if(mounted)sayOwnerError(context,e);}
+  }
+  Future<void>deletePoint(Map x)async{
+    if(await confirmOwnerDelete(context,'Удалить дорожную метку или камеру?')!=true)return;
+    final pin=await askOwnerPin(context);if(pin==null)return;
+    try{await db.rpc('taxi_owner_delete_map_point',params:{'p_pin':pin,'p_point_id':x['id']});await load();}
+    catch(e){if(mounted)sayOwnerError(context,e);}
+  }
+  void showPoint(Map x){
+    final point=LatLng((x['latitude'] as num).toDouble(),(x['longitude'] as num).toDouble());
+    showDialog<void>(context:context,builder:(c)=>AlertDialog(
+      title:Text(mapPointLabels[x['category']]??(x['title']??'Дорожный объект').toString()),
+      content:SizedBox(width:560,height:420,child:Column(children:[
+        Expanded(child:OwnerMap(initialCenter:point,initialZoom:16,layers:[MarkerLayer(markers:[
+          Marker(point:point,width:52,height:52,child:Icon(pIcon(x['category']),color:pColor(x['category']),size:42)),
+        ])])),
+        const SizedBox(height:8),
+        Text('${point.latitude.toStringAsFixed(6)}, ${point.longitude.toStringAsFixed(6)}'),
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Закрыть'))],
+    ));
+  }
+  Future<void>reviewReport(Map x,String status)async{try{await db.rpc('taxi_owner_review_road_report',params:{'p_id':x['id'],'p_status':status});await load();}catch(e){if(mounted)sayOwnerError(context,e);}}
+  Widget pointCard(Map x){
+    final category=(x['category']??'').toString();
+    final pending=x['status']=='pending';
+    final point=LatLng((x['latitude'] as num).toDouble(),(x['longitude'] as num).toDouble());
+    return Card(child:Padding(padding:const EdgeInsets.all(12),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Container(width:58,height:58,decoration:BoxDecoration(color:pColor(category).withOpacity(.12),borderRadius:BorderRadius.circular(16)),
+        child:Icon(pIcon(category),color:pColor(category),size:34)),
+      const SizedBox(width:12),
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(mapPointLabels[category]??(x['title']??category).toString(),style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15)),
+        Text('${point.latitude.toStringAsFixed(6)}, ${point.longitude.toStringAsFixed(6)}',style:const TextStyle(color:muted,fontSize:12)),
+        const SizedBox(height:4),
+        Wrap(spacing:6,runSpacing:4,children:[
+          Chip(label:Text(pending?'Новая':x['status']=='approved'?'Одобрена':'Отклонена'),
+            backgroundColor:pending?const Color(0xFFFFE0E0):const Color(0xFFE8F5E9')),
+          TextButton.icon(onPressed:()=>showPoint(x),icon:const Icon(Icons.map_outlined),label:const Text('На карте')),
+          if(pending)TextButton.icon(onPressed:()=>reviewPoint(x,'approved'),icon:const Icon(Icons.check_circle,color:Colors.green),label:const Text('Одобрить')),
+          if(pending)TextButton.icon(onPressed:()=>reviewPoint(x,'rejected'),icon:const Icon(Icons.close,color:Colors.red),label:const Text('Отклонить')),
+          IconButton(tooltip:'Удалить',onPressed:()=>deletePoint(x),icon:const Icon(Icons.delete_outline,color:Colors.red)),
+        ]),
+      ])),
+    ])));
+  }
+  @override Widget build(BuildContext c)=>RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
+    head('Метки и камеры','Проверка дорожных объектов · опубликованные точки сразу видны водителям'),
+    if(busy)const LinearProgressIndicator(),
+    sec('Метки карты · ${points.length}'),
+    ...points.map(pointCard),
+    sec('Дорожные сообщения'),
+    ...reports.map((x)=>Card(child:ListTile(
+      title:Text((x['title']??x['type']??'Сообщение').toString()),
+      subtitle:Text('${x['moderation_status']??x['status']} · ${x['address']??''}'),
+      trailing:Wrap(children:[
+        if((x['moderation_status']??'pending')=='pending')IconButton(onPressed:()=>reviewReport(x,'approved'),icon:const Icon(Icons.check,color:Colors.green)),
+        IconButton(onPressed:()=>reviewReport(x,'rejected'),icon:const Icon(Icons.close,color:Colors.red)),
+      ]),
+    ))),
+  ]));
+}
 Future<bool?> confirmOwnerDelete(BuildContext context,String title)=>showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text(title),content:const Text('Действие нельзя отменить.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Отмена')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Удалить'))]));
 class PassengersPage extends StatefulWidget{const PassengersPage({super.key});@override State<PassengersPage>createState()=>_PassengersPage();}
 class _PassengersPage extends State<PassengersPage>{List<Map<String,dynamic>>rows=[];bool busy=true;@override void initState(){super.initState();load();}Future<void>load()async{try{final r=await db.rpc('taxi_owner_list_passengers');if(mounted)setState(()=>rows=(r as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());}catch(e){if(mounted)sayOwnerError(context,e);}finally{if(mounted)setState(()=>busy=false);}}
