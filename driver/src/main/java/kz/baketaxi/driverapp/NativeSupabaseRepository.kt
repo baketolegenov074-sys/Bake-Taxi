@@ -1,6 +1,7 @@
 package kz.baketaxi.driverapp
 
 import android.content.Context
+import android.net.Uri
 import android.content.SharedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -70,16 +71,24 @@ class NativeSupabaseRepository(private val context: Context) {
         location: android.location.Location? = null
     ) = withContext(Dispatchers.IO) {
         val id = ensureAnonymousSession()
-        val query = "/rest/v1/taxi_drivers?user_id=eq.$id&select=user_id,approval_status"
+        val query = "/rest/v1/taxi_drivers?user_id=eq.$id&select=user_id,approval_status,verification_status,is_blocked"
         val existing = JSONArray(execute(authRequest(query).get().build()))
         val serviceArray = JSONArray(services.toList())
+        if (isOnline) {
+            val driver = if (existing.length() > 0) existing.getJSONObject(0) else null
+            if (driver == null || driver.optString("verification_status") != "approved" ||
+                driver.optString("approval_status") != "approved" || driver.optBoolean("is_blocked", false)) {
+                throw IOException("Документы не одобрены. Загрузите комплект документов и дождитесь проверки владельца Bake Taxi.")
+            }
+        }
 
         // Keep the existing driver registration path, but let the server RPC
         // own online state and coordinates instead of writing them directly.
         if (existing.length() == 0) {
             val payload = JSONObject()
                 .put("user_id", id)
-                .put("approval_status", "approved")
+                .put("approval_status", "pending")
+                .put("verification_status", "draft")
                 .put("is_online", false)
                 .put("services", serviceArray)
             execute(authRequest("/rest/v1/taxi_drivers")
@@ -189,6 +198,37 @@ class NativeSupabaseRepository(private val context: Context) {
         }
     }
 
+    suspend fun driverVerificationInfo(): JSONObject = withContext(Dispatchers.IO) {
+        val id = ensureAnonymousSession()
+        val path = "/rest/v1/taxi_drivers?user_id=eq.$id&select=verification_status,rejection_reason,driver_license_front_url,driver_license_back_url,car_reg_front_url,car_reg_back_url,car_photo_url&limit=1"
+        val rows = JSONArray(execute(authRequest(path).get().build()))
+        if (rows.length() == 0) JSONObject().put("verification_status", "draft")
+        else rows.getJSONObject(0)
+    }
+
+    suspend fun uploadDriverDocument(slot: String, bytes: ByteArray, mimeType: String): String = withContext(Dispatchers.IO) {
+        val id = ensureAnonymousSession()
+        val ext = when (mimeType.lowercase()) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
+        val path = id + "/" + slot + "_" + System.currentTimeMillis() + "." + ext
+        val request = authRequest("/storage/v1/object/driver-docs/" + path)
+            .header("Content-Type", mimeType).header("x-upsert", "false")
+            .post(bytes.toRequestBody(mimeType.toMediaType())).build()
+        execute(request)
+        path
+    }
+
+    suspend fun submitDriverDocuments(paths: JSONObject): String = withContext(Dispatchers.IO) {
+        ensureAnonymousSession()
+        val payload = JSONObject()
+            .put("p_driver_license_front_url", paths.optString("driver_license_front_url"))
+            .put("p_driver_license_back_url", paths.optString("driver_license_back_url"))
+            .put("p_car_reg_front_url", paths.optString("car_reg_front_url"))
+            .put("p_car_reg_back_url", paths.optString("car_reg_back_url"))
+            .put("p_car_photo_url", paths.optString("car_photo_url"))
+        val response = execute(authRequest("/rest/v1/rpc/taxi_driver_submit_documents")
+            .post(payload.toString().toRequestBody(JSON)).build())
+        response.trim().trim('"').ifBlank { "pending" }
+    }
     suspend fun syncLocalDriverProfile() = withContext(Dispatchers.IO) {
         val local = localDriverProfile()
         val values = listOf("driver_name", "driver_phone", "vehicle_make", "vehicle_color", "vehicle_plate")
