@@ -205,6 +205,37 @@ class NativeSupabaseRepository(private val context: Context) {
         JSONArray(execute(authRequest(path).get().build()))
     }
 
+    suspend fun submitSupportTicket(name: String, phone: String, message: String): String = withContext(Dispatchers.IO) {
+        ensureAnonymousSession()
+        val text = message.trim()
+        if (text.isEmpty() || text.length > 4000) throw IOException("Сообщение должно содержать от 1 до 4000 символов")
+        val payload = JSONObject()
+            .put("p_sender_role", "driver")
+            .put("p_sender_name", name.trim())
+            .put("p_sender_phone", phone.trim())
+            .put("p_message", text)
+        val response = execute(authRequest("/rest/v1/rpc/taxi_submit_support_ticket")
+            .post(payload.toString().toRequestBody(JSON)).build())
+        response.trim().trim('"')
+    }
+
+    suspend fun submitDriverMapPoint(category: String, title: String, latitude: Double, longitude: Double): String = withContext(Dispatchers.IO) {
+        ensureAnonymousSession()
+        val payload = JSONObject()
+            .put("p_category", category)
+            .put("p_title", title)
+            .put("p_latitude", latitude)
+            .put("p_longitude", longitude)
+        execute(authRequest("/rest/v1/rpc/taxi_submit_driver_map_point")
+            .post(payload.toString().toRequestBody(JSON)).build()).trim().trim('"')
+    }
+
+    suspend fun fetchApprovedMapPoints(): JSONArray = withContext(Dispatchers.IO) {
+        ensureAnonymousSession()
+        val path = "/rest/v1/taxi_map_points?status=eq.approved&select=id,category,title,latitude,longitude&limit=2000"
+        JSONArray(execute(authRequest(path).get().build()))
+    }
+
     suspend fun sendOrderMessage(orderId: String, body: String): JSONObject = withContext(Dispatchers.IO) {
         val sender = ensureAnonymousSession()
         val message = body.trim()
