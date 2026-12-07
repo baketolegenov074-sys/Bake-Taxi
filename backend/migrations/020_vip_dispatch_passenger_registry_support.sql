@@ -283,7 +283,7 @@ begin
   select jsonb_build_object(
     'user_id',d.user_id,'approval_status',d.approval_status,'services',d.services,
     'is_online',d.is_online,'is_blocked',d.is_blocked,'vip_priority',d.vip_priority,
-    'balance_kzt',d.balance_kzt,
+    'balance_kzt',d.balance_kzt,'priority_score',d.priority_score,'cancels_today',d.cancels_today,
     'driver_name',coalesce(d.driver_name,u.raw_user_meta_data->>'full_name',u.raw_user_meta_data->>'name'),
     'driver_phone',coalesce(d.driver_phone,u.phone,u.raw_user_meta_data->>'phone'),
     'vehicle_make',coalesce(d.vehicle_make,u.raw_user_meta_data->>'vehicle_make'),
