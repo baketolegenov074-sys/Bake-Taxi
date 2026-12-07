@@ -166,6 +166,15 @@ class OwnerSectionScaffold extends StatelessWidget{
 
 class DriversPage extends StatefulWidget{const DriversPage({super.key});@override State<DriversPage>createState()=>_Drivers();}
 class _Drivers extends State<DriversPage>{List<Map<String,dynamic>>rows=[];String filter='Все';bool busy=true;RealtimeChannel? channel;@override void initState(){super.initState();load();channel=db.channel('owner-drivers').onPostgresChanges(event:PostgresChangeEvent.all,schema:'public',table:'taxi_drivers',callback:(_)=>load()).subscribe();}@override void dispose(){if(channel!=null)db.removeChannel(channel!);super.dispose();}Future<void>load()async{try{final r=await db.rpc('taxi_owner_list_drivers');if(mounted)setState(()=>rows=(r as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());}catch(e){if(mounted)reportBackgroundError(context,e,'список водителей');}finally{if(mounted)setState(()=>busy=false);}}
+Future<void>setVipPriority(Map d,bool enabled)async{
+  final pin=await askOwnerPin(context);if(pin==null)return;
+  try{
+    await db.rpc('taxi_owner_set_driver_vip',params:{
+      'p_pin':pin,'p_driver_id':d['user_id'],'p_enabled':enabled,
+    });
+    await load();
+  }catch(e){if(mounted)sayOwnerError(context,e);}
+}
 Future<void>docs(Map d)async{final items=d['documents'] as List? ?? [];final photo=(d['driver_photo_url']??'').toString();await showModalBottomSheet<void>(context:context,showDragHandle:true,builder:(c)=>ListView(shrinkWrap:true,padding:const EdgeInsets.all(16),children:[Text('Документы · '+(d['driver_name']??'Водитель').toString(),style:const TextStyle(fontSize:19,fontWeight:FontWeight.bold)),if(photo.isNotEmpty)Image.network(photo,height:180,fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Text('Фото недоступно')),if(items.isEmpty)const Text('Документы не приложены'),...items.map((x){final v=x is Map?(x['url']??x['path']??x['name']??jsonEncode(x)).toString():x.toString();return ListTile(title:Text(v),onTap:()=>launchUrl(Uri.tryParse(v)??Uri(),mode:LaunchMode.externalApplication));})]));}
 Future<void>balance(Map d,bool add)=>adjust(d,add);
 Future<void>block(Map d,bool allowed)async{
@@ -208,6 +217,14 @@ Widget driverCard(Map d){
     Text((d['driver_phone']??'—').toString()+' · '+(d['vehicle_make']??'—').toString()+' · '+(d['vehicle_color']??'').toString()+' · '+(d['vehicle_plate']??'—').toString()),
     Text('Категории: '+categories),
     Text('Баланс: '+cash(d['balance_kzt'])+' · Приоритет: ${d['priority_score']??0} · Отмен сегодня: ${d['cancels_today']??0}'),
+    SwitchListTile(
+      contentPadding:EdgeInsets.zero,
+      title:const Text('VIP-приоритет · 1-я очередь заказов',style:TextStyle(fontWeight:FontWeight.w900,color:Color(0xFF9A6500))),
+      subtitle:const Text('Эксклюзивное предложение на 10 секунд'),
+      activeColor:Colors.amber.shade800,
+      value:d['vip_priority']==true,
+      onChanged:(value)=>setVipPriority(d,value),
+    ),
     Wrap(children:[
       if(!approved) TextButton(onPressed:()=>approve(d,'approved'),child:const Text('Одобрить')),
       if(d['approval_status']=='pending') TextButton(onPressed:()=>approve(d,'rejected'),child:const Text('Отклонить')),
