@@ -3486,8 +3486,42 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun loadRoadWarningData() {
+        // Local legacy submissions may have been pending; never display them as approved.
+        synchronized(manualRoadWarningPoints) { manualRoadWarningPoints.clear() }
         renderRoadWarningPoints(roadWarnings.cachedPoints())
         screenScope.launch {
+            try {
+                val approved = repository.fetchApprovedMapPoints()
+                val serverPoints = buildList {
+                    for (i in 0 until approved.length()) {
+                        val row = approved.optJSONObject(i) ?: continue
+                        val type = when (row.optString("category")) {
+                            "sergek_camera", "camera" -> RoadWarningType.CAMERA
+                            "speed_limit_40", "speed_40" -> RoadWarningType.SPEED_40
+                            "speed_limit_50", "speed_50" -> RoadWarningType.SPEED_50
+                            "speed_limit_60", "speed_60" -> RoadWarningType.SPEED_60
+                            "traffic_signal" -> RoadWarningType.TRAFFIC_SIGNAL
+                            "pedestrian_crossing", "crossing", "speed_bump" -> RoadWarningType.CROSSING
+                            else -> null
+                        } ?: continue
+                        add(RoadWarningPoint(
+                            "server:" + row.optString("id"),
+                            row.optDouble("latitude"),
+                            row.optDouble("longitude"),
+                            type,
+                            row.optString("title").ifBlank { type.name }
+                        ))
+                    }
+                }
+                synchronized(manualRoadWarningPoints) {
+                    manualRoadWarningPoints.clear()
+                    manualRoadWarningPoints.addAll(serverPoints)
+                }
+                renderRoadWarningPoints(roadWarnings.cachedPoints())
+                warningDataStatus?.text = "Одобренных меток: ${serverPoints.size}"
+            } catch (error: Exception) {
+                android.util.Log.w("BAKE_ROAD_WARNINGS", "Approved map points unavailable", error)
+            }
             roadWarnings.loadOnce { points, source ->
                 renderRoadWarningPoints(points)
                 warningDataStatus?.text = "Точек: ${points.size} · $source"
