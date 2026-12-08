@@ -63,6 +63,7 @@ class BakeOrderRequest {
     this.driverLon,
     this.driverBearing,
     this.arrivedAt,
+    this.scheduledAt,
     this.fromCity,
     this.toCity,
     this.bookingMode = 'seats',
@@ -87,6 +88,7 @@ class BakeOrderRequest {
   final double? driverLon;
   final double? driverBearing;
   final DateTime? arrivedAt;
+  final DateTime? scheduledAt;
   final String? fromCity;
   final String? toCity;
   final String bookingMode;
@@ -149,6 +151,7 @@ class BakeOrderRequest {
         if (driverLon != null) 'driverLon': driverLon,
         if (driverBearing != null) 'driverBearing': driverBearing,
         if (arrivedAt != null) 'arrivedAt': arrivedAt!.toUtc().toIso8601String(),
+        if (scheduledAt != null) 'scheduledAt': scheduledAt!.toUtc().toIso8601String(),
         if (fromCity != null) 'fromCity': fromCity,
         if (toCity != null) 'toCity': toCity,
         'bookingMode': bookingMode,
@@ -183,6 +186,7 @@ class BakeOrderRequest {
         driverLon: (json['driverLon'] as num?)?.toDouble(),
         driverBearing: (json['driverBearing'] as num?)?.toDouble(),
         arrivedAt: json['arrivedAt'] == null ? null : DateTime.tryParse(json['arrivedAt'] as String),
+        scheduledAt: json['scheduledAt'] == null ? null : DateTime.tryParse(json['scheduledAt'] as String),
         fromCity: json['fromCity'] as String?,
         toCity: json['toCity'] as String?,
         bookingMode: json['bookingMode'] as String? ?? 'seats',

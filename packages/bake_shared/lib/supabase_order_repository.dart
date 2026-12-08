@@ -33,6 +33,7 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
       'driverLon': row['driver_lon'],
       'driverBearing': row['driver_bearing'],
       'arrivedAt': row['arrived_at'],
+      'scheduledAt': row['scheduled_at'],
       'fromCity': row['from_city'],
       'toCity': row['to_city'],
       'bookingMode': row['booking_mode'],
@@ -56,6 +57,7 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
           'to_city': order.toCity,
           'booking_mode': order.bookingMode,
           'seats_count': order.seatsCount,
+          'scheduled_at': order.scheduledAt?.toUtc().toIso8601String(),
         },
       };
 

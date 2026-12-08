@@ -1728,6 +1728,7 @@ class _IntercityPageState extends State<IntercityPage> {
           destination:BakeGeoPoint(latitude:toPlace.point.latitude,longitude:toPlace.point.longitude,
             address:_orderAddress(destinationCity,toPlace.title)),
           createdAt:DateTime.now(),vehicleClass:'Межгород',
+          scheduledAt:_departureAt?.toUtc(),
           note:[
             _salon ? 'Межгород · весь салон' : 'Межгород · по местам',
             'Отправление: ' + (_departureAt == null ? 'Ближайшее' : _formatDeparture(_departureAt!)),
