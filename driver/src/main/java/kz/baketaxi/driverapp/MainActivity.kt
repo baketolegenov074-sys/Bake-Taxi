@@ -385,7 +385,10 @@ class MainActivity : ComponentActivity(), LocationListener {
                     scheduleCameraFollowReturn()
                 }
             }
-            map?.addOnCameraMoveListener { compassControl?.rotation = -((map?.cameraPosition?.bearing ?: 0.0).toFloat()) }
+            map?.addOnCameraMoveListener {
+                compassControl?.rotation = -((map?.cameraPosition?.bearing ?: 0.0).toFloat())
+                if (!mapEngine.isFollowMode) scheduleCameraFollowReturn()
+            }
             if (!hasCenteredOnGps) {
                 lastGpsLocation?.let { firstFix ->
                     mapEngine.centerOnGps(LatLng(firstFix.latitude, firstFix.longitude))
