@@ -175,6 +175,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private lateinit var repository: NativeSupabaseRepository
     private lateinit var ordersContainer: LinearLayout
     private lateinit var tabContent: LinearLayout
+    private lateinit var intercityFeedContainer: LinearLayout
     private lateinit var tabScrollPanel: android.widget.ScrollView
     private lateinit var bottomPanel: LinearLayout
     private lateinit var activeOrderPanel: LinearLayout
@@ -917,6 +918,8 @@ class MainActivity : ComponentActivity(), LocationListener {
                     setOnClickListener { showIntercityFilters() }
                 }
                 tabContent.addView(filters, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
+                intercityFeedContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                tabContent.addView(intercityFeedContainer)
                 renderIntercityFeed()
                 val refresh = Button(this).apply {
                     text = "Обновить биржу"
@@ -1795,7 +1798,8 @@ class MainActivity : ComponentActivity(), LocationListener {
                     val id = filtered.optJSONObject(i)?.optString("id").orEmpty()
                     if (id.isNotBlank()) ids.add(id)
                 }
-                if (intercityFeedLoaded && notifyNew && intercityTopNotificationsEnabled) {
+                val canShowIntercityOnMain = online && intercityMainOfferEnabled && currentOrderId.isBlank() && incomingOrderId.isBlank()
+                if (intercityFeedLoaded && notifyNew && intercityTopNotificationsEnabled && !canShowIntercityOnMain) {
                     (ids - knownIntercityOrderIds).forEach { id ->
                         val order = (0 until filtered.length()).mapNotNull { filtered.optJSONObject(it) }
                             .firstOrNull { it.optString("id") == id }
@@ -1808,7 +1812,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 intercityOrders = filtered
                 intercityOrderCount = filtered.length()
                 driverTabButtons["intercity"]?.text = "⇄  Межгород · $intercityOrderCount"
-                if (online && intercityMainOfferEnabled && currentOrderId.isBlank() && incomingOrderId.isBlank()) {
+                if (canShowIntercityOnMain) {
                     val first = (0 until filtered.length()).mapNotNull { filtered.optJSONObject(it) }.firstOrNull {
                         val id = it.optString("id")
                         id.isNotBlank() && !skippedOrderIds.contains(id)
@@ -1818,8 +1822,10 @@ class MainActivity : ComponentActivity(), LocationListener {
                 if (selectedDriverTab == "intercity") renderIntercityFeed()
             } catch (_: Exception) {
                 if (selectedDriverTab == "intercity") {
-                    tabContent.removeAllViews()
-                    tabContent.addView(text("Нет соединения с сервером. Проверьте интернет", 13f, muted, false))
+                    if (::intercityFeedContainer.isInitialized) {
+                        intercityFeedContainer.removeAllViews()
+                        intercityFeedContainer.addView(text("Нет соединения с сервером. Проверьте интернет", 13f, muted, false))
+                    }
                 }
             }
         }
@@ -1894,13 +1900,13 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun renderIntercityFeed() {
-        if (!::tabContent.isInitialized || selectedDriverTab != "intercity") return
-        tabContent.removeAllViews()
+        if (!::intercityFeedContainer.isInitialized || selectedDriverTab != "intercity") return
+        intercityFeedContainer.removeAllViews()
         val filters = "Откуда: " + selectedIntercityFrom.ifEmpty { setOf("Все") }.joinToString() +
             " · Куда: " + selectedIntercityTo.ifEmpty { setOf("Все") }.joinToString()
-        tabContent.addView(text(filters, 11f, muted, false).apply { setPadding(0, 0, 0, dp(8)) })
+        intercityFeedContainer.addView(text(filters, 11f, muted, false).apply { setPadding(0, 0, 0, dp(8)) })
         if (intercityOrders.length() == 0) {
-            tabContent.addView(text("Подходящих междугородних заявок пока нет", 14f, muted, false))
+            intercityFeedContainer.addView(text("Подходящих междугородних заявок пока нет", 14f, muted, false))
             return
         }
         for (i in 0 until intercityOrders.length()) {
@@ -1940,7 +1946,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     }
                 }
             })
-            tabContent.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            intercityFeedContainer.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
     }
 
