@@ -2,6 +2,11 @@ name: Bake Taxi - Build 3 APKs
 
 on:
   workflow_dispatch:
+  push:
+    branches: [flutter-migration]
+    paths:
+      - ".github/workflows/build.yml"
+      - "driver/**"
 
 permissions:
   contents: write
@@ -433,7 +438,24 @@ jobs:
 
           build_one apps/passenger client_taxi kz.baketaxi.client "Bake Taxi" ClientTaxi.apk apps/passenger_icon.png
 
-          build_one apps/driver driver_taxi kz.baketaxi.driverapp "Bake Taxi Водитель" DriverTaxi.apk apps/driver_icon.png
+          echo "===== Building native Kotlin DriverTaxi (Flutter driver is not used) ====="
+          gradle -p driver clean assembleRelease
+          mapfile -t native_driver_apks < <(find driver/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print)
+          if [[ "${#native_driver_apks[@]}" -ne 1 ]]; then
+            echo "::error::Expected exactly one native Kotlin driver APK, found ${#native_driver_apks[@]}"
+            printf '%s\n' "${native_driver_apks[@]}"
+            exit 1
+          fi
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -x "$AAPT"
+          DRIVER_APPLICATION_ID="$("$AAPT" dump badging "${native_driver_apks[0]}" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+          if [[ "$DRIVER_APPLICATION_ID" != "kz.baketaxi.driverapp.experimental" ]]; then
+            echo "::error::Unexpected driver applicationId: $DRIVER_APPLICATION_ID"
+            exit 1
+          fi
+          cp "${native_driver_apks[0]}" dist/DriverTaxi.apk
+          test -s dist/DriverTaxi.apk
+          echo "Created native Kotlin dist/DriverTaxi.apk ($DRIVER_APPLICATION_ID)"
 
           build_one apps/owner_admin owner_admin kz.baketaxi.owneradmin "Bake Taxi Админ" OwnerAdmin.apk apps/admin_icon.png
 
