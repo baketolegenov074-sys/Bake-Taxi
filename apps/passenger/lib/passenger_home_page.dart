@@ -689,6 +689,118 @@ class _IntercityPageState extends State<IntercityPage> {
     }
   }
 
+  BakeOrderRequest _intercityOrderFromRow(Map<String,dynamic> row) {
+    final rawStatus=row['status']?.toString()??'searching';
+    final status=switch(rawStatus){
+      'new'=>'searching',
+      'in_progress'=>'inProgress',
+      _=>rawStatus,
+    };
+    return BakeOrderRequest.fromJson({
+      'id':row['id'].toString(),'service':'intercity',
+      'pickup':Map<String,Object?>.from(row['pickup'] as Map),
+      'destination':Map<String,Object?>.from(row['destination'] as Map),
+      'stops':(row['stops'] as List<dynamic>? ?? const [])
+          .map((item)=>Map<String,Object?>.from(item as Map)).toList(growable:false),
+      'createdAt':row['created_at'],'vehicleClass':row['vehicle_class'],
+      'note':row['note'],'passengerId':row['passenger_id'],
+      'passengerName':row['passenger_name'],'passengerPhone':row['passenger_phone'],
+      'status':status,'priceKzt':row['price_kzt'],'boostCount':row['boost_count'],
+      'driverLat':row['driver_lat'],'driverLon':row['driver_lon'],
+      'driverBearing':row['driver_bearing'],'arrivedAt':row['arrived_at'],
+      'fromCity':row['from_city'],'toCity':row['to_city'],
+      'bookingMode':row['booking_mode'],'seatsCount':row['seats_count'],
+    });
+  }
+
+  bool _isActiveIntercity(BakeOrderRequest order) =>
+      order.service==BakeServiceType.intercity &&
+      {
+        BakeOrderStatus.searching,BakeOrderStatus.accepted,
+        BakeOrderStatus.driverArriving,BakeOrderStatus.arrived,
+        BakeOrderStatus.inProgress,
+      }.contains(order.status);
+
+  Future<void> _storeActiveIntercityOrder(BakeOrderRequest order) async {
+    final prefs=await SharedPreferences.getInstance();
+    await prefs.setString('active_order_id',order.id);
+    await prefs.setString('bake_taxi_intercity_order_id',order.id);
+    await prefs.setString(_intercityOrderCacheKey,jsonEncode(order.toJson()));
+  }
+
+  Future<void> _loadActiveIntercityOrder() async {
+    BakeOrderRequest? cached;
+    String? savedId;
+    final prefs=await SharedPreferences.getInstance();
+    savedId=prefs.getString('bake_taxi_intercity_order_id');
+    final rawCache=prefs.getString(_intercityOrderCacheKey);
+    if(rawCache!=null){
+      try{
+        final decoded=Map<String,Object?>.from(jsonDecode(rawCache) as Map);
+        final parsed=BakeOrderRequest.fromJson(decoded);
+        if(_isActiveIntercity(parsed)){cached=parsed;savedId=savedId??parsed.id;}
+      }catch(_){}
+    }
+    BakeOrderRequest? active=cached;
+    try{
+      final userId=await requireBakeUserId();
+      final client=Supabase.instance.client;
+      if(savedId!=null&&savedId.isNotEmpty){
+        final savedRow=await client.from('taxi_orders').select()
+            .eq('id',savedId).eq('passenger_id',userId).maybeSingle();
+        if(savedRow!=null&&savedRow['service']=='intercity'){
+          final candidate=_intercityOrderFromRow(Map<String,dynamic>.from(savedRow));
+          active=_isActiveIntercity(candidate)?candidate:null;
+        }
+      }
+      if(active==null){
+        final row=await client.from('taxi_orders').select()
+            .eq('passenger_id',userId).eq('service','intercity')
+            .inFilter('status',['searching','accepted','driverArriving','arrived','in_progress','inProgress'])
+            .order('created_at',ascending:false).limit(1).maybeSingle();
+        if(row!=null)active=_intercityOrderFromRow(Map<String,dynamic>.from(row));
+      }
+      if(active!=null&&!_isActiveIntercity(active))active=null;
+      if(active==null){
+        await prefs.remove(_intercityOrderCacheKey);
+        await prefs.remove('bake_taxi_intercity_order_id');
+        if(prefs.getString('active_order_id')==savedId)await prefs.remove('active_order_id');
+      }
+    }catch(_){
+      // Offline: retain the last valid locally cached intercity order.
+    }
+    if(!mounted||active==null)return;
+    await _storeActiveIntercityOrder(active);
+    setState((){
+      _activeIntercityOrder=active;
+      _waitingOrderId=active!.id;
+      _waitingStatus=active.status.name;
+      _fromCity.text=_originCity;
+      _toCity.text=_canonicalRouteCity(active.toCity??'')??'';
+      _selectedRouteToCity=_canonicalRouteCity(active.toCity??'');
+      _fromAddress.text=active.pickup.address??'';
+      _toAddress.text=active.destination.address??'';
+      _matchRoute();
+    });
+    _startIntercityStatusTimer();
+  }
+
+  void _startIntercityStatusTimer(){
+    _statusTimer?.cancel();
+    _statusTimer=Timer.periodic(const Duration(seconds:5),(_)=>_refreshOrderStatus());
+  }
+
+  String _formatRoutePrice(int price)=>price.toString().replaceAllMapped(
+      RegExp(r'(\d)(?=(\d{3})+(?!\d))'),(match)=>'${match[1]} ');
+
+  Map<String,dynamic>? _routeForCity(String city){
+    for(final route in _routes){
+      if((route['from_city']?.toString().trim().toLowerCase()??'')==_originCity.toLowerCase()&&
+          (route['to_city']?.toString().trim().toLowerCase()??'')==city.toLowerCase())return route;
+    }
+    return null;
+  }
+
   String _normalizeCity(String value) => value.toLowerCase().replaceAll('ё','е')
       .replaceAll(RegExp(r'^(?:городская\s+администрация|администрация|город|г\.)\s*'),'')
       .replaceAll(RegExp(r'[^a-zа-яәіңғүұқөһ0-9]'),'');
@@ -1043,118 +1155,89 @@ class _IntercityPageState extends State<IntercityPage> {
 
   Future<void> _placeOrder() async {
     _matchRoute();
-    if (_route == null || _price <= 0) {
-      setState(() => _error =
-          'Для этой пары городов нет тарифа. Выберите направление из списка тарифов.');
+    final originCity=_canonicalRouteCity(_fromCity.text)??_originCity;
+    final destinationCity=_selectedRouteToCity??_canonicalRouteCity(_toCity.text)??_cityMentionedIn(_toAddress.text);
+    if(destinationCity==null){
+      setState(()=>_error='Выберите город из направлений или укажите его в адресе');
       return;
     }
-    if (_fromAddress.text.trim().isEmpty ||
-        _toAddress.text.trim().isEmpty) {
-      setState(() => _error =
-          'Укажите точный адрес отправления и адрес назначения.');
+    if(_route==null||_price<=0){
+      setState(()=>_error='Для этой пары городов нет тарифа. Выберите направление из списка тарифов.');
       return;
     }
-    setState(() {
-      _sending = true;
-      _error = null;
-    });
-    try {
-      final fromPlace = await _resolveAddress(
-        _fromAddress.text,
-        _fromCity.text,
-        _fromPoint,
-      );
-      final toPlace = await _resolveAddress(
-        _toAddress.text,
-        _toCity.text,
-        _toPoint,
-      );
-      if (fromPlace == null || toPlace == null) {
-        throw Exception(
-          'Не удалось определить координаты адреса. Выберите подсказку или точку на карте.',
-        );
+    if(_fromAddress.text.trim().isEmpty||_toAddress.text.trim().isEmpty){
+      setState(()=>_error='Укажите точный адрес отправления и адрес назначения.');
+      return;
+    }
+    setState(()=>{_sending=true;_error=null;});
+    try{
+      final fromPlace=await _resolveAddress(_fromAddress.text,originCity,_fromPoint);
+      final toPlace=await _resolveAddress(_toAddress.text,destinationCity,_toPoint);
+      if(fromPlace==null||toPlace==null)throw Exception('Не удалось определить координаты адреса. Выберите подсказку или точку на карте.');
+      final prefs=await SharedPreferences.getInstance();
+      final name=(prefs.getString('bake_passenger_name')??'').trim();
+      final phone=(prefs.getString('bake_passenger_phone')??'').trim();
+      if(name.isEmpty||phone.replaceAll(RegExp('[^0-9]'),'').length<7)throw Exception('Заполните имя и телефон в профиле пассажира.');
+      final client=Supabase.instance.client;
+      final userId=await requireBakeUserId();
+      final staleRows=await client.from('taxi_orders').select('id')
+          .eq('passenger_id',userId).eq('service','intercity').eq('status','searching');
+      for(final stale in (staleRows as List)){
+        final staleId=stale['id']?.toString();
+        if(staleId==null||staleId.isEmpty||staleId==_waitingOrderId)continue;
+        await client.rpc('taxi_update_order_status',params:{'p_order_id':staleId,'p_status':'cancelled'});
       }
-      final prefs = await SharedPreferences.getInstance();
-      final name = (prefs.getString('bake_passenger_name') ?? '').trim();
-      final phone = (prefs.getString('bake_passenger_phone') ?? '').trim();
-      if (name.isEmpty || phone.replaceAll(RegExp('[^0-9]'), '').length < 7) {
-        throw Exception('Заполните имя и телефон в профиле пассажира.');
-      }
-      final repository = SupabaseBakeOrderRepository();
-      try {
-        final order = await repository.createOrder(BakeOrderRequest(
-          id: 'bake-intercity-${DateTime.now().microsecondsSinceEpoch}',
-          service: BakeServiceType.intercity,
-          pickup: BakeGeoPoint(
-            latitude: fromPlace.point.latitude,
-            longitude: fromPlace.point.longitude,
-            address: fromPlace.title.toLowerCase().contains(_fromCity.text.trim().toLowerCase())
-                ? fromPlace.title
-                : '${fromPlace.title}, ${_fromCity.text.trim()}',
-          ),
-          destination: BakeGeoPoint(
-            latitude: toPlace.point.latitude,
-            longitude: toPlace.point.longitude,
-            address: toPlace.title.toLowerCase().contains(_toCity.text.trim().toLowerCase())
-                ? toPlace.title
-                : '${toPlace.title}, ${_toCity.text.trim()}',
-          ),
-          createdAt: DateTime.now(),
-          vehicleClass: 'Межгород',
-          note: _salon
-              ? 'Межгород · весь салон'
-              : 'Межгород · мест: $_seats',
-          passengerName: name,
-          passengerPhone: phone,
-          priceKzt: _price,
-          fromCity: _fromCity.text.trim(),
-          toCity: _toCity.text.trim(),
-          bookingMode: _salon ? 'salon' : 'seats',
-          seatsCount: _salon ? 1 : _seats,
+      final repository=SupabaseBakeOrderRepository();
+      try{
+        final order=await repository.createOrder(BakeOrderRequest(
+          id:'bake-intercity-${DateTime.now().microsecondsSinceEpoch}',
+          service:BakeServiceType.intercity,
+          pickup:BakeGeoPoint(latitude:fromPlace.point.latitude,longitude:fromPlace.point.longitude,
+            address:_orderAddress(originCity,fromPlace.title)),
+          destination:BakeGeoPoint(latitude:toPlace.point.latitude,longitude:toPlace.point.longitude,
+            address:_orderAddress(destinationCity,toPlace.title)),
+          createdAt:DateTime.now(),vehicleClass:'Межгород',
+          note:_salon?'Межгород · весь салон':'Межгород · мест: $_seats',
+          passengerName:name,passengerPhone:phone,priceKzt:_price,
+          fromCity:originCity,toCity:destinationCity,
+          bookingMode:_salon?'salon':'seats',seatsCount:_salon?1:_seats,
         ));
-        await prefs.setString('active_order_id', order.id);
-        await prefs.setString('bake_taxi_intercity_order_id', order.id);
-        if (!mounted) return;
-        setState(() {
-          _waitingOrderId = order.id;
-          _waitingStatus = 'searching';
+        await _storeActiveIntercityOrder(order);
+        if(!mounted)return;
+        setState((){
+          _activeIntercityOrder=order;
+          _waitingOrderId=order.id;
+          _waitingStatus=order.status.name;
+          _fromCity.text=originCity;_toCity.text=destinationCity;
+          _selectedRouteToCity=destinationCity;
         });
-        _statusTimer?.cancel();
-        _statusTimer = Timer.periodic(
-          const Duration(seconds: 5),
-          (_) => _refreshOrderStatus(),
-        );
-      } finally {
-        repository.close();
-      }
-    } catch (error) {
-      if (mounted) {
-        setState(() => _error =
-            error.toString().replaceFirst('Exception: ', ''));
-      }
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
+        _startIntercityStatusTimer();
+      }finally{repository.close();}
+    }catch(error){
+      if(mounted)setState(()=>_error=error.toString().replaceFirst('Exception: ',''));
+    }finally{if(mounted)setState(()=>_sending=false);}
   }
 
   Future<void> _refreshOrderStatus() async {
-    final id = _waitingOrderId;
-    if (id == null) return;
-    try {
-      final row = await Supabase.instance.client
-          .from('taxi_orders')
-          .select('status,driver_id')
-          .eq('id', id)
-          .maybeSingle();
-      if (!mounted || row == null) return;
-      setState(() => _waitingStatus = row['status']?.toString() ?? 'searching');
-      if (_waitingStatus == 'accepted' ||
-          _waitingStatus == 'driverArriving' ||
-          _waitingStatus == 'arrived' ||
-          _waitingStatus == 'inProgress') {
+    final id=_waitingOrderId??_activeIntercityOrder?.id;
+    if(id==null)return;
+    try{
+      final row=await Supabase.instance.client.from('taxi_orders').select()
+          .eq('id',id).maybeSingle();
+      if(row==null||!mounted)return;
+      final order=_intercityOrderFromRow(Map<String,dynamic>.from(row));
+      if(!_isActiveIntercity(order)){
+        final prefs=await SharedPreferences.getInstance();
+        await prefs.remove(_intercityOrderCacheKey);
+        await prefs.remove('bake_taxi_intercity_order_id');
+        if(prefs.getString('active_order_id')==id)await prefs.remove('active_order_id');
         _statusTimer?.cancel();
+        setState(()=>{_activeIntercityOrder=null;_waitingOrderId=null;_waitingStatus=null;});
+        return;
       }
-    } catch (_) {}
+      await _storeActiveIntercityOrder(order);
+      setState(()=>{_activeIntercityOrder=order;_waitingStatus=order.status.name;});
+    }catch(_){}
   }
 
   Future<void> _cancelWaiting() async {
@@ -1168,9 +1251,12 @@ class _IntercityPageState extends State<IntercityPage> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('active_order_id');
       await prefs.remove('bake_taxi_intercity_order_id');
+      await prefs.remove(_intercityOrderCacheKey);
+      if(prefs.getString('active_order_id')==id)await prefs.remove('active_order_id');
       _statusTimer?.cancel();
       if (mounted) {
         setState(() {
+          _activeIntercityOrder = null;
           _waitingOrderId = null;
           _waitingStatus = null;
         });
@@ -1184,17 +1270,14 @@ class _IntercityPageState extends State<IntercityPage> {
   }
 
   List<String> get _destinationCities {
-    final from = _fromCity.text.trim().toLowerCase();
-    final values = <String>{};
-    for (final route in _routes) {
-      final routeFrom = route['from_city']?.toString().trim() ?? '';
-      final routeTo = route['to_city']?.toString().trim() ?? '';
-      if (routeFrom.toLowerCase() == from && routeTo.isNotEmpty && routeTo.toLowerCase() != from) values.add(routeTo);
+    final values=<String>{};
+    for(final route in _routes){
+      final from=route['from_city']?.toString().trim()??'';
+      final to=route['to_city']?.toString().trim()??'';
+      if(from.toLowerCase()==_originCity.toLowerCase()&&to.isNotEmpty&&
+          to.toLowerCase()!=_originCity.toLowerCase()&&!_isUnsafeCity(to))values.add(to);
     }
-    if (values.isEmpty) {
-      for (final city in _cities) { if (city.toLowerCase() != from) values.add(city); }
-    }
-    return values.toList(growable: false);
+    return values.toList(growable:false);
   }
 
   Widget _addressRow({required bool destination, required String label, required String hint}) {
