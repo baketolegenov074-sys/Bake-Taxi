@@ -1732,14 +1732,14 @@ class _IntercityPageState extends State<IntercityPage> {
       }
       await _storeActiveIntercityOrder(order);
       setState((){_activeIntercityOrder=order;_waitingStatus=order.status.name;});
-      await _handleIntercityStatusChange(previous, order);
-      await _notifyScheduledDepartureIfDue(order);
       if (_showIntercityLiveMap(order)) {
         unawaited(_loadIntercityDriverDetails(order));
         await _refreshIntercityDriverPosition(order, Map<String, dynamic>.from(row));
       } else if (_driverPoint != null || _driverDetails != null) {
         setState(() { _driverPoint = null; _driverDetails = null; });
       }
+      await _handleIntercityStatusChange(previous, order);
+      await _notifyScheduledDepartureIfDue(order);
     }catch(error){
       debugPrint('Intercity status refresh failed: $error');
     }finally{
