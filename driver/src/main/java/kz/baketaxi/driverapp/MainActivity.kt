@@ -205,6 +205,8 @@ class MainActivity : ComponentActivity(), LocationListener {
     private lateinit var activeOrderArrivalValue: TextView
     private var activeOrderPhone: String = ""
     private var activeOrderChatButton: Button? = null
+    private var activeOrderWaitTimerJob: Job? = null
+    private var activeOrderWaitLabel: TextView? = null
     private var orderChatSession: NativeOrderChatSession? = null
     private var unreadPassengerMessages = 0
     private var chatUnreadBadge: TextView? = null
@@ -663,10 +665,12 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         fun tab(icon: String, label: String, id: String) = Button(this).apply {
             text = "$icon  $label"
-            textSize = 12f
+            textSize = if (id == "intercity") 10f else 12f
             isAllCaps = false
+            isSingleLine = true
+            maxLines = 1
             minHeight = dp(46)
-            setPadding(dp(4), 0, dp(4), 0)
+            setPadding(dp(if (id == "intercity") 1 else 4), 0, dp(if (id == "intercity") 1 else 4), 0)
             elevation = 0f
             setTextColor(navy)
             background = panel(Color.rgb(246, 248, 251), 16)
@@ -924,7 +928,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 tabContent.addView(refresh, LinearLayout.LayoutParams(-1, dp(44)))
             }
             "intercity" -> {
-                heading("ОТДЕЛЬНАЯ БИРЖА", "Межгород", "Заявки на междугородние поездки · выберите направления")
+                heading("ОТДЕЛЬНАЯ БИРЖА", "Заявки на междугородние поездки", "Выберите направления и условия поездки")
                 val mainSwitch = CheckBox(this).apply {
                     text = "Показывать заказы Межгорода сразу на экране (на линии)"
                     isChecked = intercityMainOfferEnabled
@@ -2011,17 +2015,23 @@ class MainActivity : ComponentActivity(), LocationListener {
         for (i in 0 until intercityOrders.length()) {
             val order = intercityOrders.optJSONObject(i) ?: continue
             val id = order.optString("id")
-            val from = order.optString("from_city").ifBlank { shortOrderAddress(order, "pickup", "pickup_address") }
-            val to = order.optString("to_city").ifBlank { shortOrderAddress(order, "destination", "dropoff_address") }
+            val from = intercityFullAddress(order, "pickup", "pickup_address")
+            val to = intercityFullAddress(order, "destination", "dropoff_address")
             val price = order.optInt("price_kzt", 0)
-            val mode = if (order.optString("booking_mode") == "salon") "Весь салон" else "По местам · ${order.optInt("seats_count", 1)}"
+            val seats = order.optInt("seats_count", 1).coerceAtLeast(1)
+            val mode = if (order.optString("booking_mode") == "salon") "Весь салон" else "По местам • $seats чел."
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(13), dp(12), dp(13), dp(12))
                 background = panel(Color.WHITE, 15)
             }
-            card.addView(text("$from → $to", 16f, navy, true))
-            card.addView(text("$mode · $price ₸", 13f, muted, false).apply { setPadding(0, dp(4), 0, dp(8)) })
+            card.addView(text("Точка А: $from", 14f, navy, true))
+            card.addView(text("Точка Б: $to", 14f, ink, true).apply { setPadding(0, dp(3), 0, 0) })
+            card.addView(text("Выезд: ${intercityDepartureLabel(order)}", 12f, muted, false).apply { setPadding(0, dp(5), 0, 0) })
+            card.addView(text("$mode · $price ₸", 13f, navy, true).apply { setPadding(0, dp(4), 0, dp(3)) })
+            order.optString("note").takeIf { it.isNotBlank() && it != "null" }?.let { note ->
+                card.addView(text("Комментарий: $note", 12f, ink, false).apply { setPadding(0, dp(3), 0, dp(7)) })
+            }
             if (isVipExclusiveOffer(order)) card.addView(text("★ VIP-ПРИОРИТЕТ · ПЕРВАЯ ОЧЕРЕДЬ", 12f, Color.rgb(180, 112, 0), true))
             card.addView(Button(this).apply {
                 text = "ВЗЯТЬ ЗАКАЗ"; isAllCaps = false; setTextColor(Color.WHITE)
@@ -2294,6 +2304,73 @@ class MainActivity : ComponentActivity(), LocationListener {
                 kotlin.math.abs(active.longitude - requestedLongitude) > 0.00002) return@launch
             routeDestinationLabel = resolved.orEmpty()
             if (::routePreviewTitle.isInitialized) routePreviewTitle.text = routeDestinationLabel
+        }
+    }
+
+    private fun intercityFullAddress(order: JSONObject, pointKey: String, flatAddressKey: String): String {
+        val point = order.optJSONObject(pointKey) ?: JSONObject()
+        val direct = shortOrderAddress(order, pointKey, flatAddressKey)
+        if (direct.isNotBlank()) return direct
+        val street = listOf("street", "street_name", "road", "name")
+            .firstNotNullOfOrNull { point.optString(it).takeIf { value -> value.isNotBlank() && value != "null" } }
+            .orEmpty()
+        val house = listOf("house", "house_number", "building")
+            .firstNotNullOfOrNull { point.optString(it).takeIf { value -> value.isNotBlank() && value != "null" } }
+            .orEmpty()
+        return listOf(street, house).filter { it.isNotBlank() }.joinToString(", ")
+            .ifBlank { "Адрес не указан" }
+    }
+
+    private fun intercityDepartureLabel(order: JSONObject): String {
+        val dateTime = listOf("departure_at", "departure_datetime", "scheduled_at", "trip_at", "start_at", "booking_at")
+            .firstNotNullOfOrNull { key -> order.optString(key).takeIf { it.isNotBlank() && it != "null" } }
+        val combined = dateTime ?: run {
+            val date = order.optString("departure_date")
+            val time = order.optString("departure_time")
+            listOf(date, time).filter { it.isNotBlank() && it != "null" }.joinToString(" ")
+        }
+        if (combined.isBlank()) return "Не указано"
+        val parsed = runCatching { java.time.Instant.parse(combined) }.getOrNull()
+            ?: runCatching { java.time.OffsetDateTime.parse(combined).toInstant() }.getOrNull()
+            ?: runCatching { java.time.LocalDateTime.parse(combined.replace(" ", "T")).atZone(java.time.ZoneId.systemDefault()).toInstant() }.getOrNull()
+        return parsed?.let {
+            java.text.SimpleDateFormat("dd.MM.yyyy · HH:mm", java.util.Locale.getDefault()).format(java.util.Date.from(it))
+        } ?: combined
+    }
+
+    private fun renderIntercityWaitBanner(order: JSONObject, status: String, card: LinearLayout) {
+        val orderId = order.optString("id")
+        val isSeatIntercity = order.optString("service") == "intercity" &&
+            order.optString("booking_mode") != "salon" &&
+            status in setOf("accepted", "driverArriving", "arrived", "inProgress")
+        if (!isSeatIntercity || orderId.isBlank()) {
+            activeOrderWaitTimerJob?.cancel()
+            activeOrderWaitTimerJob = null
+            activeOrderWaitLabel = null
+            return
+        }
+        val startedKey = "intercity_wait_started_$orderId"
+        val startedAt = prefs.getLong(startedKey, 0L).takeIf { it > 0L } ?: System.currentTimeMillis().also {
+            prefs.edit().putLong(startedKey, it).apply()
+        }
+        val banner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = panel(Color.rgb(232, 242, 255), 12)
+        }
+        banner.addView(text("Сбор попутчиков: минимум 3 чел. (ожидание до 1 часа)", 12f, navy, true))
+        val countdown = text("Осталось: 60:00", 12f, Color.rgb(25, 105, 190), true)
+        banner.addView(countdown.apply { setPadding(0, dp(3), 0, 0) })
+        card.addView(banner, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+        activeOrderWaitLabel = countdown
+        activeOrderWaitTimerJob?.cancel()
+        activeOrderWaitTimerJob = screenScope.launch {
+            while (isActive && currentOrderId == orderId && activeOrderWaitLabel === countdown) {
+                val remaining = (60 * 60_000L - (System.currentTimeMillis() - startedAt)).coerceAtLeast(0L)
+                countdown.text = "Осталось: %02d:%02d".format(remaining / 60_000L, (remaining / 1_000L) % 60L)
+                if (remaining == 0L) break
+                delay(1_000L)
+            }
         }
     }
 
@@ -2708,6 +2785,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         val destinationAddressLabel = text("↓  ${destinationAddress.ifBlank { "Адрес назначения не указан" }}", 12f, ink, false)
         card.addView(pickupAddressLabel)
         card.addView(destinationAddressLabel)
+        renderIntercityWaitBanner(order, status, card)
         if (price > 0) card.addView(text("$price ₸", 17f, navy, true))
         resolveOrderAddressIfMissing(order, "pickup", "pickup_address", "pickup") { address ->
             pickupAddressLabel.text = address
@@ -2819,6 +2897,10 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun clearActiveOrderUi() {
+        activeOrderWaitTimerJob?.cancel()
+        activeOrderWaitTimerJob = null
+        activeOrderWaitLabel = null
+        prefs.edit().remove("intercity_wait_started_$currentOrderId").apply()
         stopDriverLocationUpload()
         orderChatSession?.close()
         orderChatSession = null
@@ -2941,6 +3023,10 @@ class MainActivity : ComponentActivity(), LocationListener {
                     stopDriverLocationUpload()
                     orderChatSession?.close()
                     orderChatSession = null
+                    prefs.edit().remove("intercity_wait_started_$orderId").apply()
+                    activeOrderWaitTimerJob?.cancel()
+                    activeOrderWaitTimerJob = null
+                    activeOrderWaitLabel = null
                     currentOrderId = ""
                     pendingOrderTarget = null
                     tripInProgress = false
