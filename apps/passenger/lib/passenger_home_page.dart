@@ -660,24 +660,7 @@ class _IntercityPageState extends State<IntercityPage> {
   }
 
   Future<void> _loadRoutes() async {
-    final prefs = await SharedPreferences.getInstance();
-    final cached = prefs.getString('bake_intercity_routes_v1');
-    if (cached != null) {
-      try {
-        _routes = List<Map<String, dynamic>>.from(
-          (jsonDecode(cached) as List).map(
-            (row) => Map<String, dynamic>.from(row as Map),
-          ),
-        );
-      } catch (_) {}
-    }
-    if(_activeIntercityOrder!=null){
-      final restoredCity=_canonicalRouteCity(_activeIntercityOrder!.toCity??'');
-      if(restoredCity!=null){_toCity.text=restoredCity;_selectedRouteToCity=restoredCity;}
-    }
-    _matchRoute();
-    if (mounted) setState(() => _loading = false);
-
+    if (mounted) setState(() => _loading = true);
     try {
       final rows = await Supabase.instance.client
           .from('intercity_routes')
@@ -685,7 +668,6 @@ class _IntercityPageState extends State<IntercityPage> {
           .order('sort_order')
           .order('from_city');
       final fresh = List<Map<String, dynamic>>.from(rows as List);
-      await prefs.setString('bake_intercity_routes_v1', jsonEncode(fresh));
       if (!mounted) return;
       setState(() {
         _routes = fresh;
@@ -1110,6 +1092,17 @@ class _IntercityPageState extends State<IntercityPage> {
   String _formatRoutePrice(int price)=>price.toString().replaceAllMapped(
       RegExp(r'(\d)(?=(\d{3})+(?!\d))'),(match)=>'${match[1]} ');
 
+  bool _routeActive(Map<String, dynamic>? route) => route?['is_active'] == true;
+  bool _sharedFormatActive(Map<String, dynamic>? route) =>
+      _routeActive(route) && route?['allow_shared'] != false &&
+      ((route?['seat_price_kzt'] as num?)?.toInt() ?? 0) > 0;
+  bool _salonFormatActive(Map<String, dynamic>? route) =>
+      _routeActive(route) &&
+      ((route?['full_salon_price_kzt'] as num?)?.toInt() ?? 0) > 0;
+  bool _cityRouteActive(Map<String, dynamic>? route) =>
+      _routeActive(route) &&
+      (_sharedFormatActive(route) || _salonFormatActive(route));
+
   Map<String,dynamic>? _routeForCity(String city){
     for(final route in _routes){
       if((route['from_city']?.toString().trim().toLowerCase()??'')==_originCity.toLowerCase()&&
@@ -1190,7 +1183,15 @@ class _IntercityPageState extends State<IntercityPage> {
       final routeTo = route['to_city']?.toString().trim().toLowerCase();
       if (routeFrom == from && routeTo == to) {
         _route = route;
-        if (route['allow_shared'] == false) _salon = true;
+        final sharedEnabled = _sharedFormatActive(route);
+        final salonEnabled = _salonFormatActive(route);
+        if (!sharedEnabled && salonEnabled) {
+          _salon = true;
+        } else if (sharedEnabled && !salonEnabled) {
+          _salon = false;
+        } else if (!sharedEnabled && !salonEnabled) {
+          _salon = true;
+        }
         break;
       }
     }
@@ -1198,12 +1199,13 @@ class _IntercityPageState extends State<IntercityPage> {
 
   int get _price {
     final route = _route;
-    if (route == null || route['is_active'] != true) return 0;
-    final seatPrice = (route['seat_price_kzt'] as num?)?.toInt() ?? 0;
+    if (!_cityRouteActive(route)) return 0;
     if (_salon) {
-      return (route['full_salon_price_kzt'] as num?)?.toInt() ?? 0;
+      if (!_salonFormatActive(route)) return 0;
+      return (route!['full_salon_price_kzt'] as num).toInt();
     }
-    return seatPrice * _seats;
+    if (!_sharedFormatActive(route)) return 0;
+    return (route!['seat_price_kzt'] as num).toInt() * _seats;
   }
 
   void _chooseCity(bool destination, String city) {
@@ -1884,18 +1886,19 @@ class _IntercityPageState extends State<IntercityPage> {
     final basePrice = salon
         ? (_route?['full_salon_price_kzt'] as num?)?.toInt()
         : (_route?['seat_price_kzt'] as num?)?.toInt();
-    final formatAvailable = _route?['is_active'] == true &&
-        basePrice != null && basePrice > 0;
-    final seatsComingSoon = !salon &&
-        (_route?['allow_shared'] == false || !formatAvailable);
-    final shownPrice = basePrice == null || basePrice <= 0
+    final formatAvailable = salon
+        ? _salonFormatActive(_route)
+        : _sharedFormatActive(_route);
+    final shownPrice = !formatAvailable || basePrice == null || basePrice <= 0
         ? '—'
         : '${salon ? basePrice : basePrice * _seats} ₸';
     return Expanded(
       child: InkWell(
         onTap: () {
-          if (seatsComingSoon) {
-            _showSeatsFormatSoon();
+          if (!formatAvailable) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Этот формат скоро подключится')),
+            );
             return;
           }
           setState(() => _salon = salon);
@@ -1911,21 +1914,15 @@ class _IntercityPageState extends State<IntercityPage> {
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Expanded(child: Text(salon ? 'Весь салон' : 'По местам',
+              Expanded(child: Text(
+                !formatAvailable
+                    ? 'Скоро подключится'
+                    : salon ? 'Весь салон' : 'С попутчиками',
                 maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: _ink))),
-              if (seatsComingSoon)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFE7A3),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text('Скоро', style: TextStyle(
-                    fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFF805900),
-                  )),
-                )
-              else
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900,
+                  color: formatAvailable ? _ink : const Color(0xFF9299A2)),
+              )),
+              if (formatAvailable)
                 Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off,
                     color: selected ? _gold : _muted, size: 18),
             ]),
@@ -1937,9 +1934,9 @@ class _IntercityPageState extends State<IntercityPage> {
             Row(children: [
               const Text('Мест:', style: TextStyle(fontSize: 11, color: _muted, fontWeight: FontWeight.w700)),
               const SizedBox(width: 4),
-              _seatButton(Icons.remove, !seatsComingSoon && _seats > 1 ? () => setState(() => _seats--) : null),
+              _seatButton(Icons.remove, formatAvailable && !salon && _seats > 1 ? () => setState(() => _seats--) : null),
               Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text('$_seats', style: const TextStyle(fontWeight: FontWeight.w900))),
-              _seatButton(Icons.add, !seatsComingSoon && _seats < 4 ? () => setState(() => _seats++) : null),
+              _seatButton(Icons.add, formatAvailable && !salon && _seats < 4 ? () => setState(() => _seats++) : null),
             ]),
           ]),
         ),
@@ -2086,7 +2083,7 @@ class _IntercityPageState extends State<IntercityPage> {
                         final route=_routeForCity(city);
                         final price=(route?['seat_price_kzt'] as num?)?.toInt()??0;
                         final selected=_selectedRouteToCity?.toLowerCase()==city.toLowerCase();
-                        final inactive = route?['is_active'] == false;
+                        final inactive = !_cityRouteActive(route);
                         return Material(
                           color: inactive ? const Color(0xFFF0F1F2) : selected?const Color(0xFFFFF4D6):Colors.white,
                           borderRadius:BorderRadius.circular(12),
@@ -2095,7 +2092,7 @@ class _IntercityPageState extends State<IntercityPage> {
                             onTap:()async{
                               if (inactive) {
                                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                                  content: Text('Направление $city скоро подключится! Мы уже запускаем этот маршрут'),
+                                  content: const Text('Направление скоро подключится'),
                                   behavior: SnackBarBehavior.floating,
                                 ));
                                 return;
