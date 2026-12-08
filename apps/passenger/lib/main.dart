@@ -485,6 +485,25 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   }
 
   Future<void> _loadEnabledTariffs() async {
+    final prefs = await SharedPreferences.getInstance();
+    final cached = prefs.getString('bake_enabled_tariffs_v1');
+    if (cached != null) {
+      try {
+        final rows = List<Map<String,dynamic>>.from(
+          (jsonDecode(cached) as List).map((row) => Map<String,dynamic>.from(row as Map)),
+        );
+        final enabled = rows.where((row)=>row['service']=='cityTaxi')
+            .map((row)=>(row['vehicle_class'] ?? row['title']).toString()).toSet();
+        if (mounted) setState(() {
+          _enabledTariffClasses = enabled;
+          _tariffConfig = {for(final row in rows) (row['vehicle_class'] ?? row['title']).toString(): row};
+          final ordered = _taxiTariffOrder.where(enabled.contains).toList();
+          if (!enabled.contains(_vehicleClass)) {
+            _vehicleClass = ordered.contains('Эконом') ? 'Эконом' : (ordered.isNotEmpty ? ordered.first : 'Эконом');
+          }
+        });
+      } catch (_) {}
+    }
     try {
       final rows = await Supabase.instance.client
           .from('taxi_service_tariffs')
@@ -492,23 +511,30 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           .eq('is_enabled', true)
           .order('sort_order');
       final enabledRows = (rows as List).map((row) => Map<String,dynamic>.from(row as Map)).toList();
+      await prefs.setString('bake_enabled_tariffs_v1', jsonEncode(enabledRows));
       final enabled = enabledRows.where((row)=>row['service']=='cityTaxi')
-          .map((row) => (row['vehicle_class'] ?? row['title']).toString())
-          .toSet();
-      final demand = await Supabase.instance.client.rpc('taxi_user_get_demand');
-      final demandMap = Map<String,dynamic>.from(demand as Map);
+          .map((row) => (row['vehicle_class'] ?? row['title']).toString()).toSet();
+      double? surge;
+      try {
+        final demand = await Supabase.instance.client.rpc('taxi_user_get_demand');
+        final demandMap = Map<String,dynamic>.from(demand as Map);
+        surge = (demandMap['surge_multiplier'] as num?)?.toDouble() ?? 1.0;
+        await prefs.setDouble('bake_tariff_surge_multiplier_v1', surge);
+      } catch (_) {
+        surge = prefs.getDouble('bake_tariff_surge_multiplier_v1');
+      }
       if (!mounted) return;
       setState(() {
         _enabledTariffClasses = enabled;
         _tariffConfig = {for(final row in enabledRows) (row['vehicle_class'] ?? row['title']).toString(): row};
-        _surgeMultiplier = (demandMap['surge_multiplier'] as num?)?.toDouble() ?? 1.0;
+        if (surge != null) _surgeMultiplier = surge!;
         final ordered = _taxiTariffOrder.where(enabled.contains).toList();
         if (!enabled.contains(_vehicleClass)) {
           _vehicleClass = ordered.contains('Эконом') ? 'Эконом' : (ordered.isNotEmpty ? ordered.first : 'Эконом');
         }
       });
-    } catch (error) {
-      _message('Не удалось загрузить доступные тарифы: $error');
+    } catch (_) {
+      if (mounted) _message('Нет соединения с сервером. Проверьте интернет');
     }
   }
 
