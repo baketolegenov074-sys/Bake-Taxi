@@ -88,7 +88,7 @@ class NativeSupabaseRepository(private val context: Context) {
             val payload = JSONObject()
                 .put("user_id", id)
                 .put("approval_status", "pending")
-                .put("verification_status", "draft")
+                .put("verification_status", "pending")
                 .put("is_online", false)
                 .put("services", serviceArray)
             execute(authRequest("/rest/v1/taxi_drivers")
@@ -202,7 +202,7 @@ class NativeSupabaseRepository(private val context: Context) {
         val id = ensureAnonymousSession()
         val path = "/rest/v1/taxi_drivers?user_id=eq.$id&select=verification_status,rejection_reason,driver_license_front_url,driver_license_back_url,car_reg_front_url,car_reg_back_url,car_photo_url&limit=1"
         val rows = JSONArray(execute(authRequest(path).get().build()))
-        if (rows.length() == 0) JSONObject().put("verification_status", "draft")
+        if (rows.length() == 0) JSONObject().put("verification_status", "pending")
         else rows.getJSONObject(0)
     }
 
