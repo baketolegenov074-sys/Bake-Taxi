@@ -630,6 +630,7 @@ class _IntercityPageState extends State<IntercityPage> {
   void initState() {
     super.initState();
     _loadRoutes();
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _useMyLocation(); });
   }
 
   @override
@@ -928,19 +929,16 @@ class _IntercityPageState extends State<IntercityPage> {
   }
 
   void _selectAddress(bool destination, PlaceResult place) {
+    final city = place.subtitle.trim();
     setState(() {
       final controller = destination ? _toAddress : _fromAddress;
+      final cityController = destination ? _toCity : _fromCity;
       controller.text = place.title;
-      controller.selection = TextSelection.collapsed(
-        offset: controller.text.length,
-      );
-      if (destination) {
-        _toPoint = place.point;
-        _toSuggestions = [];
-      } else {
-        _fromPoint = place.point;
-        _fromSuggestions = [];
-      }
+      controller.selection = TextSelection.collapsed(offset: controller.text.length);
+      if (city.isNotEmpty) cityController.text = city;
+      if (destination) { _toPoint = place.point; _toSuggestions = []; }
+      else { _fromPoint = place.point; _fromSuggestions = []; }
+      _matchRoute();
       _error = null;
     });
   }
@@ -978,28 +976,30 @@ class _IntercityPageState extends State<IntercityPage> {
     return null;
   }
 
-  Future<void> _pickOnMap(bool destination) async {
-    final city = (destination ? _toCity : _fromCity).text.trim();
-    if (city.isEmpty) {
-      setState(() => _error = 'Сначала выберите город');
-      return;
-    }
+  Future<PlaceResult?> _pickPointForCity(String city) async {
     final center = await _geocodeCity(city);
-    if (!mounted) return;
-    if (center == null) {
-      setState(() => _error = 'Не удалось найти город для выбора точки на карте');
-      return;
-    }
+    if (!mounted || center == null) return null;
     final result = await Navigator.of(context).push<PlaceResult>(
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => MapPointPickerPage(
-          initialPoint: center.point,
-          title: 'Точка в городе $city',
-        ),
-      ),
+      MaterialPageRoute(fullscreenDialog: true,
+        builder: (_) => MapPointPickerPage(initialPoint: center.point, title: 'Точка в городе $city')),
     );
-    if (result != null && mounted) _selectAddress(destination, result);
+    if (result == null) return null;
+    return PlaceResult(result.title, result.point, subtitle: city);
+  }
+
+  Future<void> _openAddressPicker(bool destination) async {
+    final city = (destination ? _toCity : _fromCity).text.trim();
+    final address = (destination ? _toAddress : _fromAddress).text;
+    if (city.isEmpty) { setState(() => _error = 'Сначала выберите город назначения'); return; }
+    final selected = await Navigator.of(context).push<PlaceResult>(
+      MaterialPageRoute(fullscreenDialog: true,
+        builder: (_) => _IntercityAddressPickerPage(
+          city: city, initialText: address,
+          search: (query) => _searchAddressSuggestions(query, city),
+          pickOnMap: () => _pickPointForCity(city),
+        )),
+    );
+    if (selected != null && mounted) _selectAddress(destination, selected);
   }
 
   Future<String> _reverseGeocode(LatLng point) async {
@@ -1114,7 +1114,10 @@ class _IntercityPageState extends State<IntercityPage> {
     final query = address.trim();
     if (query.isEmpty) return null;
     final results = await _searchAddressSuggestions(query, city);
-    return results.isEmpty ? null : results.first;
+    if (results.isNotEmpty) return results.first;
+    final cityCenter = await _geocodeCity(city);
+    if (cityCenter == null) return null;
+    return PlaceResult(query, cityCenter.point, subtitle: city);
   }
 
   Future<void> _placeOrder() async {
@@ -1259,143 +1262,96 @@ class _IntercityPageState extends State<IntercityPage> {
     }
   }
 
-  Widget _citySelector(bool destination) {
-    final controller = destination ? _toCity : _fromCity;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextField(
-          controller: controller,
-          onChanged: (_) => _onCityChanged(destination),
-          decoration: InputDecoration(
-            prefixIcon: Icon(destination
-                ? Icons.location_on_rounded
-                : Icons.trip_origin_rounded),
-            hintText: destination ? 'Город назначения' : 'Город отправления',
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(13),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 7,
-          runSpacing: 7,
-          children: _cities.map((city) => ChoiceChip(
-            label: Text(city),
-            selected: controller.text.trim().toLowerCase() ==
-                city.toLowerCase(),
-            onSelected: (_) => _chooseCity(destination, city),
-          )).toList(),
-        ),
-      ],
-    );
+  List<String> get _destinationCities {
+    final from = _fromCity.text.trim().toLowerCase();
+    final values = <String>{};
+    for (final route in _routes) {
+      final routeFrom = route['from_city']?.toString().trim() ?? '';
+      final routeTo = route['to_city']?.toString().trim() ?? '';
+      if (routeFrom.toLowerCase() == from && routeTo.isNotEmpty && routeTo.toLowerCase() != from) values.add(routeTo);
+    }
+    if (values.isEmpty) {
+      for (final city in _cities) { if (city.toLowerCase() != from) values.add(city); }
+    }
+    return values.toList(growable: false);
   }
 
-  Widget _addressEditor(bool destination) {
-    final controller = destination ? _toAddress : _fromAddress;
-    final suggestions =
-        destination ? _toSuggestions : _fromSuggestions;
+  Widget _addressRow({required bool destination, required String label, required String hint}) {
+    final address = (destination ? _toAddress : _fromAddress).text.trim();
     final city = (destination ? _toCity : _fromCity).text.trim();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          controller: controller,
-          onChanged: (value) => _scheduleAddressSearch(destination, value),
-          minLines: 1,
-          maxLines: 2,
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.edit_road_rounded),
-            hintText: destination
-                ? 'Улица, дом в городе назначения'
-                : 'Улица, дом или ориентир',
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(13),
-            ),
-          ),
-        ),
-        if (suggestions.isNotEmpty)
-          Card(
-            margin: const EdgeInsets.only(top: 5),
-            elevation: 1,
-            child: Column(
-              children: suggestions.map((place) => ListTile(
-                dense: true,
-                leading: const Icon(Icons.location_on_outlined),
-                title: Text(place.title),
-                subtitle: Text(place.subtitle.isEmpty ? city : place.subtitle),
-                onTap: () => _selectAddress(destination, place),
-              )).toList(),
-            ),
-          ),
-        const SizedBox(height: 7),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            if (!destination)
-              OutlinedButton.icon(
-                onPressed: _locating ? null : _useMyLocation,
-                icon: _locating
-                    ? const SizedBox(
-                        width: 15,
-                        height: 15,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.my_location_rounded, size: 17),
-                label: const Text('Моё местоположение (GPS)'),
-              ),
-            OutlinedButton.icon(
-              onPressed: city.isEmpty ? null : () => _pickOnMap(destination),
-              icon: const Icon(Icons.map_outlined, size: 17),
-              label: const Text('На карте'),
-            ),
-          ],
-        ),
-      ],
+    return InkWell(
+      onTap: () => _openAddressPicker(destination),
+      borderRadius: BorderRadius.circular(13),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        child: Row(children: [
+          Icon(destination ? Icons.location_on_rounded : Icons.trip_origin_rounded,
+            color: destination ? const Color(0xFFDA8B37) : const Color(0xFF31866B), size: 22),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: const TextStyle(fontSize: 11, color: _muted, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text(address.isEmpty ? (destination ? hint : (_locating ? 'Определяем GPS-адрес…' : hint)) : address,
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _ink)),
+            const SizedBox(height: 1),
+            Text(city.isEmpty ? 'Выберите город' : city, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: _muted)),
+          ])),
+          const Icon(Icons.chevron_right_rounded, color: _muted),
+        ]),
+      ),
     );
   }
 
-  Widget _bookingTile(
-    String title,
-    String price,
-    String subtitle,
-    bool selected,
-    VoidCallback onTap,
-  ) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(16),
-    child: Container(
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: selected ? const Color(0xFFFFF5D8) : _surface,
-        border: Border.all(
-          color: selected ? _gold : const Color(0xFFE1E6EC),
-          width: selected ? 2 : 1,
+  Widget _bookingCard({required bool salon}) {
+    final selected = salon == _salon;
+    final basePrice = salon
+        ? (_route?['full_salon_price_kzt'] as num?)?.toInt()
+        : (_route?['seat_price_kzt'] as num?)?.toInt();
+    final shownPrice = basePrice == null ? '—' : '${salon ? basePrice : basePrice * _seats} ₸';
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _salon = salon),
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 112),
+          padding: const EdgeInsets.fromLTRB(11, 10, 9, 8),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFFFFF7E3) : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: selected ? _gold : const Color(0xFFE2E7ED), width: selected ? 2 : 1),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text(salon ? 'Весь салон' : 'По местам', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: _ink))),
+              Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? _gold : _muted, size: 18),
+            ]),
+            const SizedBox(height: 4),
+            Text(shownPrice, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: _ink)),
+            const Spacer(),
+            if (salon)
+              const Text('Только ваша компания', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: _muted))
+            else
+              Row(children: [
+                const Expanded(child: Text('С попутчиками', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: _muted))),
+                _seatButton(Icons.remove, _seats > 1 ? () => setState(() => _seats--) : null),
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text('$_seats', style: const TextStyle(fontWeight: FontWeight.w900))),
+                _seatButton(Icons.add, _seats < 4 ? () => setState(() => _seats++) : null),
+              ]),
+          ]),
         ),
-        borderRadius: BorderRadius.circular(16),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: const TextStyle(
-            fontWeight: FontWeight.w900,
-            color: _ink,
-          )),
-          const SizedBox(height: 8),
-          Text(price, style: const TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w900,
-            color: _ink,
-          )),
-          const SizedBox(height: 6),
-          Text(subtitle, style: const TextStyle(
-            fontSize: 11,
-            color: _muted,
-          )),
-        ],
-      ),
+    );
+  }
+
+  Widget _seatButton(IconData icon, VoidCallback? onPressed) => SizedBox(
+    width: 25, height: 25,
+    child: IconButton(
+      padding: EdgeInsets.zero, constraints: const BoxConstraints(), visualDensity: VisualDensity.compact,
+      onPressed: onPressed,
+      icon: Icon(icon, size: 17, color: onPressed == null ? const Color(0xFFBBC2CA) : _ink),
     ),
   );
 
