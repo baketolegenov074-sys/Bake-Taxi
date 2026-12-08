@@ -802,6 +802,14 @@ class _IntercityPageState extends State<IntercityPage> {
       _toAddress.text=active.destination.address??'';
       _matchRoute();
     });
+    final cachedDriverDetails = prefs.getString('bake_intercity_driver_details_${active.id}');
+    if (cachedDriverDetails != null) {
+      try {
+        _driverDetails = Map<String, dynamic>.from(jsonDecode(cachedDriverDetails) as Map);
+      } catch (_) {
+        await prefs.remove('bake_intercity_driver_details_${active.id}');
+      }
+    }
     _startIntercityStatusTimer();
     if (hadAssignedDriver && active.status == BakeOrderStatus.searching) {
       _showDriverReleasedNotice();
@@ -869,7 +877,7 @@ class _IntercityPageState extends State<IntercityPage> {
 
   Future<void> _notifyIntercityEvent(String orderId, String event, String message) async {
     final prefs = await SharedPreferences.getInstance();
-    final key = 'bake_intercity_notified_\${orderId}_$event';
+    final key = 'bake_intercity_notified_${orderId}_$event';
     if (prefs.getBool(key) == true) return;
     await prefs.setBool(key, true);
     if (!mounted) return;
@@ -897,7 +905,8 @@ class _IntercityPageState extends State<IntercityPage> {
 
   Future<void> _loadIntercityDriverDetails(BakeOrderRequest order) async {
     if (_loadingDriverDetails || _driverDetails != null ||
-        order.status == BakeOrderStatus.searching) return;
+        !{BakeOrderStatus.accepted, BakeOrderStatus.driverArriving, BakeOrderStatus.inProgress}
+            .contains(order.status)) return;
     _loadingDriverDetails = true;
     try {
       final raw = await Supabase.instance.client.rpc(
@@ -905,7 +914,11 @@ class _IntercityPageState extends State<IntercityPage> {
         params: {'p_order_id': order.id},
       ).timeout(const Duration(seconds: 7));
       if (!mounted || _activeIntercityOrder?.id != order.id) return;
-      setState(() => _driverDetails = Map<String, dynamic>.from(raw as Map));
+      final details = Map<String, dynamic>.from(raw as Map);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('bake_intercity_driver_details_${order.id}', jsonEncode(details));
+      if (!mounted || _activeIntercityOrder?.id != order.id) return;
+      setState(() => _driverDetails = details);
     } catch (error) {
       debugPrint('Intercity driver details load failed: $error');
     } finally {
@@ -924,9 +937,9 @@ class _IntercityPageState extends State<IntercityPage> {
       final driverId = orderRow?['driver_id']?.toString();
       if (driverId != null && driverId.isNotEmpty) {
         try {
-          final row = await Supabase.instance.client.from('drivers')
+          final row = await Supabase.instance.client.from('taxi_drivers')
             .select('location_lat,location_lon,location_bearing')
-            .eq('id', driverId)
+            .eq('user_id', driverId)
             .maybeSingle();
           if (row != null) {
             lat ??= (row['location_lat'] as num?)?.toDouble();
@@ -1767,7 +1780,11 @@ class _IntercityPageState extends State<IntercityPage> {
           _loadingDriverDetails = false;
         }
       });
-      if (driverReleased) _showDriverReleasedNotice();
+      if (driverReleased) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('bake_intercity_driver_details_${order.id}');
+        _showDriverReleasedNotice();
+      }
       if (_showIntercityLiveMap(order)) {
         unawaited(_loadIntercityDriverDetails(order));
         await _refreshIntercityDriverPosition(order, Map<String, dynamic>.from(row));
@@ -1904,17 +1921,13 @@ class _IntercityPageState extends State<IntercityPage> {
             const Spacer(),
             if (salon)
               const Text('Только ваша компания', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: _muted))
-            else if (seatsComingSoon)
-              const Text('С попутчиками', maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10, color: _muted))
-            else
-              Row(children: [
-                const Text('Мест:', style: TextStyle(fontSize: 11, color: _muted, fontWeight: FontWeight.w700)),
-                const SizedBox(width: 4),
-                _seatButton(Icons.remove, _seats > 1 ? () => setState(() => _seats--) : null),
-                Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text('$_seats', style: const TextStyle(fontWeight: FontWeight.w900))),
-                _seatButton(Icons.add, _seats < 4 ? () => setState(() => _seats++) : null),
-              ]),
+            Row(children: [
+              const Text('Мест:', style: TextStyle(fontSize: 11, color: _muted, fontWeight: FontWeight.w700)),
+              const SizedBox(width: 4),
+              _seatButton(Icons.remove, !seatsComingSoon && _seats > 1 ? () => setState(() => _seats--) : null),
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text('$_seats', style: const TextStyle(fontWeight: FontWeight.w900))),
+              _seatButton(Icons.add, !seatsComingSoon && _seats < 4 ? () => setState(() => _seats++) : null),
+            ]),
           ]),
         ),
       ),
