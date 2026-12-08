@@ -2838,26 +2838,34 @@ out center tags;
                     const Text('Служба поддержки',
                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
                     const Text('Связь с диспетчером парка BAKE TAXI'),
-                    if (supportPhone.isNotEmpty)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.call_rounded, color: Color(0xFF168B45)),
-                        title: const Text('Позвонить диспетчеру'),
-                        onTap: () => launchUrl(
-                          Uri(scheme: 'tel', path: supportPhone),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                      ),
-                    if (whatsappDigits.isNotEmpty)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.chat_rounded, color: Color(0xFF168B45)),
-                        title: const Text('Написать в WhatsApp'),
-                        onTap: () => launchUrl(
-                          Uri.parse('https://wa.me/$whatsappDigits'),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                      ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.call_rounded, color: Color(0xFF168B45)),
+                      title: const Text('Позвонить диспетчеру'),
+                      subtitle: supportPhone.isEmpty ? const Text('Телефон диспетчера не настроен') : null,
+                      onTap: supportPhone.isEmpty
+                          ? () => ScaffoldMessenger.of(sheetContext).showSnackBar(
+                                const SnackBar(content: Text('Телефон диспетчера не указан в настройках парка')),
+                              )
+                          : () => launchUrl(
+                                Uri(scheme: 'tel', path: supportPhone),
+                                mode: LaunchMode.externalApplication,
+                              ),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.chat_rounded, color: Color(0xFF168B45)),
+                      title: const Text('Написать в WhatsApp'),
+                      subtitle: whatsappDigits.isEmpty ? const Text('WhatsApp диспетчера не настроен') : null,
+                      onTap: whatsappDigits.isEmpty
+                          ? () => ScaffoldMessenger.of(sheetContext).showSnackBar(
+                                const SnackBar(content: Text('WhatsApp диспетчера не указан в настройках парка')),
+                              )
+                          : () => launchUrl(
+                                Uri.parse('https://wa.me/$whatsappDigits'),
+                                mode: LaunchMode.externalApplication,
+                              ),
+                    ),
                     const Divider(),
                     const Text('Написать обращение',
                       style: TextStyle(fontWeight: FontWeight.w900)),
