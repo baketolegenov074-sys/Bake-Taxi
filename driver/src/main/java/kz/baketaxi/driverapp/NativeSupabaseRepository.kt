@@ -400,6 +400,25 @@ class NativeSupabaseRepository(private val context: Context) {
         JSONArray().apply { vipFirst.forEach { put(it) } }
     }
 
+    suspend fun intercityRoutes(): JSONArray = withContext(Dispatchers.IO) {
+        ensureAnonymousSession()
+        val path = "/rest/v1/intercity_routes?is_active=eq.true&select=id,from_city,to_city,seat_price_kzt,full_salon_price_kzt,sort_order&order=sort_order.asc"
+        JSONArray(execute(authRequest(path).get().build()))
+    }
+
+    suspend fun availableIntercityOrders(): JSONArray = withContext(Dispatchers.IO) {
+        val driverId = ensureAnonymousSession()
+        val path = "/rest/v1/taxi_orders?status=eq.searching&driver_id=is.null&service=eq.intercity&order=created_at.asc&select=*"
+        val raw = JSONArray(execute(authRequest(path).get().build()))
+        val vipFirst = (0 until raw.length())
+            .mapNotNull { raw.optJSONObject(it) }
+            .sortedWith(compareByDescending<JSONObject> {
+                it.optString("exclusive_driver_id") == driverId &&
+                    runCatching { java.time.Instant.parse(it.optString("exclusive_until")).isAfter(java.time.Instant.now()) }.getOrDefault(false)
+            }.thenBy { it.optString("created_at") })
+        JSONArray().apply { vipFirst.forEach { put(it) } }
+    }
+
     suspend fun skipExclusiveOrder(orderId: String) {
         rpc("taxi_driver_skip_exclusive_order", JSONObject().put("p_order_id", orderId))
     }
