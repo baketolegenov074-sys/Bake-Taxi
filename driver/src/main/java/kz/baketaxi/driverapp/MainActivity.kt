@@ -134,11 +134,9 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var pendingDocumentPhotoUri: Uri? = null
     private var documentsDialog: AlertDialog? = null
     private val documentSlots = linkedMapOf(
-        "driver_license_front_url" to "Права · лицевая сторона",
-        "driver_license_back_url" to "Права · обратная сторона",
-        "car_reg_front_url" to "Техпаспорт · лицевая сторона",
-        "car_reg_back_url" to "Техпаспорт · обратная сторона",
-        "car_photo_url" to "Автомобиль с госномером"
+        "driver_license_front_url" to "Водительское удостоверение",
+        "car_reg_front_url" to "Техпаспорт автомобиля",
+        "car_photo_url" to "Автомобиль с государственным номером"
     )
     private val documentPaths = mutableMapOf<String,String>()
     private var polling = false
@@ -891,7 +889,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     chooseNavigationLanguage(Button(this))
                 }
                 card("Служба поддержки", "Отправить обращение владельцу") { showDriverSupportDialog() }
-                card("Безопасность и документы", "Раздел будет подключён к кабинету водителя")
+                card("Документы и фотоконтроль", "Удостоверение, техпаспорт и фото автомобиля") { showDriverDocumentsDialog() }
                 card("Профиль и GPS", "Открыть технические данные") { showProfile() }
                 val signOut = Button(this).apply {
                     text = "Выйти из аккаунта"
@@ -1605,10 +1603,16 @@ class MainActivity : ComponentActivity(), LocationListener {
                     val info = repository.driverVerificationInfo()
                     verificationStatus = info.optString("verification_status", "draft")
                     if (verificationStatus != "approved") {
-                        val message = if (verificationStatus == "pending")
-                            "Документы на проверке. Ожидайте одобрения администратора Bake Taxi."
-                        else "Загрузите документы водителя и дождитесь одобрения администратора Bake Taxi."
-                        Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                        if (verificationStatus == "pending") {
+                            Toast.makeText(this@MainActivity,
+                                "Документы на проверке. Ожидайте одобрения администратора Bake Taxi.",
+                                Toast.LENGTH_LONG).show()
+                        } else {
+                            Toast.makeText(this@MainActivity,
+                                "Для выхода на линию загрузите 3 фотографии документов.",
+                                Toast.LENGTH_LONG).show()
+                            showDriverDocumentsDialog()
+                        }
                         return@launch
                     }
                 }
@@ -3367,7 +3371,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 submit.isEnabled = documentSlots.keys.all { !documentPaths[it].isNullOrBlank() } && status != "pending"
                 submit.setOnClickListener {
                     if (!documentSlots.keys.all { !documentPaths[it].isNullOrBlank() }) {
-                        Toast.makeText(this@MainActivity, "Загрузите все пять фотографий.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@MainActivity, "Загрузите все три фотографии.", Toast.LENGTH_LONG).show()
                         return@setOnClickListener
                     }
                     val payload = JSONObject()
