@@ -212,6 +212,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var passengerMessageBannerJob: Job? = null
     private val passengerMessageTone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
     private var followGps = true
+    private var cameraFollowReturnJob: Job? = null
     private var activeSectionDialog: Dialog? = null
     private var compassControl: TextView? = null
     private lateinit var panelToggle: Button
@@ -381,6 +382,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     mapEngine.onUserGesture()
                     followControl?.text = "➤"
                     followControl?.contentDescription = "Вернуться к стрелке и ведению по ходу движения"
+                    scheduleCameraFollowReturn()
                 }
             }
             map?.addOnCameraMoveListener { compassControl?.rotation = -((map?.cameraPosition?.bearing ?: 0.0).toFloat()) }
@@ -1454,6 +1456,8 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun resumeCourseUp() {
+        cameraFollowReturnJob?.cancel()
+        cameraFollowReturnJob = null
         followGps = true
         followControl?.text = "◎"
         followControl?.contentDescription = "Моё местоположение GPS"
@@ -1743,6 +1747,41 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
     }
 
+    private fun scheduleCameraFollowReturn() {
+        cameraFollowReturnJob?.cancel()
+        if (lastGpsLocation == null) return
+        cameraFollowReturnJob = screenScope.launch {
+            delay(7_000L)
+            if (!isFinishing && !isDestroyed && lastGpsLocation != null) resumeCourseUp()
+        }
+    }
+
+    private fun showPhotoControlGateDialog(info: JSONObject, hasThreePhotos: Boolean) {
+        val approval = info.optString("approval_status", "pending")
+        val verification = info.optString("verification_status", verificationStatus)
+        val rejected = approval == "rejected" || verification == "rejected"
+        val reason = info.optString("rejection_reason")
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Фотоконтроль")
+        if (hasThreePhotos && !rejected) {
+            dialog.setMessage("Чтобы принимать заказы: Фотоконтроль в процессе")
+                .setNegativeButton("Закрыть", null)
+        } else {
+            val message = if (rejected) {
+                "Фотоконтроль не пройден. Обновите фотографии." +
+                    if (reason.isNotBlank()) "\\nПричина: $reason" else ""
+            } else {
+                "Чтобы принимать заказы, загрузите фотографии документов и автомобиля."
+            }
+            dialog.setMessage(message)
+                .setPositiveButton(if (rejected) "Обновить фото" else "Пройти фотоконтроль") { _, _ ->
+                    showDriverDocumentsDialog()
+                }
+                .setNegativeButton("Закрыть", null)
+        }
+        dialog.show()
+    }
+
     private fun toggleOnline() {
         if (!online && activeServices.isEmpty()) {
             Toast.makeText(this, "Выберите хотя бы одну услугу", Toast.LENGTH_LONG).show()
@@ -1770,20 +1809,12 @@ class MainActivity : ComponentActivity(), LocationListener {
                 if (next) {
                     val info = repository.driverVerificationInfo()
                     verificationStatus = info.optString("verification_status", "draft")
+                    val approvalStatus = info.optString("approval_status", "pending")
                     val hasThreePhotos = listOf(
                         "driver_license_front_url", "car_reg_front_url", "car_photo_url"
                     ).all { key -> info.optString(key).let { it.isNotBlank() && it != "null" } }
-                    if (verificationStatus != "approved") {
-                        if (verificationStatus == "pending" && hasThreePhotos) {
-                            Toast.makeText(this@MainActivity,
-                                "Документы на проверке. Ожидайте одобрения администратора Bake Taxi.",
-                                Toast.LENGTH_LONG).show()
-                        } else {
-                            Toast.makeText(this@MainActivity,
-                                "Для выхода на линию загрузите 3 фотографии документов.",
-                                Toast.LENGTH_LONG).show()
-                            showDriverDocumentsDialog()
-                        }
+                    if (verificationStatus != "approved" || approvalStatus != "approved") {
+                        showPhotoControlGateDialog(info, hasThreePhotos)
                         return@launch
                     }
                 }
@@ -1796,6 +1827,19 @@ class MainActivity : ComponentActivity(), LocationListener {
                 if (online) { refreshOrders(false); startOrderPolling(); refreshDriverBalance() }
                 else { polling = currentOrderId.isNotBlank(); dismissIncomingOrder(false); ordersContainer.removeAllViews() }
             } catch (error: Exception) {
+                val info = if (next) runCatching { repository.driverVerificationInfo() }.getOrNull() else null
+                if (info != null) {
+                    val approvalStatus = info.optString("approval_status", "pending")
+                    val status = info.optString("verification_status", "draft")
+                    val hasThreePhotos = listOf(
+                        "driver_license_front_url", "car_reg_front_url", "car_photo_url"
+                    ).all { key -> info.optString(key).let { it.isNotBlank() && it != "null" } }
+                    if (approvalStatus != "approved" || status != "approved") {
+                        verificationStatus = status
+                        showPhotoControlGateDialog(info, hasThreePhotos)
+                        return@launch
+                    }
+                }
                 Toast.makeText(this@MainActivity, error.message ?: "Ошибка Supabase", Toast.LENGTH_LONG).show()
             } finally {
                 onlineButton.isEnabled = true
@@ -4410,7 +4454,9 @@ class MainActivity : ComponentActivity(), LocationListener {
         val bounds = org.maplibre.android.geometry.LatLngBounds.Builder()
         points.forEach { bounds.include(LatLng(it.latitude(), it.longitude())) }
         followGps = false
+        mapEngine.setManualCameraMode()
         map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds.build(), dp(90)), 650)
+        scheduleCameraFollowReturn()
     }
 
     private fun showRoadWarning(event: RoadWarningEvent) {
