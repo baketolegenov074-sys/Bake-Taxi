@@ -334,6 +334,16 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))
   }
  }
+ fun clearRouteLine(){
+  activeRoutePoints=emptyList()
+  routeProgressSegmentIndex=0
+  map?.getStyle{s->
+   routeSource=s.getSourceAs<GeoJsonSource>("route-source")
+   routeSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+   s.getSourceAs<GeoJsonSource>("route-alt-source-0")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+   s.getSourceAs<GeoJsonSource>("route-alt-source-1")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+  }
+ }
  fun setRouteAlternatives(
   routes:List<List<Point>>,
   selectedIndex:Int,
