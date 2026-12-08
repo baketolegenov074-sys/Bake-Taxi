@@ -1856,6 +1856,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             .setContentTitle("Новый межгород: $from → $to")
             .setContentText("$price ₸ · Нажмите, чтобы открыть биржу")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
@@ -1991,13 +1992,22 @@ class MainActivity : ComponentActivity(), LocationListener {
                     dismissIncomingOrder(false)
                 }
                 if (incomingOrderId.isBlank()) {
-                    val nextOrder = (0 until orders.length())
+                    val nextCityOrder = (0 until orders.length())
                         .asSequence()
                         .mapNotNull { orders.optJSONObject(it) }
                         .firstOrNull {
                             val id = it.optString("id")
                             id.isNotBlank() && !skippedOrderIds.contains(id)
                         }
+                    val vipIntercityOrder = if (intercityMainOfferEnabled) {
+                        repository.availableIntercityOrders().let { rows ->
+                            (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+                                .firstOrNull { intercityOrderMatches(it) && isVipExclusiveOffer(it) }
+                        }
+                    } else null
+                    val nextOrder = if (vipIntercityOrder != null &&
+                        (nextCityOrder == null || !isVipExclusiveOffer(nextCityOrder))) vipIntercityOrder
+                        else nextCityOrder
                     if (nextOrder != null) showIncomingOrder(nextOrder)
                 }
 
