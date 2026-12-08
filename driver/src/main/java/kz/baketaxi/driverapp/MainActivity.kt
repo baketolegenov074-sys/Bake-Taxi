@@ -2767,10 +2767,10 @@ class MainActivity : ComponentActivity(), LocationListener {
             .setPositiveButton("ДА, ОТМЕНИТЬ") { _, _ ->
                 screenScope.launch {
                     try {
-                        repository.updateOrderStatus(orderId, "cancelled")
+                        repository.releaseOrderToSearch(orderId)
                         if (currentOrderId == orderId) {
                             clearActiveOrderUi()
-                            Toast.makeText(this@MainActivity, "Заказ отменён", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@MainActivity, "Заказ возвращён в поиск", Toast.LENGTH_LONG).show()
                             if (online) refreshOrders(false)
                         }
                     } catch (error: Exception) {
@@ -3136,20 +3136,29 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     private fun refreshTrafficSegments() {
         screenScope.launch {
-            val segments = runCatching { repository.fetchTrafficSegments() }.getOrNull() ?: return@launch
+            val segments = try {
+                repository.fetchTrafficSegments()
+            } catch (error: Exception) {
+                android.util.Log.e("BakeDriverTraffic", "Traffic segments fetch failed", error)
+                return@launch
+            }
             mapEngine.setTrafficSegments(segments)
         }
     }
 
     private fun publishTrafficFix(location: Location) {
-        if (!online || !location.speed.isFinite() || location.speed < 0f) return
+        if (!online || !location.speed.isFinite() || location.speed * 3.6f < 12f) return
         val previous = lastTrafficFix
         if (previous == null) { lastTrafficFix = Location(location); return }
-        if (System.currentTimeMillis() - previous.time < 10_000L || previous.distanceTo(location) < 15f) return
+        if (System.currentTimeMillis() - previous.time < 10_000L || previous.distanceTo(location) < 25f) return
         lastTrafficFix = Location(location)
         screenScope.launch(Dispatchers.IO) {
-            runCatching { repository.updateTrafficSegment(previous.latitude, previous.longitude,
-                location.latitude, location.longitude, (location.speed * 3.6f).toDouble()) }
+            try {
+                repository.updateTrafficSegment(previous.latitude, previous.longitude,
+                    location.latitude, location.longitude, (location.speed * 3.6f).toDouble())
+            } catch (error: Exception) {
+                android.util.Log.e("BakeDriverTraffic", "Traffic telemetry upload failed", error)
+            }
         }
     }
 
