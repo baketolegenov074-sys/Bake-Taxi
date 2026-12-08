@@ -631,8 +631,7 @@ class _IntercityRoutesPageState extends State<IntercityRoutesPage>{
       padding:const EdgeInsets.all(10),
       decoration:BoxDecoration(color:const Color(0xFFF7F9FC),borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xFFE2E8F0))),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(title,maxLines:1,softWrap:false,overflow:TextOverflow.clip,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,color:ink)),
-        const SizedBox(height:4),
+        Text(title,maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,color:ink)),
         const SizedBox(height:4),
         Row(children:[
           Switch.adaptive(value:enabled,onChanged:onChanged),
