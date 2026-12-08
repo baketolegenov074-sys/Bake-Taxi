@@ -824,7 +824,7 @@ class _IntercityPageState extends State<IntercityPage> {
       final response=await http.get(uri,headers:headers).timeout(const Duration(seconds:8));
       if(response.statusCode==200){
         final payload=jsonDecode(response.body) as Map<String,dynamic>;
-        for(final raw in (payload['features'] as List<dynamic>???const [])){
+        for(final raw in (payload['features'] as List<dynamic>? ?? const [])){
           if(raw is! Map<String,dynamic>)continue;
           final props=raw['properties'] as Map<String,dynamic>? ?? {};
           final rawCity=(props['city']??props['town']??props['village']??props['locality']??props['municipality'])?.toString()??'';
