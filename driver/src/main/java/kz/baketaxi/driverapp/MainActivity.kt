@@ -3213,6 +3213,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun isOrderAllowedBySearchSettings(order: JSONObject): Boolean {
+        if (order.optString("service") == "intercity") return intercityOrderMatches(order)
         val tariff = orderTariffKey(order)
         if (tariff.isBlank() || tariff !in enabledSearchTariffs()) return false
         val service = order.optString("service")
