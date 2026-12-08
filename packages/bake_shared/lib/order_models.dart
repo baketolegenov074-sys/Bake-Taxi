@@ -63,6 +63,10 @@ class BakeOrderRequest {
     this.driverLon,
     this.driverBearing,
     this.arrivedAt,
+    this.fromCity,
+    this.toCity,
+    this.bookingMode = 'seats',
+    this.seatsCount = 1,
   });
 
   final String id;
@@ -83,6 +87,10 @@ class BakeOrderRequest {
   final double? driverLon;
   final double? driverBearing;
   final DateTime? arrivedAt;
+  final String? fromCity;
+  final String? toCity;
+  final String bookingMode;
+  final int seatsCount;
   bool get isBoosted => boostCount > 0;
 
   String? validate() {
@@ -141,6 +149,10 @@ class BakeOrderRequest {
         if (driverLon != null) 'driverLon': driverLon,
         if (driverBearing != null) 'driverBearing': driverBearing,
         if (arrivedAt != null) 'arrivedAt': arrivedAt!.toUtc().toIso8601String(),
+        if (fromCity != null) 'fromCity': fromCity,
+        if (toCity != null) 'toCity': toCity,
+        'bookingMode': bookingMode,
+        'seatsCount': seatsCount,
       };
 
   factory BakeOrderRequest.fromJson(Map<String, Object?> json) =>
@@ -171,5 +183,9 @@ class BakeOrderRequest {
         driverLon: (json['driverLon'] as num?)?.toDouble(),
         driverBearing: (json['driverBearing'] as num?)?.toDouble(),
         arrivedAt: json['arrivedAt'] == null ? null : DateTime.tryParse(json['arrivedAt'] as String),
+        fromCity: json['fromCity'] as String?,
+        toCity: json['toCity'] as String?,
+        bookingMode: json['bookingMode'] as String? ?? 'seats',
+        seatsCount: (json['seatsCount'] as num?)?.toInt() ?? 1,
       );
 }
