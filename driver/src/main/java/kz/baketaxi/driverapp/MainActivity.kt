@@ -213,6 +213,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private val passengerMessageTone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
     private var followGps = true
     private var cameraFollowReturnJob: Job? = null
+    private var lastCameraMoveTimerResetAt = 0L
     private var activeSectionDialog: Dialog? = null
     private var compassControl: TextView? = null
     private lateinit var panelToggle: Button
@@ -387,7 +388,11 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
             map?.addOnCameraMoveListener {
                 compassControl?.rotation = -((map?.cameraPosition?.bearing ?: 0.0).toFloat())
-                if (!mapEngine.isFollowMode) scheduleCameraFollowReturn()
+                val now = System.currentTimeMillis()
+                if (!mapEngine.isFollowMode && now - lastCameraMoveTimerResetAt >= 300L) {
+                    lastCameraMoveTimerResetAt = now
+                    scheduleCameraFollowReturn()
+                }
             }
             if (!hasCenteredOnGps) {
                 lastGpsLocation?.let { firstFix ->
