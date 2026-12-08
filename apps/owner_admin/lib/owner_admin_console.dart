@@ -582,10 +582,10 @@ class _IntercityRoutesPageState extends State<IntercityRoutesPage>{
   String keyOf(Map<String,dynamic> row)=>'${row['from_city']}::${row['to_city']}';
   @override void initState(){super.initState();load();}
   @override void dispose(){for(final x in seatControllers.values){x.dispose();}for(final x in salonControllers.values){x.dispose();}super.dispose();}
-  Map<String,dynamic> starter(String city,int order)=>{'id':null,'from_city':'Шымкент','to_city':city,'seat_price_kzt':0,'full_salon_price_kzt':0,'is_active':true,'allow_shared':true,'sort_order':order};
-  void syncControllers(){for(final row in rows){final key=keyOf(row);seatControllers.putIfAbsent(key,()=>TextEditingController());salonControllers.putIfAbsent(key,()=>TextEditingController());seatControllers[key]!.text=(row['seat_price_kzt']??0).toString();salonControllers[key]!.text=(row['full_salon_price_kzt']??0).toString();}}
+  Map<String,dynamic> starter(String city,int order)=>{'id':null,'from_city':'Шымкент','to_city':city,'seat_price_kzt':0,'full_salon_price_kzt':0,'is_active':true,'allow_shared':true,'allow_full_salon':true,'sort_order':order};
+  void syncControllers(){for(final row in rows){final key=keyOf(row);seatControllers.putIfAbsent(key,()=>TextEditingController());salonControllers.putIfAbsent(key,()=>TextEditingController());seatControllers[key]!.text=(row['seat_price_kzt']??0).toString();salonControllers[key]!.text=(row['full_salon_price_kzt']??0).toString();row['allow_shared']??=true;row['allow_full_salon']??=true;}}
   Future<void> load()async{
-    setState(()=>busy=true);
+    if(mounted)setState(()=>busy=true);
     try{
       final result=await db.from('intercity_routes').select().order('sort_order').order('from_city');
       final loaded=List<Map<String,dynamic>>.from(result as List);
@@ -609,23 +609,50 @@ class _IntercityRoutesPageState extends State<IntercityRoutesPage>{
     if(rows.any((x)=>(x['to_city']??'').toString().toLowerCase()==city.toLowerCase())){if(mounted)say(context,'Такое направление уже есть');return;}
     final row=starter(city,rows.length+1);setState(()=>rows=[...rows,row]);syncControllers();
   }
-  Future<void> saveRoute(Map<String,dynamic> row,{bool? active})async{
+  Future<void> saveRoute(Map<String,dynamic> row)async{
     final key=keyOf(row),seat=int.tryParse(seatControllers[key]?.text.trim()??''),salon=int.tryParse(salonControllers[key]?.text.trim()??'');
     if(seat==null||salon==null||seat<=0||salon<=0){say(context,'Укажите обе цены больше нуля');return;}
+    final sharedEnabled=row['allow_shared']==true;
+    final salonEnabled=row['allow_full_salon']==true;
+    final routeEnabled=sharedEnabled||salonEnabled;
     final pin=await askOwnerPin(context);if(pin==null)return;
     try{
-      await db.rpc('taxi_owner_upsert_intercity_route',params:{'p_pin':pin,'p_id':row['id'],'p_from_city':row['from_city'],'p_to_city':row['to_city'],'p_seat_price_kzt':seat,'p_full_salon_price_kzt':salon,'p_is_active':active??(row['is_active']==true),'p_sort_order':row['sort_order']??rows.indexOf(row)+1,'p_allow_shared':row['allow_shared']!=false});
+      await db.rpc('taxi_owner_upsert_intercity_route',params:{
+        'p_pin':pin,'p_id':row['id'],'p_from_city':row['from_city'],'p_to_city':row['to_city'],
+        'p_seat_price_kzt':seat,'p_full_salon_price_kzt':salon,'p_is_active':routeEnabled,
+        'p_sort_order':row['sort_order']??rows.indexOf(row)+1,
+        'p_allow_shared':sharedEnabled,'p_allow_full_salon':salonEnabled,
+      });
       await load();if(mounted)say(context,'Маршрут сохранён');
     }catch(e){if(mounted)sayOwnerError(context,e,action:'Сохранение маршрута');}
   }
-  Future<void> toggleRoute(Map<String,dynamic> row,bool enabled)async{if(row['id']==null){setState(()=>row['is_active']=enabled);return;}await saveRoute(row,active:enabled);}
+  Widget formatTile({required String title,required bool enabled,required ValueChanged<bool> onChanged,required TextEditingController controller,required String priceLabel}){
+    return Expanded(child:Container(
+      padding:const EdgeInsets.all(10),
+      decoration:BoxDecoration(color:const Color(0xFFF7F9FC),borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xFFE2E8F0))),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(title,style:const TextStyle(fontSize:14,fontWeight:FontWeight.w900,color:ink)),
+        const SizedBox(height:4),
+        Row(children:[
+          Switch.adaptive(value:enabled,onChanged:onChanged),
+          Text(enabled?'Вкл':'Выкл',style:TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:enabled?Colors.green.shade700:muted)),
+        ]),
+        TextField(controller:controller,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:priceLabel,isDense:true,contentPadding:const EdgeInsets.symmetric(horizontal:10,vertical:12))),
+      ]),
+    ));
+  }
   Widget routeCard(Map<String,dynamic> row){
     final key=keyOf(row);
     return Card(margin:const EdgeInsets.only(bottom:12),child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(children:[Expanded(child:Text('${row['from_city']} — ${row['to_city']}',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16))),Switch(value:row['is_active']==true,onChanged:(v)=>toggleRoute(row,v)),Text(row['is_active']==true?'Вкл':'Выкл',style:const TextStyle(color:muted,fontWeight:FontWeight.w700))]),
-      SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Попутчики (по местам)'),subtitle:Text(row['allow_shared']==false?'Выкл':'Вкл'),value:row['allow_shared']!=false,onChanged:(v)=>setState(()=>row['allow_shared']=v)),
-      Row(children:[Expanded(child:TextField(controller:seatControllers[key],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'За 1 место (₸)'))),const SizedBox(width:10),Expanded(child:TextField(controller:salonControllers[key],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Весь салон (₸)')))]),
-      const SizedBox(height:10),SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:()=>saveRoute(row),icon:const Icon(Icons.save_rounded),label:const Text('Сохранить'))),
+      Text('${row['from_city']} — ${row['to_city']}',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
+      const SizedBox(height:12),
+      Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        formatTile(title:'С попутчиками',enabled:row['allow_shared']==true,onChanged:(v)=>setState(()=>row['allow_shared']=v),controller:seatControllers[key]!,priceLabel:'За 1 место (₸)'),
+        const SizedBox(width:10),
+        formatTile(title:'Весь салон',enabled:row['allow_full_salon']==true,onChanged:(v)=>setState(()=>row['allow_full_salon']=v),controller:salonControllers[key]!,priceLabel:'Весь салон (₸)'),
+      ]),
+      const SizedBox(height:12),
+      SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:()=>saveRoute(row),icon:const Icon(Icons.save_rounded),label:const Text('Сохранить'))),
     ])));
   }
   @override Widget build(BuildContext context)=>RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
