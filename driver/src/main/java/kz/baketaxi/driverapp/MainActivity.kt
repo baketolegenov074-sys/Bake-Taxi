@@ -3343,6 +3343,9 @@ class MainActivity : ComponentActivity(), LocationListener {
             updateButtons()
             val status = info.optString("verification_status", verificationStatus)
             val rejectionReason = info.optString("rejection_reason")
+            val submittedOnServer = documentSlots.keys.all { key ->
+                info.optString(key).let { it.isNotBlank() && it != "null" }
+            }
             if (status == "rejected" && rejectionReason.isNotBlank()) {
                 content.addView(TextView(this@MainActivity).apply {
                     text = "Причина отклонения: " + rejectionReason
@@ -3351,9 +3354,16 @@ class MainActivity : ComponentActivity(), LocationListener {
                     setPadding(0, dp(8), 0, dp(8))
                 })
             }
-            if (status == "pending") {
+            if (status == "pending" && submittedOnServer) {
                 content.addView(TextView(this@MainActivity).apply {
                     text = "Документы на проверке. Ожидайте одобрения администратора Bake Taxi."
+                    textSize = 14f
+                    setTextColor(Color.rgb(20, 125, 70))
+                    setPadding(0, dp(10), 0, dp(4))
+                })
+            } else if (status == "approved") {
+                content.addView(TextView(this@MainActivity).apply {
+                    text = "Документы одобрены. Выход на линию разрешён."
                     textSize = 14f
                     setTextColor(Color.rgb(20, 125, 70))
                     setPadding(0, dp(10), 0, dp(4))
@@ -3368,7 +3378,9 @@ class MainActivity : ComponentActivity(), LocationListener {
             documentsDialog = dialog
             dialog.setOnShowListener {
                 val submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                submit.isEnabled = documentSlots.keys.all { !documentPaths[it].isNullOrBlank() } && status != "pending"
+                val allPhotosReady = documentSlots.keys.all { !documentPaths[it].isNullOrBlank() }
+                val canSubmit = status == "draft" || status == "rejected" || (status == "pending" && !submittedOnServer)
+                submit.isEnabled = allPhotosReady && canSubmit
                 submit.setOnClickListener {
                     if (!documentSlots.keys.all { !documentPaths[it].isNullOrBlank() }) {
                         Toast.makeText(this@MainActivity, "Загрузите все три фотографии.", Toast.LENGTH_LONG).show()
