@@ -3222,7 +3222,8 @@ out center tags;
         assignment = await Supabase.instance.client.from('taxi_orders')
             .select('status,driver_id').eq('id', current.id).maybeSingle();
       } catch (_) {}
-      final releasedToSearch = current.status != BakeOrderStatus.searching &&
+      final releasedToSearch = current.service != BakeServiceType.intercity &&
+          current.status != BakeOrderStatus.searching &&
           assignment != null &&
           {'searching', 'pending'}.contains(assignment['status']?.toString()) &&
           assignment['driver_id'] == null;
