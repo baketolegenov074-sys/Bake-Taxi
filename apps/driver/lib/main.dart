@@ -10,7 +10,6 @@ import 'package:flutter/services.dart';
 import 'driver_navigator.dart';
 import 'permissions/startup_permissions.dart';
 import 'driver_profile_page.dart';
-import 'driver_documents_page.dart';
 import 'driver_search_settings.dart';
 import 'widgets/bake_taxi_splash.dart';
 import 'admin_notices_gate.dart';
@@ -654,25 +653,9 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
           : 'Вы отключились от линии.');
       if (value) await _refreshOrders(manageLoading: false);
     } on BakeApiException catch (error) {
-      final message = error.message.toLowerCase();
-      if (value && (message.contains('не одобрен') || message.contains('документ') || message.contains('403'))) {
-        _notice('Для выхода на линию загрузите 3 фотографии документов.');
-        if (mounted) {
-          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DriverDocumentsPage()));
-        }
-      } else {
-        _notice('Не удалось изменить статус: ${error.message}');
-      }
+      _notice('Не удалось изменить статус: ${error.message}');
     } catch (error) {
-      final message = error.toString().toLowerCase();
-      if (value && (message.contains('не одобрен') || message.contains('документ') || message.contains('403'))) {
-        _notice('Для выхода на линию загрузите 3 фотографии документов.');
-        if (mounted) {
-          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DriverDocumentsPage()));
-        }
-      } else {
-        _notice('Ошибка Supabase при изменении статуса: $error');
-      }
+      _notice('Ошибка Supabase при изменении статуса: $error');
     } finally {
       repository.close();
       if (mounted) setState(() => _loadingOrders = false);
