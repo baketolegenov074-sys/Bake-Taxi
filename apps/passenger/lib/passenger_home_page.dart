@@ -623,6 +623,9 @@ class _IntercityPageState extends State<IntercityPage> {
   String? _waitingOrderId;
   String? _waitingStatus;
   Timer? _statusTimer;
+  BakeOrderRequest? _activeIntercityOrder;
+  String? _selectedRouteToCity;
+  static const _intercityOrderCacheKey = 'bake_taxi_intercity_active_order_v1';
   LatLng? _fromPoint;
   LatLng? _toPoint;
 
@@ -630,6 +633,7 @@ class _IntercityPageState extends State<IntercityPage> {
   void initState() {
     super.initState();
     _loadRoutes();
+    _loadActiveIntercityOrder();
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _useMyLocation(); });
   }
 
@@ -685,20 +689,69 @@ class _IntercityPageState extends State<IntercityPage> {
     }
   }
 
+  String _normalizeCity(String value) => value.toLowerCase().replaceAll('ё','е')
+      .replaceAll(RegExp(r'^(?:городская\s+администрация|администрация|город|г\.)\s*'),'')
+      .replaceAll(RegExp(r'[^a-zа-яәіңғүұқөһ0-9]'),'');
+  bool _isUnsafeCity(String value) =>
+      RegExp(r'^kz\d{2}-\d{2}$',caseSensitive:false).hasMatch(value.trim()) ||
+      value.toLowerCase().contains('администрац') || value.toLowerCase().contains('акимат');
   List<String> get _cities {
-    final values = <String>{};
-    for (final route in _routes) {
-      final from = route['from_city']?.toString().trim() ?? '';
-      final to = route['to_city']?.toString().trim() ?? '';
-      if (from.isNotEmpty) values.add(from);
-      if (to.isNotEmpty) values.add(to);
+    final values=<String>{};
+    for(final route in _routes){
+      final from=route['from_city']?.toString().trim()??'';
+      final to=route['to_city']?.toString().trim()??'';
+      if(from.isNotEmpty&&!_isUnsafeCity(from))values.add(from);
+      if(to.isNotEmpty&&!_isUnsafeCity(to))values.add(to);
     }
     return values.toList()..sort();
   }
+  String get _originCity {
+    for(final route in _routes){
+      final from=route['from_city']?.toString().trim()??'';
+      final to=route['to_city']?.toString().trim()??'';
+      if(from.isNotEmpty&&to.isNotEmpty&&from!=to&&!_isUnsafeCity(from))return from;
+    }
+    return _cities.contains('Шымкент')?'Шымкент':(_cities.isEmpty?'Шымкент':_cities.first);
+  }
+  String? _canonicalRouteCity(String candidate,{String? preferred}) {
+    if(preferred!=null&&_cities.any((x)=>x.toLowerCase()==preferred.toLowerCase())){
+      return _cities.firstWhere((x)=>x.toLowerCase()==preferred.toLowerCase());
+    }
+    final raw=candidate.trim();
+    if(raw.isEmpty||RegExp(r'^kz\d{2}-\d{2}$',caseSensitive:false).hasMatch(raw))return null;
+    final normalized=_normalizeCity(raw);
+    if(normalized.isEmpty)return null;
+    final matches=_cities.where((city){
+      final known=_normalizeCity(city);
+      return known.isNotEmpty&&(normalized==known||normalized.contains(known));
+    }).toList()..sort((a,b)=>_normalizeCity(b).length.compareTo(_normalizeCity(a).length));
+    return matches.isEmpty?null:matches.first;
+  }
+  String? _cityMentionedIn(String text) {
+    final normalized=_normalizeCity(text);
+    final matches=_cities.where((city)=>normalized.contains(_normalizeCity(city))).toList()
+      ..sort((a,b)=>_normalizeCity(b).length.compareTo(_normalizeCity(a).length));
+    return matches.isEmpty?null:matches.first;
+  }
+  String _cleanAddressTitle(String value) {
+    final result=value
+      .replaceAll(RegExp(r'\bKZ\d{2}-\d{2}\b',caseSensitive:false),'')
+      .replaceAll(RegExp(r'городская администрация|администрация города|акимат',caseSensitive:false),'')
+      .replaceAll(RegExp(r'\s*,\s*'),', ').replaceAll(RegExp(r'\s+'),' ')
+      .replaceAll(RegExp(r'^,|,$'),'').trim();
+    return result.isEmpty||_isUnsafeCity(result)?'Точка на карте':result;
+  }
+  String _orderAddress(String city,String street) {
+    final cleanCity=_canonicalRouteCity(city)??_originCity;
+    final cleanStreet=_cleanAddressTitle(street);
+    if(cleanStreet=='Точка на карте')return '$cleanCity, Точка на карте';
+    if(_normalizeCity(cleanStreet).contains(_normalizeCity(cleanCity)))return cleanStreet;
+    return '$cleanCity, $cleanStreet';
+  }
 
   void _matchRoute() {
-    final from = _fromCity.text.trim().toLowerCase();
-    final to = _toCity.text.trim().toLowerCase();
+    final from = _originCity.toLowerCase();
+    final to = (_selectedRouteToCity ?? _canonicalRouteCity(_toCity.text) ?? '').toLowerCase();
     _route = null;
     if (from.isEmpty || to.isEmpty) return;
     for (final route in _routes) {
@@ -728,6 +781,7 @@ class _IntercityPageState extends State<IntercityPage> {
       controller.text = city;
       addressController.clear();
       if (destination) {
+        _selectedRouteToCity = _canonicalRouteCity(city);
         _toPoint = null;
         _toSuggestions = [];
         _toSearchId++;
@@ -759,143 +813,67 @@ class _IntercityPageState extends State<IntercityPage> {
     });
   }
 
-  Future<List<PlaceResult>> _searchAddressSuggestions(
-    String query,
-    String city,
-  ) async {
-    final text = query.trim();
-    final cityName = city.trim();
-    if (text.length < 3 || cityName.isEmpty) return const [];
-
-    const headers = {
-      'User-Agent': 'BakeTaxiPassenger/1.0',
-      'Accept': 'application/json',
-    };
-    final results = <PlaceResult>[];
-    final seen = <String>{};
-
-    try {
-      final uri = Uri.https('photon.komoot.io', '/api/', {
-        'q': '$text, $cityName, Казахстан',
-        'limit': '8',
-        'lang': 'ru',
-      });
-      final response = await http.get(uri, headers: headers)
-          .timeout(const Duration(seconds: 8));
-      if (response.statusCode == 200) {
-        final payload = jsonDecode(response.body) as Map<String, dynamic>;
-        final features = payload['features'] as List<dynamic>? ?? const [];
-        for (final raw in features) {
-          if (raw is! Map<String, dynamic>) continue;
-          final properties = raw['properties'] as Map<String, dynamic>? ?? {};
-          final countryCode = (properties['countrycode'] ??
-                  properties['country_code'])
-              ?.toString()
-              .toLowerCase();
-          if (countryCode != null && countryCode.isNotEmpty &&
-              countryCode != 'kz') {
-            continue;
-          }
-          final resultCity = (properties['city'] ??
-                  properties['town'] ??
-                  properties['village'])
-              ?.toString()
-              .trim();
-          if (resultCity != null && resultCity.isNotEmpty &&
-              resultCity.toLowerCase() != cityName.toLowerCase()) {
-            continue;
-          }
-          final geometry = raw['geometry'] as Map<String, dynamic>?;
-          final coordinates = geometry?['coordinates'] as List<dynamic>?;
-          if (coordinates == null || coordinates.length < 2) continue;
-          final lon = (coordinates[0] as num).toDouble();
-          final lat = (coordinates[1] as num).toDouble();
-          if (!lat.isFinite || !lon.isFinite) continue;
-          final street = properties['street']?.toString().trim() ?? '';
-          final house = properties['housenumber']?.toString().trim() ?? '';
-          final name = properties['name']?.toString().trim() ?? '';
-          final title = street.isNotEmpty
-              ? '$street${house.isEmpty ? '' : ', $house'}'
-              : (name.isNotEmpty
-                  ? name
-                  : properties['district']?.toString() ?? '');
-          if (title.isEmpty || !seen.add(
-            '${lat.toStringAsFixed(5)}:${lon.toStringAsFixed(5)}',
-          )) {
-            continue;
-          }
-          results.add(PlaceResult(
-            title,
-            LatLng(lat, lon),
-            subtitle: resultCity?.isNotEmpty == true ? resultCity! : cityName,
-          ));
+  Future<List<PlaceResult>> _searchAddressSuggestions(String query,String city) async {
+    final text=query.trim();if(text.length<3)return const [];
+    final preferred=_canonicalRouteCity(city)??_cityMentionedIn(text);
+    final searchText=preferred==null?'$text, Казахстан':'$text, $preferred, Казахстан';
+    const headers={'User-Agent':'BakeTaxiPassenger/1.0','Accept':'application/json'};
+    final results=<PlaceResult>[];final seen=<String>{};
+    try{
+      final uri=Uri.https('photon.komoot.io','/api/',{'q':searchText,'limit':'10','lang':'ru'});
+      final response=await http.get(uri,headers:headers).timeout(const Duration(seconds:8));
+      if(response.statusCode==200){
+        final payload=jsonDecode(response.body) as Map<String,dynamic>;
+        for(final raw in (payload['features'] as List<dynamic>???const [])){
+          if(raw is! Map<String,dynamic>)continue;
+          final props=raw['properties'] as Map<String,dynamic>? ?? {};
+          final rawCity=(props['city']??props['town']??props['village']??props['locality']??props['municipality'])?.toString()??'';
+          final resultCity=_canonicalRouteCity(rawCity,preferred:preferred)??(preferred==null?_cityMentionedIn(text):preferred);
+          if(resultCity==null)continue;
+          final coords=(raw['geometry'] as Map<String,dynamic>?)?['coordinates'] as List<dynamic>?;
+          if(coords==null||coords.length<2)continue;
+          final lon=(coords[0] as num).toDouble(),lat=(coords[1] as num).toDouble();
+          if(!lat.isFinite||!lon.isFinite)continue;
+          final street=props['street']?.toString().trim()??'',house=props['housenumber']?.toString().trim()??'';
+          final rawTitle=street.isNotEmpty?'$street${house.isEmpty?'':', $house'}':(props['name']?.toString()??'');
+          final title=_cleanAddressTitle(rawTitle);
+          if(title=='Точка на карте'||_normalizeCity(title)==_normalizeCity(resultCity))continue;
+          final key='${lat.toStringAsFixed(5)}:${lon.toStringAsFixed(5)}';
+          if(seen.add(key))results.add(PlaceResult(title,LatLng(lat,lon),subtitle:resultCity));
         }
       }
-    } catch (_) {}
-
-    if (results.length < 3) {
-      try {
-        final uri = Uri.https(
-          'nominatim.openstreetmap.org',
-          '/search',
-          {
-            'q': '$text, $cityName, Казахстан',
-            'format': 'jsonv2',
-            'limit': '8',
-            'countrycodes': 'kz',
-            'addressdetails': '1',
-            'accept-language': 'ru,kk',
-          },
-        );
-        final response = await http.get(uri, headers: headers)
-            .timeout(const Duration(seconds: 10));
-        if (response.statusCode == 200) {
-          final rows = jsonDecode(response.body) as List<dynamic>;
-          for (final raw in rows) {
-            if (raw is! Map<String, dynamic>) continue;
-            final address = raw['address'] as Map<String, dynamic>? ?? {};
-            final resultCity = (address['city'] ??
-                    address['town'] ??
-                    address['village'] ??
-                    address['municipality'])
-                ?.toString()
-                .trim();
-            if (resultCity != null && resultCity.isNotEmpty &&
-                resultCity.toLowerCase() != cityName.toLowerCase()) {
-              continue;
+    }catch(_){}
+    if(results.length<5){
+      try{
+        final uri=Uri.https('nominatim.openstreetmap.org','/search',{
+          'q':searchText,'format':'jsonv2','limit':'10','countrycodes':'kz','addressdetails':'1','accept-language':'ru,kk',
+        });
+        final response=await http.get(uri,headers:headers).timeout(const Duration(seconds:10));
+        if(response.statusCode==200){
+          for(final raw in (jsonDecode(response.body) as List<dynamic>)){
+            if(raw is! Map<String,dynamic>)continue;
+            final address=raw['address'] as Map<String,dynamic>? ?? {};
+            final rawCity=(address['city']??address['town']??address['village']??address['municipality'])?.toString()??'';
+            final resultCity=_canonicalRouteCity(rawCity,preferred:preferred)??(preferred==null?_cityMentionedIn(text):preferred);
+            if(resultCity==null)continue;
+            final lat=double.tryParse(raw['lat']?.toString()??''),lon=double.tryParse(raw['lon']?.toString()??'');
+            if(lat==null||lon==null||!lat.isFinite||!lon.isFinite)continue;
+            String street='';
+            for(final key in ['road','pedestrian','residential','street','path','highway']){
+              final value=address[key]?.toString().trim()??'';if(value.isNotEmpty){street=value;break;}
             }
-            final lat = double.tryParse(raw['lat']?.toString() ?? '');
-            final lon = double.tryParse(raw['lon']?.toString() ?? '');
-            if (lat == null || lon == null ||
-                !lat.isFinite || !lon.isFinite) {
-              continue;
-            }
-            String street = '';
-            for (final key in [
-              'road', 'pedestrian', 'residential', 'street',
-              'path', 'highway',
-            ]) {
-              final value = address[key]?.toString().trim() ?? '';
-              if (value.isNotEmpty) {
-                street = value;
-                break;
-              }
-            }
-            final house = address['house_number']?.toString().trim() ?? '';
-            final title = street.isNotEmpty
-                ? '$street${house.isEmpty ? '' : ', $house'}'
-                : (raw['name']?.toString().trim() ??
-                    raw['display_name']?.toString().split(',').first ?? '');
-            final identity =
-                '${lat.toStringAsFixed(5)}:${lon.toStringAsFixed(5)}';
-            if (title.isEmpty || !seen.add(identity)) continue;
-            results.add(PlaceResult(title, LatLng(lat, lon),
-                subtitle: resultCity?.isNotEmpty == true ? resultCity! : cityName));
+            final house=address['house_number']?.toString().trim()??'';
+            final rawTitle=street.isNotEmpty?'$street${house.isEmpty?'':', $house'}':
+              (raw['name']?.toString()??raw['display_name']?.toString().split(',').first??'');
+            final title=_cleanAddressTitle(rawTitle);
+            if(title=='Точка на карте'||_normalizeCity(title)==_normalizeCity(resultCity))continue;
+            final key='${lat.toStringAsFixed(5)}:${lon.toStringAsFixed(5)}';
+            if(seen.add(key))results.add(PlaceResult(title,LatLng(lat,lon),subtitle:resultCity));
           }
         }
-      } catch (_) {}
+      }catch(_){}
     }
-    return results.take(8).toList(growable: false);
+    return results.take(10).toList(growable:false);
   }
 
   void _scheduleAddressSearch(bool destination, String value) {
@@ -929,17 +907,23 @@ class _IntercityPageState extends State<IntercityPage> {
   }
 
   void _selectAddress(bool destination, PlaceResult place) {
-    final city = place.subtitle.trim();
-    setState(() {
-      final controller = destination ? _toAddress : _fromAddress;
-      final cityController = destination ? _toCity : _fromCity;
-      controller.text = place.title;
-      controller.selection = TextSelection.collapsed(offset: controller.text.length);
-      if (city.isNotEmpty) cityController.text = city;
-      if (destination) { _toPoint = place.point; _toSuggestions = []; }
-      else { _fromPoint = place.point; _fromSuggestions = []; }
-      _matchRoute();
-      _error = null;
+    final resolvedCity=_canonicalRouteCity(place.subtitle,
+      preferred:destination?_selectedRouteToCity:null)??_cityMentionedIn(place.title);
+    setState((){
+      final controller=destination?_toAddress:_fromAddress;
+      final cityController=destination?_toCity:_fromCity;
+      controller.text=_cleanAddressTitle(place.title);
+      controller.selection=TextSelection.collapsed(offset:controller.text.length);
+      if(destination){
+        final locked=_selectedRouteToCity;
+        final city=locked??resolvedCity;
+        if(city!=null){cityController.text=city;if(locked==null)_selectedRouteToCity=city;}
+        _toPoint=place.point;_toSuggestions=[];
+      }else{
+        cityController.text=resolvedCity??_originCity;
+        _fromPoint=place.point;_fromSuggestions=[];
+      }
+      _matchRoute();_error=null;
     });
   }
 
@@ -977,88 +961,33 @@ class _IntercityPageState extends State<IntercityPage> {
   }
 
   Future<PlaceResult?> _pickPointForCity(String city) async {
-    final center = await _geocodeCity(city);
-    if (!mounted || center == null) return null;
-    final result = await Navigator.of(context).push<PlaceResult>(
-      MaterialPageRoute(fullscreenDialog: true,
-        builder: (_) => MapPointPickerPage(initialPoint: center.point, title: 'Точка в городе $city')),
+    final requested=_canonicalRouteCity(city)??city.trim();
+    final center=await _geocodeCity(requested.isEmpty?_originCity:requested);
+    if(!mounted||center==null)return null;
+    final result=await Navigator.of(context).push<PlaceResult>(
+      MaterialPageRoute(fullscreenDialog:true,builder:(_)=>MapPointPickerPage(
+        initialPoint:center.point,title:requested.isEmpty?'Точка на карте':'Точка в городе $requested')),
     );
-    if (result == null) return null;
-    final fullAddress = await _reverseGeocode(result.point);
-    final parts = fullAddress.split(',').map((part) => part.trim()).where((part) => part.isNotEmpty).toList();
-    final actualCity = parts.length > 1 ? parts.last : city;
-    final streetAddress = parts.length > 1 ? parts.take(parts.length - 1).join(', ') : result.title;
-    return PlaceResult(
-      streetAddress.isEmpty ? result.title : streetAddress,
-      result.point,
-      subtitle: actualCity,
-    );
+    if(result==null)return null;
+    final reverse=await _reverseGeocodePlace(result.point,preferredCity:requested.isEmpty?null:requested);
+    final resolved=_canonicalRouteCity(reverse.subtitle,preferred:requested.isEmpty?null:requested)??_cityMentionedIn(result.title);
+    return PlaceResult(reverse.title=='Точка на карте'?_cleanAddressTitle(result.title):reverse.title,
+      result.point,subtitle:resolved??'');
   }
 
   Future<void> _openAddressPicker(bool destination) async {
-    final city = (destination ? _toCity : _fromCity).text.trim();
-    final address = (destination ? _toAddress : _fromAddress).text;
-    if (city.isEmpty) { setState(() => _error = 'Сначала выберите город назначения'); return; }
-    final selected = await Navigator.of(context).push<PlaceResult>(
-      MaterialPageRoute(fullscreenDialog: true,
-        builder: (_) => _IntercityAddressPickerPage(
-          city: city, initialText: address,
-          search: (query) => _searchAddressSuggestions(query, city),
-          resolveManual: (query) => _resolveAddress(query, city, null),
-          pickOnMap: () => _pickPointForCity(city),
-        )),
+    final city=destination?(_selectedRouteToCity??_canonicalRouteCity(_toCity.text)??''):_originCity;
+    final address=(destination?_toAddress:_fromAddress).text;
+    if(!destination&&city.isEmpty){setState(()=>_error='Не удалось определить город отправления');return;}
+    final selected=await Navigator.of(context).push<PlaceResult>(
+      MaterialPageRoute(fullscreenDialog:true,builder:(_)=>_IntercityAddressPickerPage(
+        city:city.isEmpty?'Определение города по адресу':city,initialText:address,
+        search:(query)=>_searchAddressSuggestions(query,city),
+        resolveManual:(query)=>_resolveAddress(query,city,null),
+        pickOnMap:()=>_pickPointForCity(city),
+      )),
     );
-    if (selected != null && mounted) _selectAddress(destination, selected);
-  }
-
-  Future<String> _reverseGeocode(LatLng point) async {
-    const headers = {
-      'User-Agent': 'BakeTaxiPassenger/1.0',
-      'Accept': 'application/json',
-    };
-    try {
-      final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
-        'format': 'jsonv2',
-        'lat': point.latitude.toString(),
-        'lon': point.longitude.toString(),
-        'zoom': '18',
-        'addressdetails': '1',
-        'accept-language': 'ru,kk',
-      });
-      final response = await http.get(uri, headers: headers)
-          .timeout(const Duration(seconds: 10));
-      if (response.statusCode == 200) {
-        final row = jsonDecode(response.body) as Map<String, dynamic>;
-        final address = row['address'] as Map<String, dynamic>? ?? {};
-        String street = '';
-        for (final key in [
-          'road', 'pedestrian', 'residential', 'street', 'path',
-        ]) {
-          final value = address[key]?.toString().trim() ?? '';
-          if (value.isNotEmpty) {
-            street = value;
-            break;
-          }
-        }
-        final house = address['house_number']?.toString().trim() ?? '';
-        final city = (address['city'] ??
-                address['town'] ??
-                address['village'] ??
-                address['municipality'])
-            ?.toString()
-            .trim();
-        final parts = [
-          if (street.isNotEmpty) street,
-          if (house.isNotEmpty) house,
-          if (city != null && city.isNotEmpty) city,
-        ];
-        if (parts.isNotEmpty) return parts.join(', ');
-        final display = row['display_name']?.toString() ?? '';
-        if (display.isNotEmpty) return display;
-      }
-    } catch (_) {}
-    return 'Точка на карте • ${point.latitude.toStringAsFixed(6)}, '
-        '${point.longitude.toStringAsFixed(6)}';
+    if(selected!=null&&mounted)_selectAddress(destination,selected);
   }
 
   Future<void> _useMyLocation() async {
@@ -1084,25 +1013,12 @@ class _IntercityPageState extends State<IntercityPage> {
         ),
       );
       final point = LatLng(position.latitude, position.longitude);
-      final address = await _reverseGeocode(point);
-      if (!mounted) return;
-      final addressParts = address.split(',').map((part) => part.trim()).where((part) => part.isNotEmpty).toList();
-      final detectedCity = addressParts.length > 1 ? addressParts.last : '';
-      final streetAddress = addressParts.length > 1 ? addressParts.take(addressParts.length - 1).join(', ') : address;
-      setState(() {
-        _fromAddress.text = streetAddress;
-        _fromPoint = point;
-        if (detectedCity.isNotEmpty &&
-            !detectedCity.toLowerCase().contains('казахстан') &&
-            !detectedCity.contains('•') &&
-            !RegExp('[0-9]').hasMatch(detectedCity)) {
-          _fromCity.text = _cities.firstWhere(
-            (city) => city.toLowerCase() == detectedCity.toLowerCase(),
-            orElse: () => detectedCity,
-          );
-          _matchRoute();
-        }
-        _fromSuggestions = [];
+      final place=await _reverseGeocodePlace(point,preferredCity:_originCity);
+      if(!mounted)return;
+      setState((){
+        _fromAddress.text=place.title;
+        _fromCity.text=_originCity;
+        _fromPoint=point;_fromSuggestions=[];_matchRoute();
       });
     } catch (error) {
       if (mounted) {
@@ -1114,21 +1030,15 @@ class _IntercityPageState extends State<IntercityPage> {
     }
   }
 
-  Future<PlaceResult?> _resolveAddress(
-    String address,
-    String city,
-    LatLng? selectedPoint,
-  ) async {
-    if (selectedPoint != null) {
-      return PlaceResult(address, selectedPoint);
-    }
-    final query = address.trim();
-    if (query.isEmpty) return null;
-    final results = await _searchAddressSuggestions(query, city);
-    if (results.isNotEmpty) return results.first;
-    final cityCenter = await _geocodeCity(city);
-    if (cityCenter == null) return null;
-    return PlaceResult(query, cityCenter.point, subtitle: city);
+  Future<PlaceResult?> _resolveAddress(String address,String city,LatLng? selectedPoint) async {
+    final preferred=_canonicalRouteCity(city)??_cityMentionedIn(address);
+    if(selectedPoint!=null)return PlaceResult(_cleanAddressTitle(address),selectedPoint,subtitle:preferred??'');
+    final query=address.trim();if(query.isEmpty)return null;
+    final results=await _searchAddressSuggestions(query,city);
+    if(results.isNotEmpty)return results.first;
+    final resolved=preferred??_cityMentionedIn(query);if(resolved==null)return null;
+    final center=await _geocodeCity(resolved);if(center==null)return null;
+    return PlaceResult(_cleanAddressTitle(query),center.point,subtitle:resolved);
   }
 
   Future<void> _placeOrder() async {
@@ -1562,28 +1472,23 @@ class _IntercityAddressPickerPageState extends State<_IntercityAddressPickerPage
     body: SafeArea(child: Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-        child: Row(children: [
-          Expanded(child: TextField(
-            controller: _controller, autofocus: true, textInputAction: TextInputAction.search,
-            onChanged: _search,
-            onSubmitted: (_) => _useTypedAddress(),
-            decoration: InputDecoration(
-              hintText: 'Улица, дом или ориентир', filled: true, fillColor: Colors.white,
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: _controller.text.isEmpty ? null : IconButton(
-                tooltip: 'Очистить',
-                onPressed: () { _controller.clear(); _search(''); },
-                icon: const Icon(Icons.close_rounded),
-              ),
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: BorderSide.none),
-            ),
-          )),
-          const SizedBox(width: 8),
-          SizedBox(height: 50, child: FilledButton.tonalIcon(
-            onPressed: _openMap, icon: const Icon(Icons.map_outlined, size: 18), label: const Text('Карта'),
-          )),
-        ]),
+        child: TextField(
+          controller:_controller,autofocus:true,textInputAction:TextInputAction.search,
+          onChanged:_search,onSubmitted:(_)=>_useTypedAddress(),
+          decoration:InputDecoration(
+            hintText:'Улица, дом или ориентир',filled:true,fillColor:Colors.white,
+            prefixIcon:const Icon(Icons.search_rounded),
+            suffixIcon:Row(mainAxisSize:MainAxisSize.min,children:[
+              if(_controller.text.isNotEmpty)IconButton(
+                tooltip:'Очистить',onPressed:(){_controller.clear();_search('');},
+                icon:const Icon(Icons.close_rounded)),
+              IconButton(tooltip:'Выбрать на карте',onPressed:_openMap,
+                icon:const Icon(Icons.map_outlined)),
+            ]),
+            contentPadding:const EdgeInsets.symmetric(vertical:14),
+            border:OutlineInputBorder(borderRadius:BorderRadius.circular(13),borderSide:BorderSide.none),
+          ),
+        ),
       ),
       if (_searching) const LinearProgressIndicator(minHeight: 2),
       Expanded(child: _results.isEmpty
