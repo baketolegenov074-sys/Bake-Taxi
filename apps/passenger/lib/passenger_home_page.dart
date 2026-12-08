@@ -984,7 +984,15 @@ class _IntercityPageState extends State<IntercityPage> {
         builder: (_) => MapPointPickerPage(initialPoint: center.point, title: 'Точка в городе $city')),
     );
     if (result == null) return null;
-    return PlaceResult(result.title, result.point, subtitle: city);
+    final fullAddress = await _reverseGeocode(result.point);
+    final parts = fullAddress.split(',').map((part) => part.trim()).where((part) => part.isNotEmpty).toList();
+    final actualCity = parts.length > 1 ? parts.last : city;
+    final streetAddress = parts.length > 1 ? parts.take(parts.length - 1).join(', ') : result.title;
+    return PlaceResult(
+      streetAddress.isEmpty ? result.title : streetAddress,
+      result.point,
+      subtitle: actualCity,
+    );
   }
 
   Future<void> _openAddressPicker(bool destination) async {
