@@ -710,6 +710,7 @@ class _IntercityPageState extends State<IntercityPage> {
     final rawStatus=row['status']?.toString()??'searching';
     final status=switch(rawStatus){
       'new'=>'searching',
+      'pending'=>'searching',
       'in_progress'=>'inProgress',
       _=>rawStatus,
     };
@@ -760,6 +761,7 @@ class _IntercityPageState extends State<IntercityPage> {
       }catch(_){}
     }
     BakeOrderRequest? active=cached;
+    final hadAssignedDriver = cached != null && cached.status != BakeOrderStatus.searching;
     try{
       final userId=await requireBakeUserId();
       final client=Supabase.instance.client;
@@ -801,10 +803,26 @@ class _IntercityPageState extends State<IntercityPage> {
       _matchRoute();
     });
     _startIntercityStatusTimer();
+    if (hadAssignedDriver && active.status == BakeOrderStatus.searching) {
+      _showDriverReleasedNotice();
+    }
     if (_showIntercityLiveMap(active)) {
       unawaited(_loadIntercityDriverDetails(active));
       unawaited(_refreshIntercityDriverPosition(active));
     }
+  }
+
+
+  void _showDriverReleasedNotice() {
+    if (!mounted) return;
+    unawaited(SystemSound.play(SystemSoundType.alert));
+    unawaited(HapticFeedback.heavyImpact());
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(
+        content: Text('Водитель отменил заказ. Автоматически ищем другую машину...'),
+        duration: Duration(seconds: 5),
+      ));
   }
 
   void _startIntercityStatusTimer(){
@@ -837,7 +855,7 @@ class _IntercityPageState extends State<IntercityPage> {
     final month = local.month.toString().padLeft(2, '0');
     final hour = local.hour.toString().padLeft(2, '0');
     final minute = local.minute.toString().padLeft(2, '0');
-    return '$day.$month.\${local.year} в $hour:$minute';
+    return '$day.$month.${local.year} в $hour:$minute';
   }
 
   bool _showIntercityLiveMap(BakeOrderRequest order) =>
@@ -878,13 +896,14 @@ class _IntercityPageState extends State<IntercityPage> {
   }
 
   Future<void> _loadIntercityDriverDetails(BakeOrderRequest order) async {
-    if (_loadingDriverDetails || _driverDetails != null) return;
+    if (_loadingDriverDetails || _driverDetails != null ||
+        order.status == BakeOrderStatus.searching) return;
     _loadingDriverDetails = true;
     try {
       final raw = await Supabase.instance.client.rpc(
         'taxi_get_order_driver_details',
         params: {'p_order_id': order.id},
-      );
+      ).timeout(const Duration(seconds: 7));
       if (!mounted || _activeIntercityOrder?.id != order.id) return;
       setState(() => _driverDetails = Map<String, dynamic>.from(raw as Map));
     } catch (error) {
@@ -906,12 +925,12 @@ class _IntercityPageState extends State<IntercityPage> {
       if (driverId != null && driverId.isNotEmpty) {
         try {
           final row = await Supabase.instance.client.from('drivers')
-            .select('location_lat,location_lng,location_bearing')
+            .select('location_lat,location_lon,location_bearing')
             .eq('id', driverId)
             .maybeSingle();
           if (row != null) {
             lat ??= (row['location_lat'] as num?)?.toDouble();
-            lon ??= (row['location_lng'] as num?)?.toDouble();
+            lon ??= (row['location_lon'] as num?)?.toDouble();
             bearing ??= (row['location_bearing'] as num?)?.toDouble();
           }
         } catch (error) {
@@ -938,7 +957,7 @@ class _IntercityPageState extends State<IntercityPage> {
         (oldStatus == null || oldStatus == BakeOrderStatus.searching)) {
       await _notifyIntercityEvent(
         current.id, 'driver_departed',
-        'Водитель выехал к вам (\${_intercityEta(current)})',
+        'Водитель выехал к вам (${_intercityEta(current)})',
       );
     } else if (current.status == BakeOrderStatus.driverArriving &&
         oldStatus != BakeOrderStatus.driverArriving &&
@@ -946,7 +965,7 @@ class _IntercityPageState extends State<IntercityPage> {
         oldStatus != BakeOrderStatus.inProgress) {
       await _notifyIntercityEvent(
         current.id, 'driver_departed',
-        'Водитель выехал к вам (\${_intercityEta(current)})',
+        'Водитель выехал к вам (${_intercityEta(current)})',
       );
     } else if (current.status == BakeOrderStatus.arrived &&
         oldStatus != BakeOrderStatus.arrived) {
@@ -963,7 +982,7 @@ class _IntercityPageState extends State<IntercityPage> {
     if (departure == null || departure.isAfter(DateTime.now())) return;
     await _notifyIntercityEvent(
       order.id, 'driver_departed',
-      'Водитель выехал к вам (\${_intercityEta(order)})',
+      'Водитель выехал к вам (${_intercityEta(order)})',
     );
   }
 
@@ -1044,20 +1063,25 @@ class _IntercityPageState extends State<IntercityPage> {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(name, style: const TextStyle(fontWeight: FontWeight.w900, color: _ink)),
           if (make.isNotEmpty || plate.isNotEmpty)
-            Text([make, plate].where((value) => value.isNotEmpty).join(' • '),
+            Text([make, details['vehicle_color']?.toString() ?? '', plate]
+                .where((value) => value.trim().isNotEmpty).join(' • '),
               style: const TextStyle(fontSize: 12, color: _muted)),
           if (_loadingDriverDetails)
             const Text('Загружаем данные водителя…', style: TextStyle(fontSize: 11, color: _muted)),
         ])),
-        if (phone.trim().isNotEmpty)
-          IconButton.filled(
-            tooltip: 'Позвонить',
-            onPressed: () => launchUrl(
-              Uri(scheme: 'tel', path: phone.replaceAll(RegExp(r'[^0-9+]'), '')),
-              mode: LaunchMode.externalApplication,
-            ),
-            icon: const Icon(Icons.call_rounded),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF168B45),
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           ),
+          onPressed: phone.trim().isEmpty ? null : () => launchUrl(
+            Uri(scheme: 'tel', path: phone.replaceAll(RegExp(r'[^0-9+]'), '')),
+            mode: LaunchMode.externalApplication,
+          ),
+          icon: const Icon(Icons.call_rounded, size: 18),
+          label: const Text('Позвонить'),
+        ),
       ]),
     );
   }
@@ -1730,8 +1754,20 @@ class _IntercityPageState extends State<IntercityPage> {
         setState((){_activeIntercityOrder=null;_waitingOrderId=null;_waitingStatus=null;});
         return;
       }
+      final driverReleased = previous != null &&
+          previous.status != BakeOrderStatus.searching &&
+          order.status == BakeOrderStatus.searching && row['driver_id'] == null;
       await _storeActiveIntercityOrder(order);
-      setState((){_activeIntercityOrder=order;_waitingStatus=order.status.name;});
+      setState((){
+        _activeIntercityOrder=order;
+        _waitingStatus=order.status.name;
+        if (driverReleased) {
+          _driverDetails = null;
+          _driverPoint = null;
+          _loadingDriverDetails = false;
+        }
+      });
+      if (driverReleased) _showDriverReleasedNotice();
       if (_showIntercityLiveMap(order)) {
         unawaited(_loadIntercityDriverDetails(order));
         await _refreshIntercityDriverPosition(order, Map<String, dynamic>.from(row));
@@ -1873,7 +1909,8 @@ class _IntercityPageState extends State<IntercityPage> {
                   style: TextStyle(fontSize: 10, color: _muted))
             else
               Row(children: [
-                const Expanded(child: Text('С попутчиками', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 9, color: _muted))),
+                const Text('Мест:', style: TextStyle(fontSize: 11, color: _muted, fontWeight: FontWeight.w700)),
+                const SizedBox(width: 4),
                 _seatButton(Icons.remove, _seats > 1 ? () => setState(() => _seats--) : null),
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text('$_seats', style: const TextStyle(fontWeight: FontWeight.w900))),
                 _seatButton(Icons.add, _seats < 4 ? () => setState(() => _seats++) : null),
@@ -1919,6 +1956,21 @@ class _IntercityPageState extends State<IntercityPage> {
                     if (activeOrder.status != BakeOrderStatus.searching) ...[
                       _intercityDriverCard(),
                       const SizedBox(height: 12),
+                    ],
+                    if (activeOrder.bookingMode == 'seats') ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF7E3),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE8D39D)),
+                        ),
+                        child: const Text(
+                          'Условия поездки с попутчиками: выезд осуществляется при наборе минимум 3 пассажиров. Ожидание сбора группы — до 1 часа',
+                          style: TextStyle(fontSize: 12, height: 1.35, color: _ink),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
                     ],
                     Container(
                       padding: const EdgeInsets.all(16),
@@ -2039,6 +2091,21 @@ class _IntercityPageState extends State<IntercityPage> {
                     const SizedBox(width: 10),
                     _bookingCard(salon: true),
                   ]),
+                  if (!_salon) ...[
+                    const SizedBox(height: 9),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF7E3),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE8D39D)),
+                      ),
+                      child: const Text(
+                        'Условия поездки с попутчиками: выезд осуществляется при наборе минимум 3 пассажиров. Ожидание сбора группы — до 1 часа',
+                        style: TextStyle(fontSize: 12, height: 1.35, color: _ink),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   _departureControls(),
                   if (_error != null) ...[
