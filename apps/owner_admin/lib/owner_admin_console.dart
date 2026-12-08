@@ -290,6 +290,8 @@ class _Tariffs extends State<TariffsPage>{
   final Map<String,Map<String,TextEditingController>> editors={};
   bool open=false,busy=false;
   List<Map<String,dynamic>> tariffRows=[];
+  List<Map<String,dynamic>> intercityRows=[];
+  final Map<String,TextEditingController> intercityEditors={};
   @override void dispose(){pin.dispose();for(final x in f.values)x.dispose();for(final row in editors.values){for(final c in row.values){c.dispose();}}super.dispose();}
   Future<void>verify()async{
     setState(()=>busy=true);
@@ -312,6 +314,88 @@ class _Tariffs extends State<TariffsPage>{
       };}
       else{old['base']!.text=row['base_price_kzt'].toString();old['km']!.text=row['per_km_kzt'].toString();old['min']!.text=row['minimum_price_kzt'].toString();}
     }
+  }
+  Future<void>loadIntercityRoutes()async{
+    final rows=await db.from('intercity_routes').select().order('sort_order').order('from_city');
+    intercityRows=List<Map<String,dynamic>>.from(rows as List);
+    for(final row in intercityRows){
+      final id=row['id'].toString();
+      for(final field in ['seat','salon']){
+        final key='${id}_${field}';
+        final value=(row[field=='seat'?'seat_price_kzt':'full_salon_price_kzt'] as num).toInt();
+        intercityEditors.putIfAbsent(key,()=>TextEditingController(text:value.toString()));
+        intercityEditors[key]!.text=value.toString();
+      }
+    }
+  }
+  Future<void>editIntercityRoute({Map<String,dynamic>? row})async{
+    final from=TextEditingController(text:row?['from_city']?.toString()??'Шымкент');
+    final to=TextEditingController(text:row?['to_city']?.toString()??'');
+    final seat=TextEditingController(text:row?['seat_price_kzt']?.toString()??'');
+    final salon=TextEditingController(text:row?['full_salon_price_kzt']?.toString()??'');
+    final order=TextEditingController(text:row?['sort_order']?.toString()??'100');
+    final result=await showDialog<bool>(context:context,builder:(dialog)=>AlertDialog(
+      title:Text(row==null?'Добавить направление':'Изменить направление'),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        TextField(controller:from,decoration:const InputDecoration(labelText:'Откуда')),
+        TextField(controller:to,decoration:const InputDecoration(labelText:'Куда')),
+        TextField(controller:seat,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Цена за 1 место (₸)')),
+        TextField(controller:salon,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Цена за весь салон (₸)')),
+        TextField(controller:order,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Порядок')),
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(dialog,false),child:const Text('Отмена')),
+        FilledButton(onPressed:()=>Navigator.pop(dialog,true),child:const Text('Сохранить'))]));
+    if(result==true){
+      try{
+        await db.rpc('taxi_owner_upsert_intercity_route',params:{
+          'p_pin':pin.text,'p_id':row?['id'],'p_from_city':from.text.trim(),
+          'p_to_city':to.text.trim(),'p_seat_price_kzt':int.parse(seat.text),
+          'p_full_salon_price_kzt':int.parse(salon.text),
+          'p_is_active':row?['is_active']??true,'p_sort_order':int.tryParse(order.text)??100,
+        });
+        await loadIntercityRoutes();if(mounted)setState((){});if(mounted)say(context,'Направление сохранено');
+      }catch(e){if(mounted)sayOwnerError(context,e,action:'Сохранение межгорода');}
+    }
+    from.dispose();to.dispose();seat.dispose();salon.dispose();order.dispose();
+  }
+  Future<void>saveIntercityRoute(Map<String,dynamic> row,{bool? active})async{
+    final id=row['id'].toString();
+    try{
+      await db.rpc('taxi_owner_upsert_intercity_route',params:{
+        'p_pin':pin.text,'p_id':row['id'],'p_from_city':row['from_city'],
+        'p_to_city':row['to_city'],
+        'p_seat_price_kzt':int.parse(intercityEditors['${id}_seat']!.text),
+        'p_full_salon_price_kzt':int.parse(intercityEditors['${id}_salon']!.text),
+        'p_is_active':active??(row['is_active']==true),'p_sort_order':row['sort_order']??100,
+      });
+      await loadIntercityRoutes();if(mounted)setState((){});if(mounted)say(context,'Маршрут обновлён');
+    }catch(e){if(mounted)sayOwnerError(context,e,action:'Обновление маршрута');}
+  }
+  Future<void>deleteIntercityRoute(Map<String,dynamic> row)async{
+    final yes=await showDialog<bool>(context:context,builder:(d)=>AlertDialog(
+      title:const Text('Удалить направление?'),
+      content:Text('${row['from_city']} → ${row['to_city']}'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:const Text('Отмена')),
+        FilledButton(onPressed:()=>Navigator.pop(d,true),child:const Text('Удалить'))]));
+    if(yes!=true)return;
+    try{await db.rpc('taxi_owner_delete_intercity_route',params:{'p_pin':pin.text,'p_id':row['id']});
+      await loadIntercityRoutes();if(mounted)setState((){});if(mounted)say(context,'Маршрут удалён');
+    }catch(e){if(mounted)sayOwnerError(context,e,action:'Удаление маршрута');}
+  }
+  Widget intercityCard(Map<String,dynamic> row){
+    final id=row['id'].toString();
+    return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[Expanded(child:Text('${row['from_city']} → ${row['to_city']}',style:const TextStyle(fontWeight:FontWeight.w900))),
+        Switch(value:row['is_active']==true,onChanged:(v)=>saveIntercityRoute(row,active:v)),
+        IconButton(onPressed:()=>editIntercityRoute(row:row),icon:const Icon(Icons.edit_outlined)),
+        IconButton(onPressed:()=>deleteIntercityRoute(row),icon:const Icon(Icons.delete_outline,color:Colors.red)),
+      ]),
+      Wrap(spacing:10,runSpacing:8,children:[
+        SizedBox(width:145,child:TextField(controller:intercityEditors['${id}_seat'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'1 место · ₸'))),
+        SizedBox(width:145,child:TextField(controller:intercityEditors['${id}_salon'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Весь салон · ₸'))),
+      ]),
+      Align(alignment:Alignment.centerRight,child:TextButton(onPressed:()=>saveIntercityRoute(row),child:const Text('Сохранить цены'))),
+    ])));
   }
   Future<void>saveTariff(Map<String,dynamic> row,{bool? enabled})async{
     try{
@@ -379,6 +463,10 @@ class _Tariffs extends State<TariffsPage>{
     ]))) else ...[
       sec('Все тарифы · подача / километр / минимум / доступность'),
       ...tariffRows.map(tariffCard),
+      sec('Направления Межгорода'),
+      FilledButton.icon(onPressed:()=>editIntercityRoute(),icon:const Icon(Icons.add),label:const Text('Добавить город / маршрут')),
+      if(intercityRows.isEmpty) const Text('Маршруты ещё не добавлены'),
+      ...intercityRows.map(intercityCard),
       sec('Комиссия и баланс парка'),
       field('Комиссия (%)','commission_percent'),
       FilledButton(onPressed:saveSettings,child:const Text('Сохранить настройки парка')),
