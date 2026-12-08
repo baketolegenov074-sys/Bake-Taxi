@@ -2728,6 +2728,13 @@ class MainActivity : ComponentActivity(), LocationListener {
             .takeIf { isUsableRouteAddress(it) }.orEmpty().ifBlank { "Определяем адрес…" }
         resolveRouteDestinationAddress(target)
         mapEngine.setDestination(target)
+        // After confirming arrival at pickup, keep the destination marker but
+        // hide the route until the driver starts the trip.
+        if (status == "arrived") {
+            mapEngine.clearRouteLine()
+            activeOrderRouteLineSuppressed = true
+            return
+        }
         // Every order leg starts from the driver's latest GPS fix.
         // For a restored order without a fix, fall back to pickup only on the first leg.
         val start = lastGpsLocation?.let { LatLng(it.latitude, it.longitude) }
@@ -3069,7 +3076,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                         isGuidanceActive = true
                         followGps = true
                         updateTripChrome()
-                        lastGpsLocation?.let { updateNavigationGuidance(it) }
+                        navigateToActiveOrder(result)
                     }
                 }
             } catch (error: Exception) {
