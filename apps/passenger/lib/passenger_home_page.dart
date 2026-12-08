@@ -814,8 +814,10 @@ class _IntercityPageState extends State<IntercityPage> {
     if (hadAssignedDriver && active.status == BakeOrderStatus.searching) {
       _showDriverReleasedNotice();
     }
-    if (_showIntercityLiveMap(active)) {
+    if (active.status != BakeOrderStatus.searching) {
       unawaited(_loadIntercityDriverDetails(active));
+    }
+    if (_showIntercityLiveMap(active)) {
       unawaited(_refreshIntercityDriverPosition(active));
     }
   }
@@ -1061,6 +1063,7 @@ class _IntercityPageState extends State<IntercityPage> {
     final details = _driverDetails ?? const <String, dynamic>{};
     final name = (details['driver_name'] ?? details['name'] ?? 'Водитель').toString();
     final make = (details['vehicle_make'] ?? details['car_model'] ?? details['vehicle_model'] ?? '').toString();
+    final color = (details['vehicle_color'] ?? '').toString();
     final plate = (details['vehicle_plate'] ?? details['plate_number'] ?? '').toString();
     final phone = (details['driver_phone'] ?? details['phone'] ?? '').toString();
     return Container(
@@ -1075,8 +1078,8 @@ class _IntercityPageState extends State<IntercityPage> {
         const SizedBox(width: 11),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(name, style: const TextStyle(fontWeight: FontWeight.w900, color: _ink)),
-          if (make.isNotEmpty || plate.isNotEmpty)
-            Text([make, details['vehicle_color']?.toString() ?? '', plate]
+          if (make.isNotEmpty || color.isNotEmpty || plate.isNotEmpty)
+            Text([make, color, plate]
                 .where((value) => value.trim().isNotEmpty).join(' • '),
               style: const TextStyle(fontSize: 12, color: _muted)),
           if (_loadingDriverDetails)
@@ -1785,8 +1788,10 @@ class _IntercityPageState extends State<IntercityPage> {
         await prefs.remove('bake_intercity_driver_details_${order.id}');
         _showDriverReleasedNotice();
       }
-      if (_showIntercityLiveMap(order)) {
+      if (order.status != BakeOrderStatus.searching) {
         unawaited(_loadIntercityDriverDetails(order));
+      }
+      if (_showIntercityLiveMap(order)) {
         await _refreshIntercityDriverPosition(order, Map<String, dynamic>.from(row));
       } else if (_driverPoint != null || _driverDetails != null) {
         setState(() { _driverPoint = null; _driverDetails = null; });
