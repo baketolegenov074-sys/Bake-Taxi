@@ -605,6 +605,8 @@ class _IntercityPageState extends State<IntercityPage> {
   final _toCity = TextEditingController();
   final _fromAddress = TextEditingController();
   final _toAddress = TextEditingController();
+  final _commentController = TextEditingController();
+  DateTime? _departureAt;
 
   List<Map<String, dynamic>> _routes = [];
   Map<String, dynamic>? _route;
@@ -646,6 +648,7 @@ class _IntercityPageState extends State<IntercityPage> {
     _toCity.dispose();
     _fromAddress.dispose();
     _toAddress.dispose();
+    _commentController.dispose();
     super.dispose();
   }
 
@@ -672,7 +675,6 @@ class _IntercityPageState extends State<IntercityPage> {
       final rows = await Supabase.instance.client
           .from('intercity_routes')
           .select('id,from_city,to_city,seat_price_kzt,full_salon_price_kzt,is_active,sort_order')
-          .eq('is_active', true)
           .order('sort_order')
           .order('from_city');
       final fresh = List<Map<String, dynamic>>.from(rows as List);
@@ -889,7 +891,7 @@ class _IntercityPageState extends State<IntercityPage> {
 
   int get _price {
     final route = _route;
-    if (route == null) return 0;
+    if (route == null || route['is_active'] != true) return 0;
     final seatPrice = (route['seat_price_kzt'] as num?)?.toInt() ?? 0;
     if (_salon) {
       return (route['full_salon_price_kzt'] as num?)?.toInt() ?? 0;
@@ -1225,6 +1227,151 @@ class _IntercityPageState extends State<IntercityPage> {
     return PlaceResult(_cleanAddressTitle(query),center.point,subtitle:resolved);
   }
 
+  String _formatDeparture(DateTime value) {
+    final local = value.toLocal();
+    final day = local.day.toString().padLeft(2, '0');
+    final month = local.month.toString().padLeft(2, '0');
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '$day.$month.${local.year} в $hour:$minute';
+  }
+
+  Future<void> _chooseDeparturePreset(String preset) async {
+    if (preset == 'Ближайшее') {
+      setState(() => _departureAt = null);
+      return;
+    }
+    final now = DateTime.now();
+    final day = preset == 'Завтра' ? now.add(const Duration(days: 1)) : now;
+    var selected = DateTime(day.year, day.month, day.day, now.hour, now.minute)
+        .add(const Duration(hours: 1));
+    if (preset == 'Сегодня' && selected.day != now.day) {
+      selected = DateTime(now.year, now.month, now.day, 23, 30);
+    }
+    setState(() => _departureAt = selected);
+  }
+
+  Future<void> _pickDepartureDateTime() async {
+    final now = DateTime.now();
+    final firstDay = DateTime(now.year, now.month, now.day);
+    final current = _departureAt ?? now.add(const Duration(hours: 1));
+    final initialDay = current.isBefore(firstDay) ? firstDay : current;
+    final date = await showDatePicker(
+      context: context,
+      initialDate: initialDay,
+      firstDate: firstDay,
+      lastDate: firstDay.add(const Duration(days: 365)),
+      helpText: 'Дата отправления',
+    );
+    if (!mounted || date == null) return;
+    final initialTime = _departureAt == null
+        ? TimeOfDay.fromDateTime(now.add(const Duration(hours: 1)))
+        : TimeOfDay.fromDateTime(_departureAt!);
+    final time = await showTimePicker(
+      context: context,
+      initialTime: initialTime,
+      helpText: 'Время отправления',
+    );
+    if (!mounted || time == null) return;
+    final selected = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (selected.isBefore(now)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Время отправления не может быть в прошлом')),
+      );
+      return;
+    }
+    setState(() => _departureAt = selected);
+  }
+
+  Future<void> _showSeatsFormatSoon() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        content: const Text(
+          'Поездки с попутчиками (по местам) скоро подключаются в Шымкенте! Сейчас вы можете заказать весь салон',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Понятно'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _departureControls() {
+    final today = DateTime.now();
+    final selected = _departureAt;
+    final tomorrow = today.add(const Duration(days: 1));
+    final preset = selected == null
+        ? 'Ближайшее'
+        : selected.year == today.year &&
+                selected.month == today.month &&
+                selected.day == today.day
+            ? 'Сегодня'
+            : selected.year == tomorrow.year &&
+                    selected.month == tomorrow.month &&
+                    selected.day == tomorrow.day
+                ? 'Завтра'
+                : '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Время отправления',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: _ink)),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 7,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final value in const ['Ближайшее', 'Сегодня', 'Завтра'])
+              ChoiceChip(
+                label: Text(value),
+                selected: preset == value,
+                onSelected: (_) => _chooseDeparturePreset(value),
+                visualDensity: VisualDensity.compact,
+                labelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+              ),
+            OutlinedButton.icon(
+              onPressed: _pickDepartureDateTime,
+              icon: const Icon(Icons.calendar_month_rounded, size: 16),
+              label: Text(selected == null ? 'Дата и время' : _formatDeparture(selected)),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _commentController,
+          minLines: 1,
+          maxLines: 2,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(
+            labelText: 'Комментарий для водителя',
+            hintText: 'Дополнительные пожелания к поездке',
+            isDense: true,
+            filled: true,
+            fillColor: Colors.white,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: Color(0xFFE2E7ED)),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: Color(0xFFE2E7ED)),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Future<void> _placeOrder() async {
     final originCity=_originCity;
     final destinationCity=_selectedRouteToCity??_canonicalRouteCity(_toCity.text)??_cityMentionedIn(_toAddress.text);
@@ -1275,7 +1422,13 @@ class _IntercityPageState extends State<IntercityPage> {
           destination:BakeGeoPoint(latitude:toPlace.point.latitude,longitude:toPlace.point.longitude,
             address:_orderAddress(destinationCity,toPlace.title)),
           createdAt:DateTime.now(),vehicleClass:'Межгород',
-          note:_salon?'Межгород · весь салон':'Межгород · мест: $_seats',
+          note:[
+            _salon ? 'Межгород · весь салон' : 'Межгород · по местам',
+            'Отправление: ' + (_departureAt == null ? 'Ближайшее' : _formatDeparture(_departureAt!)),
+            if (!_salon) 'Количество мест: $_seats',
+            if (_commentController.text.trim().isNotEmpty)
+              'Комментарий: ' + _commentController.text.trim(),
+          ].join('\n'),
           passengerName:name,passengerPhone:phone,priceKzt:_price,
           fromCity:originCity,toCity:destinationCity,
           bookingMode:_salon?'salon':'seats',seatsCount:_salon?1:_seats,
@@ -1390,10 +1543,21 @@ class _IntercityPageState extends State<IntercityPage> {
     final basePrice = salon
         ? (_route?['full_salon_price_kzt'] as num?)?.toInt()
         : (_route?['seat_price_kzt'] as num?)?.toInt();
-    final shownPrice = basePrice == null ? '—' : '${salon ? basePrice : basePrice * _seats} ₸';
+    final formatAvailable = _route?['is_active'] == true &&
+        basePrice != null && basePrice > 0;
+    final seatsComingSoon = !salon && !formatAvailable;
+    final shownPrice = basePrice == null || basePrice <= 0
+        ? '—'
+        : '${salon ? basePrice : basePrice * _seats} ₸';
     return Expanded(
       child: InkWell(
-        onTap: () => setState(() => _salon = salon),
+        onTap: () {
+          if (seatsComingSoon) {
+            _showSeatsFormatSoon();
+            return;
+          }
+          setState(() => _salon = salon);
+        },
         borderRadius: BorderRadius.circular(14),
         child: Container(
           height: 104,
@@ -1408,13 +1572,29 @@ class _IntercityPageState extends State<IntercityPage> {
               Expanded(child: Text(salon ? 'Весь салон' : 'По местам',
                 maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: _ink))),
-              Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? _gold : _muted, size: 18),
+              if (seatsComingSoon)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFE7A3),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text('Скоро', style: TextStyle(
+                    fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFF805900),
+                  )),
+                )
+              else
+                Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                    color: selected ? _gold : _muted, size: 18),
             ]),
             const SizedBox(height: 4),
             Text(shownPrice, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: _ink)),
             const Spacer(),
             if (salon)
               const Text('Только ваша компания', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: _muted))
+            else if (seatsComingSoon)
+              const Text('С попутчиками', maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10, color: _muted))
             else
               Row(children: [
                 const Expanded(child: Text('С попутчиками', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 9, color: _muted))),
@@ -1464,6 +1644,11 @@ class _IntercityPageState extends State<IntercityPage> {
                   style: const TextStyle(fontSize: 14, color: _muted), textAlign: TextAlign.center),
                 const SizedBox(height: 8),
                 Text('Заказ: $waitingPrice ₸', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _ink)),
+                if (activeOrder?.note?.trim().isNotEmpty == true) ...[
+                  const SizedBox(height: 8),
+                  Text(activeOrder!.note!, textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 12, height: 1.35, color: _muted)),
+                ],
                 const SizedBox(height: 12),
                 Text(waitingStatus == 'accepted' ? 'Водитель принял заказ'
                   : waitingStatus == 'driverArriving' ? 'Водитель едет к вам'
@@ -1544,6 +1729,8 @@ class _IntercityPageState extends State<IntercityPage> {
                     const SizedBox(width: 10),
                     _bookingCard(salon: true),
                   ]),
+                  const SizedBox(height: 12),
+                  _departureControls(),
                   if (_error != null) ...[
                     const SizedBox(height: 8),
                     Text(_error!, maxLines: 2, overflow: TextOverflow.ellipsis,

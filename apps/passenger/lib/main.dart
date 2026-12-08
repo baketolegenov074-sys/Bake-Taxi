@@ -2495,30 +2495,40 @@ out center tags;
             ? (_service == BakeServiceType.freight || _service == BakeServiceType.parcel)
             : _service == service;
     return Padding(
-      padding: const EdgeInsets.only(right: 7),
-      child: ActionChip(
-        avatar: Icon(icon, size: 16, color: active ? Colors.white : const Color(0xFF263445)),
-        label: Text(title, style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-          color: active ? Colors.white : const Color(0xFF263445),
-        )),
-        backgroundColor: active ? const Color(0xFF263445) : const Color(0xFFF1F3F5),
-        side: BorderSide.none,
-        onPressed: () {
-          if (service == BakeServiceType.intercity) {
-            _openServicePicker(service);
-            return;
-          }
-          setState(() {
-            _service = service;
-            final first = _visibleTariffs;
-            if (first.isNotEmpty && !first.contains(_vehicleClass)) {
-              _vehicleClass = first.first;
-              _note.text = '';
+      padding: const EdgeInsets.only(right: 8),
+      child: Material(
+        color: active ? const Color(0xFF263445) : const Color(0xFFF1F3F5),
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () {
+            if (service == BakeServiceType.intercity) {
+              _openServicePicker(service);
+              return;
             }
-          });
-        },
+            setState(() {
+              _service = service;
+              final first = _visibleTariffs;
+              if (first.isNotEmpty && !first.contains(_vehicleClass)) {
+                _vehicleClass = first.first;
+                _note.text = '';
+              }
+            });
+          },
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 19, color: active ? Colors.white : const Color(0xFF263445)),
+              const SizedBox(width: 7),
+              Text(title, style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: active ? Colors.white : const Color(0xFF263445),
+              )),
+            ]),
+          ),
+        ),
       ),
     );
   }
@@ -3609,9 +3619,11 @@ out center tags;
                 ],
                 const SizedBox(height: 5),
                 SizedBox(
-                  height: 42,
+                  height: 50,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    physics: const BouncingScrollPhysics(),
                     children: [
                       _categoryChip(passengerText(context, 'Такси', 'Такси'), Icons.local_taxi_rounded, BakeServiceType.cityTaxi),
                       _categoryChip(passengerText(context, 'Доставка / Груз', 'Жеткізу / Жүк'), Icons.local_shipping_rounded, BakeServiceType.freight),
