@@ -935,7 +935,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             "intercity" -> {
                 heading("МЕЖГОРОД", "Заказы на междугородние поездки", "Выберите направления и условия поездки")
                 val mainSwitch = CheckBox(this).apply {
-                    text = "Показывать заказы Межгорода сразу на экране (на линии)"
+                    text = "Показывать Межгород на главном экране"
                     isChecked = intercityMainOfferEnabled
                     setTextColor(navy)
                     setOnCheckedChangeListener { _, checked ->
