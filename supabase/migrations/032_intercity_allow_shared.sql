@@ -77,4 +77,7 @@ $$;
 revoke all on function public.taxi_owner_upsert_intercity_route(text,uuid,text,text,integer,integer,boolean,integer,boolean) from public, anon;
 grant execute on function public.taxi_owner_upsert_intercity_route(text,uuid,text,text,integer,integer,boolean,integer,boolean) to authenticated;
 
+-- Remove the obsolete overload without allow_shared.
+drop function if exists public.taxi_owner_upsert_intercity_route(text, uuid, text, text, integer, integer, boolean, integer);
+
 commit;
