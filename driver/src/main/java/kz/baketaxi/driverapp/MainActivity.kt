@@ -940,7 +940,11 @@ class MainActivity : ComponentActivity(), LocationListener {
                             val localPath = prefs.getString("driver_doc_" + key, null)
                             (remotePath ?: localPath)?.let { documentPaths[key] = it }
                         }
-                        profileDocumentStatus?.text = driverDocumentStatusText(verificationStatus, info.optString("rejection_reason"))
+                        profileDocumentStatus?.text = if (profileDocumentsSubmittedOnServer) {
+                            driverDocumentStatusText(verificationStatus, info.optString("rejection_reason"))
+                        } else {
+                            driverDocumentStatusText("draft")
+                        }
                         updateProfileDocumentControls()
                     }
                 }
@@ -1126,6 +1130,8 @@ class MainActivity : ComponentActivity(), LocationListener {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 740) {
+            val pickerWasFromDialog = documentPickerFromDialog
+            documentPickerFromDialog = false
             val uri = pendingDocumentPhotoUri ?: data?.data
             pendingDocumentPhotoUri = null
             val slot = selectedDocumentSlot
@@ -1178,20 +1184,21 @@ class MainActivity : ComponentActivity(), LocationListener {
                         prefs.edit().putString("driver_doc_" + slot, remotePath).apply()
                         updateProfileDocumentControls()
                         Toast.makeText(this@MainActivity, "Фото загружено: " + (documentSlots[slot] ?: slot), Toast.LENGTH_SHORT).show()
-                        if (documentPickerFromDialog) {
+                        if (pickerWasFromDialog) {
                             documentsDialog?.dismiss()
                             documentsDialog = null
                             showDriverDocumentsDialog()
                         }
-                        documentPickerFromDialog = false
                     } catch (error: Exception) {
                         Toast.makeText(this@MainActivity, error.message ?: "Фото не принято", Toast.LENGTH_LONG).show()
-                        if (documentPickerFromDialog) showDriverDocumentsDialog()
-                        documentPickerFromDialog = false
+                        if (pickerWasFromDialog) {
+                            documentsDialog?.dismiss()
+                            documentsDialog = null
+                            showDriverDocumentsDialog()
+                        }
                     }
                 }
             }
-            documentPickerFromDialog = false
             return
         }
         if (requestCode != voiceSearchRequestCode || resultCode != RESULT_OK) return
