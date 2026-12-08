@@ -681,7 +681,7 @@ class _IntercityPageState extends State<IntercityPage> {
     try {
       final rows = await Supabase.instance.client
           .from('intercity_routes')
-          .select('id,from_city,to_city,seat_price_kzt,full_salon_price_kzt,is_active,sort_order')
+          .select('id,from_city,to_city,seat_price_kzt,full_salon_price_kzt,is_active,allow_shared,sort_order')
           .order('sort_order')
           .order('from_city');
       final fresh = List<Map<String, dynamic>>.from(rows as List);
@@ -1190,6 +1190,7 @@ class _IntercityPageState extends State<IntercityPage> {
       final routeTo = route['to_city']?.toString().trim().toLowerCase();
       if (routeFrom == from && routeTo == to) {
         _route = route;
+        if (route['allow_shared'] == false) _salon = true;
         break;
       }
     }
@@ -1590,12 +1591,12 @@ class _IntercityPageState extends State<IntercityPage> {
   }
 
   Future<void> _showSeatsFormatSoon() async {
+    final city = _selectedRouteToCity ?? _toCity.text.trim();
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        content: const Text(
-          'Поездки с попутчиками (по местам) скоро подключаются в Шымкенте! Сейчас вы можете заказать весь салон',
-        ),
+        content: Text(
+          'Поездки с попутчиками по направлению $city скоро подключаются! Сейчас доступен заказ всего салона',
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
@@ -1884,7 +1885,8 @@ class _IntercityPageState extends State<IntercityPage> {
         : (_route?['seat_price_kzt'] as num?)?.toInt();
     final formatAvailable = _route?['is_active'] == true &&
         basePrice != null && basePrice > 0;
-    final seatsComingSoon = !salon && !formatAvailable;
+    final seatsComingSoon = !salon &&
+        (_route?['allow_shared'] == false || !formatAvailable);
     final shownPrice = basePrice == null || basePrice <= 0
         ? '—'
         : '${salon ? basePrice : basePrice * _seats} ₸';
@@ -2083,12 +2085,23 @@ class _IntercityPageState extends State<IntercityPage> {
                         final route=_routeForCity(city);
                         final price=(route?['seat_price_kzt'] as num?)?.toInt()??0;
                         final selected=_selectedRouteToCity?.toLowerCase()==city.toLowerCase();
+                        final inactive = route?['is_active'] == false;
                         return Material(
-                          color:selected?const Color(0xFFFFF4D6):Colors.white,
+                          color: inactive ? const Color(0xFFF0F1F2) : selected?const Color(0xFFFFF4D6):Colors.white,
                           borderRadius:BorderRadius.circular(12),
                           child: InkWell(
                             borderRadius:BorderRadius.circular(12),
-                            onTap:()async{_chooseCity(true,city);await _openAddressPicker(true);},
+                            onTap:()async{
+                              if (inactive) {
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                                  content: Text('Направление $city скоро подключится! Мы уже запускаем этот маршрут'),
+                                  behavior: SnackBarBehavior.floating,
+                                ));
+                                return;
+                              }
+                              _chooseCity(true,city);
+                              await _openAddressPicker(true);
+                            },
                             child: Container(
                               padding:const EdgeInsets.symmetric(horizontal:4,vertical:5),
                               decoration:BoxDecoration(
@@ -2097,11 +2110,11 @@ class _IntercityPageState extends State<IntercityPage> {
                               ),
                               child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
                                 Text(city,maxLines:1,overflow:TextOverflow.ellipsis,
-                                  style:const TextStyle(fontSize:11,fontWeight:FontWeight.w900,color:_ink)),
+                                  style:TextStyle(fontSize:11,fontWeight:FontWeight.w900,color:inactive?const Color(0xFF9299A2):_ink)),
                                 const SizedBox(height:2),
-                                Text(price>0?'от ${_formatRoutePrice(price)} ₸':'Цена уточняется',
+                                Text(inactive?'Скоро подключится':price>0?'от ${_formatRoutePrice(price)} ₸':'Цена уточняется',
                                   maxLines:1,overflow:TextOverflow.ellipsis,
-                                  style:const TextStyle(fontSize:8.5,fontWeight:FontWeight.w700,color:_muted)),
+                                  style:TextStyle(fontSize:8.5,fontWeight:FontWeight.w700,color:inactive?const Color(0xFF9299A2):_muted)),
                               ]),
                             ),
                           ),
