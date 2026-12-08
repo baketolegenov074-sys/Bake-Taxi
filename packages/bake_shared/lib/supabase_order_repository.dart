@@ -33,6 +33,10 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
       'driverLon': row['driver_lon'],
       'driverBearing': row['driver_bearing'],
       'arrivedAt': row['arrived_at'],
+      'fromCity': row['from_city'],
+      'toCity': row['to_city'],
+      'bookingMode': row['booking_mode'],
+      'seatsCount': row['seats_count'],
     });
   }
 
