@@ -2420,6 +2420,8 @@ out center tags;
     'Курьер (Мопед)' => 'moped.svg',
     'Доставка (Авто)' => 'delivery.png',
     'Грузовой' => 'cargo.png',
+    'Эвакуатор' => 'tow.png',
+    'Шиномонтаж' => 'tire.png',
     'Межгород' => 'intercity.png',
     _ => 'econom.png',
   };
