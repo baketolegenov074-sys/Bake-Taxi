@@ -1169,7 +1169,7 @@ class _IntercityPageState extends State<IntercityPage> {
       setState(()=>_error='Укажите точный адрес отправления и адрес назначения.');
       return;
     }
-    setState(()=>{_sending=true;_error=null;});
+    setState((){_sending=true;_error=null;});
     try{
       final fromPlace=await _resolveAddress(_fromAddress.text,originCity,_fromPoint);
       final toPlace=await _resolveAddress(_toAddress.text,destinationCity,_toPoint);
@@ -1232,11 +1232,11 @@ class _IntercityPageState extends State<IntercityPage> {
         await prefs.remove('bake_taxi_intercity_order_id');
         if(prefs.getString('active_order_id')==id)await prefs.remove('active_order_id');
         _statusTimer?.cancel();
-        setState(()=>{_activeIntercityOrder=null;_waitingOrderId=null;_waitingStatus=null;});
+        setState((){_activeIntercityOrder=null;_waitingOrderId=null;_waitingStatus=null;});
         return;
       }
       await _storeActiveIntercityOrder(order);
-      setState(()=>{_activeIntercityOrder=order;_waitingStatus=order.status.name;});
+      setState((){_activeIntercityOrder=order;_waitingStatus=order.status.name;});
     }catch(_){}
   }
 
@@ -1362,7 +1362,10 @@ class _IntercityPageState extends State<IntercityPage> {
 
   @override
   Widget build(BuildContext context) {
-    final waiting = _waitingOrderId != null;
+    final activeOrder=_activeIntercityOrder;
+    final waiting = activeOrder != null || _waitingOrderId != null;
+    final waitingStatus=activeOrder?.status.name ?? _waitingStatus ?? 'searching';
+    final waitingPrice=activeOrder?.priceKzt ?? _price;
     return Scaffold(
       backgroundColor: _page,
       appBar: AppBar(
@@ -1380,15 +1383,15 @@ class _IntercityPageState extends State<IntercityPage> {
                   style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: _ink),
                   textAlign: TextAlign.center),
                 const SizedBox(height: 8),
-                Text('${_fromAddress.text} → ${_toAddress.text}',
+                Text('${activeOrder?.pickup.address ?? _fromAddress.text} → ${activeOrder?.destination.address ?? _toAddress.text}',
                   style: const TextStyle(fontSize: 14, color: _muted), textAlign: TextAlign.center),
                 const SizedBox(height: 8),
-                Text('Заказ: $_price ₸', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _ink)),
+                Text('Заказ: $waitingPrice ₸', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _ink)),
                 const SizedBox(height: 12),
-                Text(_waitingStatus == 'accepted' ? 'Водитель принял заказ'
-                  : _waitingStatus == 'driverArriving' ? 'Водитель едет к вам'
-                  : _waitingStatus == 'arrived' ? 'Водитель на месте'
-                  : _waitingStatus == 'inProgress' ? 'Поездка началась'
+                Text(waitingStatus == 'accepted' ? 'Водитель принял заказ'
+                  : waitingStatus == 'driverArriving' ? 'Водитель едет к вам'
+                  : waitingStatus == 'arrived' ? 'Водитель на месте'
+                  : waitingStatus == 'inProgress' ? 'Поездка началась'
                   : 'Ожидание предложений водителей', style: const TextStyle(color: _muted)),
                 const SizedBox(height: 20),
                 OutlinedButton(onPressed: _refreshOrderStatus, child: const Text('Обновить статус')),
@@ -1417,27 +1420,47 @@ class _IntercityPageState extends State<IntercityPage> {
                     if (_loading) const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2)),
                   ]),
                   const SizedBox(height: 5),
-                  SizedBox(height: 34, child: _destinationCities.isEmpty
-                    ? const Align(alignment: Alignment.centerLeft,
-                        child: Text('Направления загружаются…', style: TextStyle(fontSize: 11, color: _muted)))
-                    : ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: _destinationCities.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 7),
-                        itemBuilder: (context, index) {
-                          final city = _destinationCities[index];
-                          final selected = _toCity.text.trim().toLowerCase() == city.toLowerCase();
-                          return ChoiceChip(
-                            label: Text(city, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                            selected: selected, visualDensity: VisualDensity.compact,
-                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            onSelected: (_) async {
-                              _chooseCity(true, city);
-                              await _openAddressPicker(true);
-                            },
-                          );
-                        },
-                      )),
+                  if(_destinationCities.isEmpty)
+                    const SizedBox(height:52,child:Align(alignment:Alignment.centerLeft,
+                      child:Text('Направления загружаются…',style:TextStyle(fontSize:11,color:_muted))))
+                  else
+                    GridView.builder(
+                      shrinkWrap:true,
+                      physics:const NeverScrollableScrollPhysics(),
+                      itemCount:_destinationCities.length,
+                      gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount:4,crossAxisSpacing:7,mainAxisSpacing:7,mainAxisExtent:52,
+                      ),
+                      itemBuilder:(context,index){
+                        final city=_destinationCities[index];
+                        final route=_routeForCity(city);
+                        final price=(route?['seat_price_kzt'] as num?)?.toInt()??0;
+                        final selected=_selectedRouteToCity?.toLowerCase()==city.toLowerCase();
+                        return Material(
+                          color:selected?const Color(0xFFFFF4D6):Colors.white,
+                          borderRadius:BorderRadius.circular(12),
+                          child: InkWell(
+                            borderRadius:BorderRadius.circular(12),
+                            onTap:()async{_chooseCity(true,city);await _openAddressPicker(true);},
+                            child: Container(
+                              padding:const EdgeInsets.symmetric(horizontal:4,vertical:5),
+                              decoration:BoxDecoration(
+                                borderRadius:BorderRadius.circular(12),
+                                border:Border.all(color:selected?_gold:const Color(0xFFE2E7ED),width:selected?2:1),
+                              ),
+                              child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+                                Text(city,maxLines:1,overflow:TextOverflow.ellipsis,
+                                  style:const TextStyle(fontSize:11,fontWeight:FontWeight.w900,color:_ink)),
+                                const SizedBox(height:2),
+                                Text(price>0?'от ${_formatRoutePrice(price)} ₸':'Цена уточняется',
+                                  maxLines:1,overflow:TextOverflow.ellipsis,
+                                  style:const TextStyle(fontSize:8.5,fontWeight:FontWeight.w700,color:_muted)),
+                              ]),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                   const SizedBox(height: 9),
                   Row(children: [
                     _bookingCard(salon: false),
