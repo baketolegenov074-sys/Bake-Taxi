@@ -375,16 +375,17 @@ class _Tariffs extends State<TariffsPage>{
   Future<void>saveExtendedSettings()async{
     final ownerPin=await askOwnerPin(context);if(ownerPin==null)return;
     try{
+      final latest=Map<String,dynamic>.from(await db.rpc('taxi_public_app_settings') as Map);
       await db.rpc('taxi_owner_save_app_settings',params:{
         'p_pin':ownerPin,'p_client_min_version':clientMinVersion.text.trim(),
         'p_client_update_url':clientUpdateUrl.text.trim(),'p_client_force_update':clientForceUpdate,
         'p_driver_min_version':driverMinVersion.text.trim(),'p_driver_update_url':driverUpdateUrl.text.trim(),
-        'p_driver_force_update':driverForceUpdate,'p_traffic_auto_enabled':trafficAutoEnabled,
-        'p_traffic_red_speed_kmh':int.parse(trafficRed.text),
-        'p_traffic_yellow_speed_kmh':int.parse(trafficYellow.text),
-        'p_traffic_ttl_minutes':int.parse(trafficTtl.text),
+        'p_driver_force_update':driverForceUpdate,'p_traffic_auto_enabled':latest['traffic_auto_enabled']!=false,
+        'p_traffic_red_speed_kmh':latest['traffic_red_speed_kmh']??12,
+        'p_traffic_yellow_speed_kmh':latest['traffic_yellow_speed_kmh']??25,
+        'p_traffic_ttl_minutes':latest['traffic_ttl_minutes']??15,
       });
-      if(mounted)say(context,'Версии и настройки пробок сохранены');
+      if(mounted)say(context,'Версии приложений сохранены');
     }catch(e){if(mounted)sayOwnerError(context,e,action:'Сохранение настроек приложений');}
   }
   Future<void>showDownloadQr()async{
@@ -643,6 +644,7 @@ class _SmartTrafficPanelState extends State<SmartTrafficPanel>{
   Future<void> saveSettings()async{
     final pin=await askOwnerPin(context);if(pin==null)return;
     try{
+      appSettings=Map<String,dynamic>.from(await db.rpc('taxi_public_app_settings') as Map);
       await db.rpc('taxi_owner_save_app_settings',params:{
         'p_pin':pin,'p_client_min_version':appSettings['client_min_version']??'1.0.0',
         'p_client_update_url':appSettings['client_update_url'],'p_client_force_update':appSettings['client_force_update']==true,
