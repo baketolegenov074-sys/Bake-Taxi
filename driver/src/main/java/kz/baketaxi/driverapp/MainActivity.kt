@@ -139,6 +139,10 @@ class MainActivity : ComponentActivity(), LocationListener {
         "car_photo_url" to "Автомобиль с государственным номером"
     )
     private val documentPaths = mutableMapOf<String,String>()
+    private val profileDocumentButtons = mutableMapOf<String, Button>()
+    private var profileDocumentStatus: TextView? = null
+    private var profileDocumentSubmitButton: Button? = null
+    private var documentPickerFromDialog = false
     private var polling = false
     private var locationUpdatesStarted = false
     private var driverServiceStarted = false
@@ -889,7 +893,53 @@ class MainActivity : ComponentActivity(), LocationListener {
                     chooseNavigationLanguage(Button(this))
                 }
                 card("Служба поддержки", "Отправить обращение владельцу") { showDriverSupportDialog() }
-                card("Документы и фотоконтроль", "Удостоверение, техпаспорт и фото автомобиля") { showDriverDocumentsDialog() }
+                val photoSection = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = panel(Color.rgb(246, 248, 250), 14)
+                }
+                photoSection.addView(text("ФОТОКОНТРОЛЬ АВТО И ДОКУМЕНТОВ", 13f, navy, true))
+                profileDocumentStatus = text("Загрузка статуса проверки…", 11f, muted, false).apply {
+                    setPadding(0, dp(4), 0, dp(6))
+                }
+                photoSection.addView(profileDocumentStatus)
+                profileDocumentButtons.clear()
+                for ((key, label) in documentSlots) {
+                    val photoButton = Button(this).apply {
+                        isAllCaps = false
+                        text = (if (!documentPaths[key].isNullOrBlank() || !prefs.getString("driver_doc_" + key, null).isNullOrBlank()) "✓ " else "＋ ") + label
+                        setOnClickListener { openDriverDocumentPicker(key, label) }
+                    }
+                    profileDocumentButtons[key] = photoButton
+                    photoSection.addView(photoButton, LinearLayout.LayoutParams(-1, dp(44)).apply {
+                        bottomMargin = dp(4)
+                    })
+                }
+                profileDocumentSubmitButton = Button(this).apply {
+                    text = "ОТПРАВИТЬ 3 ФОТО НА ПРОВЕРКУ"
+                    isAllCaps = false
+                    isEnabled = documentSlots.keys.all { !documentPaths[it].isNullOrBlank() || !prefs.getString("driver_doc_" + it, null).isNullOrBlank() }
+                    setOnClickListener { submitDriverDocumentsFromProfile() }
+                }
+                photoSection.addView(profileDocumentSubmitButton)
+                tabContent.addView(photoSection, LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = dp(8)
+                })
+                updateProfileDocumentControls()
+                screenScope.launch {
+                    val info = runCatching { repository.driverVerificationInfo() }.getOrNull()
+                    if (info != null && selectedDriverTab == "profile") {
+                        verificationStatus = info.optString("verification_status", verificationStatus)
+                        documentPaths.clear()
+                        for (key in documentSlots.keys) {
+                            val remotePath = info.optString(key).takeIf { it.isNotBlank() && it != "null" }
+                            val localPath = prefs.getString("driver_doc_" + key, null)
+                            (remotePath ?: localPath)?.let { documentPaths[key] = it }
+                        }
+                        profileDocumentStatus?.text = driverDocumentStatusText(verificationStatus, info.optString("rejection_reason"))
+                        updateProfileDocumentControls()
+                    }
+                }
                 card("Профиль и GPS", "Открыть технические данные") { showProfile() }
                 val signOut = Button(this).apply {
                     text = "Выйти из аккаунта"
@@ -1122,13 +1172,18 @@ class MainActivity : ComponentActivity(), LocationListener {
                         val remotePath = repository.uploadDriverDocument(slot.removeSuffix("_url"), bytes, mime)
                         documentPaths[slot] = remotePath
                         prefs.edit().putString("driver_doc_" + slot, remotePath).apply()
+                        updateProfileDocumentControls()
                         Toast.makeText(this@MainActivity, "Фото загружено: " + (documentSlots[slot] ?: slot), Toast.LENGTH_SHORT).show()
-                        documentsDialog?.dismiss()
-                        documentsDialog = null
-                        showDriverDocumentsDialog()
+                        if (documentPickerFromDialog) {
+                            documentsDialog?.dismiss()
+                            documentsDialog = null
+                            showDriverDocumentsDialog()
+                        }
+                        documentPickerFromDialog = false
                     } catch (error: Exception) {
                         Toast.makeText(this@MainActivity, error.message ?: "Фото не принято", Toast.LENGTH_LONG).show()
-                        showDriverDocumentsDialog()
+                        if (documentPickerFromDialog) showDriverDocumentsDialog()
+                        documentPickerFromDialog = false
                     }
                 }
             }
@@ -3274,6 +3329,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun openDriverDocumentPicker(key: String, label: String) {
+        documentPickerFromDialog = documentsDialog?.isShowing == true
         selectedDocumentSlot = key
         AlertDialog.Builder(this)
             .setTitle(label)
@@ -3303,6 +3359,51 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
             .setNegativeButton("Отмена", null)
             .show()
+    }
+
+    private fun driverDocumentStatusText(status: String, reason: String = ""): String = when (status) {
+        "approved" -> "Фотографии одобрены. Выход на линию разрешён."
+        "pending" -> "Три фотографии отправлены. Ожидается проверка владельца."
+        "rejected" -> "Фотографии отклонены. Загрузите исправленные фото и отправьте повторно." +
+            if (reason.isNotBlank()) "\nПричина: $reason" else ""
+        else -> "Добавьте удостоверение, техпаспорт и фото автомобиля с госномером."
+    }
+
+    private fun updateProfileDocumentControls() {
+        for ((key, label) in documentSlots) {
+            val hasPhoto = !documentPaths[key].isNullOrBlank() ||
+                !prefs.getString("driver_doc_" + key, null).isNullOrBlank()
+            profileDocumentButtons[key]?.text = (if (hasPhoto) "✓ " else "＋ ") + label
+        }
+        profileDocumentSubmitButton?.isEnabled = documentSlots.keys.all { key ->
+            !documentPaths[key].isNullOrBlank() ||
+                !prefs.getString("driver_doc_" + key, null).isNullOrBlank()
+        } && verificationStatus != "approved" && verificationStatus != "pending"
+    }
+
+    private fun submitDriverDocumentsFromProfile() {
+        val payload = JSONObject()
+        for (key in documentSlots.keys) {
+            val path = documentPaths[key] ?: prefs.getString("driver_doc_" + key, null)
+            if (path.isNullOrBlank()) {
+                Toast.makeText(this, "Загрузите все три фотографии.", Toast.LENGTH_LONG).show()
+                return
+            }
+            payload.put(key, path)
+        }
+        profileDocumentSubmitButton?.isEnabled = false
+        screenScope.launch {
+            try {
+                repository.submitDriverDocuments(payload)
+                verificationStatus = "pending"
+                profileDocumentStatus?.text = driverDocumentStatusText("pending")
+                updateProfileDocumentControls()
+                Toast.makeText(this@MainActivity, "Три фотографии отправлены на проверку.", Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                updateProfileDocumentControls()
+                Toast.makeText(this@MainActivity, error.message ?: "Не удалось отправить документы", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun showDriverDocumentsDialog() {
