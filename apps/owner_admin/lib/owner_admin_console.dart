@@ -344,9 +344,9 @@ class _Tariffs extends State<TariffsPage>{
     final old=TextEditingController(text:pin.text),next=TextEditingController(),confirm=TextEditingController();
     await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('Сменить PIN владельца'),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
-        TextField(controller:old,obscureText:true,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Текущий PIN')),
-        TextField(controller:next,obscureText:true,decoration:const InputDecoration(labelText:'Новый PIN · 4–12 цифр')),
-        TextField(controller:confirm,obscureText:true,decoration:const InputDecoration(labelText:'Повторите PIN'))]),
+        TextField(controller:old,obscureText:true,keyboardType:TextInputType.visiblePassword,decoration:const InputDecoration(labelText:'Текущий PIN')),
+        TextField(controller:next,obscureText:true,keyboardType:TextInputType.visiblePassword,decoration:const InputDecoration(labelText:'Новый PIN · 4–12 цифр')),
+        TextField(controller:confirm,obscureText:true,keyboardType:TextInputType.visiblePassword,decoration:const InputDecoration(labelText:'Повторите PIN'))]),
       actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),
         FilledButton(onPressed:()async{
           if(next.text.length<4||next.text.length>12||next.text!=confirm.text){say(context,'PIN не совпадает или длина недопустима');return;}
