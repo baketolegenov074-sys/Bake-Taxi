@@ -50,6 +50,10 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.app.AlertDialog
 import android.app.Dialog
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import androidx.core.app.NotificationCompat
 import android.content.SharedPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -199,6 +203,15 @@ class MainActivity : ComponentActivity(), LocationListener {
     private lateinit var onlineButton: Button
     private val driverTabButtons = linkedMapOf<String, Button>()
     private var selectedDriverTab = "orders"
+    private var intercityRoutes = JSONArray()
+    private var intercityOrders = JSONArray()
+    private var intercityOrderCount = 0
+    private var intercityFeedLoaded = false
+    private val knownIntercityOrderIds = linkedSetOf<String>()
+    private val selectedIntercityFrom = linkedSetOf<String>()
+    private val selectedIntercityTo = linkedSetOf<String>()
+    private var intercityMainOfferEnabled = false
+    private var intercityTopNotificationsEnabled = true
     private val activeServices = linkedSetOf<String>()
     private val navigationManager = NativeNavigationManager(this)
     private val driverLocationReceiver = object : BroadcastReceiver() {
@@ -285,6 +298,10 @@ class MainActivity : ComponentActivity(), LocationListener {
             (prefs.getStringSet("services", setOf("cityTaxi", "intercity", "parcel", "freight", "towTruck", "mobileTire")) ?: emptySet())
                 .filter { serviceLabels.containsKey(it) }
         )
+        intercityMainOfferEnabled = prefs.getBoolean("intercity_main_offer_enabled", false)
+        intercityTopNotificationsEnabled = prefs.getBoolean("intercity_top_notifications_enabled", true)
+        selectedIntercityFrom.addAll(prefs.getStringSet("intercity_filter_from", emptySet()) ?: emptySet())
+        selectedIntercityTo.addAll(prefs.getStringSet("intercity_filter_to", emptySet()) ?: emptySet())
         navigator = prefs.getString("driver_default_navigator", "bake") ?: "bake"
         navigationLanguage = prefs.getString("navigation_voice_language", "ru") ?: "ru"
         navigationVoice = NativeNavigationVoice(this, "ru")
@@ -609,6 +626,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         }.also { driverTabButtons[id] = it }
         tabs.addView(tab("▣", "Заказы", "orders"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(5) })
         tabs.addView(tab("₸", "Доход", "money"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(5) })
+        tabs.addView(tab("⇄", "Межгород · 0", "intercity"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(5) })
         tabs.addView(tab("●", "Профиль", "profile"), LinearLayout.LayoutParams(0, dp(52), 1f))
         bottomPanel.addView(tabs)
         root.addView(bottomPanel, FrameLayout.LayoutParams(-1,dp(62),Gravity.BOTTOM).apply { setMargins(dp(8),0,dp(8),dp(5)) })
@@ -856,6 +874,46 @@ class MainActivity : ComponentActivity(), LocationListener {
                     setOnClickListener { refreshOrders() }
                 }
                 tabContent.addView(refresh, LinearLayout.LayoutParams(-1, dp(44)))
+            }
+            "intercity" -> {
+                heading("ОТДЕЛЬНАЯ БИРЖА", "Межгород", "Заявки на междугородние поездки · выберите направления")
+                val mainSwitch = CheckBox(this).apply {
+                    text = "Показывать заказы Межгорода сразу на экране (на линии)"
+                    isChecked = intercityMainOfferEnabled
+                    setTextColor(navy)
+                    setOnCheckedChangeListener { _, checked ->
+                        intercityMainOfferEnabled = checked
+                        prefs.edit().putBoolean("intercity_main_offer_enabled", checked).apply()
+                        if (checked && online) refreshIntercityFeed(false)
+                    }
+                }
+                tabContent.addView(mainSwitch)
+                val notificationSwitch = CheckBox(this).apply {
+                    text = "Верхние уведомления о заказах Межгорода"
+                    isChecked = intercityTopNotificationsEnabled
+                    setTextColor(navy)
+                    setOnCheckedChangeListener { _, checked ->
+                        intercityTopNotificationsEnabled = checked
+                        prefs.edit().putBoolean("intercity_top_notifications_enabled", checked).apply()
+                    }
+                }
+                tabContent.addView(notificationSwitch)
+                val filters = Button(this).apply {
+                    text = "Фильтр направлений"
+                    isAllCaps = false
+                    setTextColor(navy)
+                    background = panel(Color.rgb(238, 242, 247), 13)
+                    setOnClickListener { showIntercityFilters() }
+                }
+                tabContent.addView(filters, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
+                renderIntercityFeed()
+                val refresh = Button(this).apply {
+                    text = "Обновить биржу"
+                    isAllCaps = false
+                    setOnClickListener { refreshIntercityFeed(false) }
+                }
+                tabContent.addView(refresh, LinearLayout.LayoutParams(-1, dp(44)))
+                refreshIntercityFeed(false)
             }
             "money" -> {
                 heading("ФИНАНСЫ ВОДИТЕЛЯ", "Доходы", "Статистика появится после подключения финансового API")
@@ -1702,6 +1760,179 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
     }
 
+    private fun intercityOrderMatches(order: JSONObject): Boolean {
+        val from = order.optString("from_city")
+        val to = order.optString("to_city")
+        if (selectedIntercityFrom.isNotEmpty() && from !in selectedIntercityFrom) return false
+        if (selectedIntercityTo.isNotEmpty() && to !in selectedIntercityTo) return false
+        return true
+    }
+
+    private fun refreshIntercityFeed(notifyNew: Boolean) {
+        screenScope.launch {
+            try {
+                val routes = repository.intercityRoutes()
+                val orders = repository.availableIntercityOrders()
+                intercityRoutes = routes
+                val filtered = JSONArray()
+                for (i in 0 until orders.length()) {
+                    val order = orders.optJSONObject(i) ?: continue
+                    if (intercityOrderMatches(order)) filtered.put(order)
+                }
+                val ids = linkedSetOf<String>()
+                for (i in 0 until filtered.length()) {
+                    val id = filtered.optJSONObject(i)?.optString("id").orEmpty()
+                    if (id.isNotBlank()) ids.add(id)
+                }
+                if (intercityFeedLoaded && notifyNew && intercityTopNotificationsEnabled) {
+                    (ids - knownIntercityOrderIds).forEach { id ->
+                        val order = (0 until filtered.length()).mapNotNull { filtered.optJSONObject(it) }
+                            .firstOrNull { it.optString("id") == id }
+                        if (order != null) showIntercityNotification(order)
+                    }
+                }
+                intercityFeedLoaded = true
+                knownIntercityOrderIds.clear()
+                knownIntercityOrderIds.addAll(ids)
+                intercityOrders = filtered
+                intercityOrderCount = filtered.length()
+                driverTabButtons["intercity"]?.text = "⇄  Межгород · $intercityOrderCount"
+                if (online && intercityMainOfferEnabled && currentOrderId.isBlank() && incomingOrderId.isBlank()) {
+                    val first = (0 until filtered.length()).mapNotNull { filtered.optJSONObject(it) }.firstOrNull {
+                        val id = it.optString("id")
+                        id.isNotBlank() && !skippedOrderIds.contains(id)
+                    }
+                    if (first != null) showIncomingOrder(first)
+                }
+                if (selectedDriverTab == "intercity") renderIntercityFeed()
+            } catch (_: Exception) {
+                if (selectedDriverTab == "intercity") {
+                    tabContent.removeAllViews()
+                    tabContent.addView(text("Нет соединения с сервером. Проверьте интернет", 13f, muted, false))
+                }
+            }
+        }
+    }
+
+    private fun showIntercityNotification(order: JSONObject) {
+        if (!intercityTopNotificationsEnabled) return
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = "bake_intercity_orders"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(NotificationChannel(channelId, "Заказы Межгорода", NotificationManager.IMPORTANCE_HIGH))
+        }
+        val from = order.optString("from_city").ifBlank { shortOrderAddress(order, "pickup", "pickup_address") }
+        val to = order.optString("to_city").ifBlank { shortOrderAddress(order, "destination", "dropoff_address") }
+        val price = order.optInt("price_kzt", 0)
+        val intent = Intent(this, MainActivity::class.java).apply {
+            putExtra("open_intercity", true)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val pending = PendingIntent.getActivity(this, order.optString("id").hashCode(), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(R.drawable.ic_launcher_driver)
+            .setContentTitle("Новый межгород: $from → $to")
+            .setContentText("$price ₸ · Нажмите, чтобы открыть биржу")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        manager.notify(order.optString("id").hashCode(), notification)
+        runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85).startTone(ToneGenerator.TONE_PROP_BEEP, 350) }
+    }
+
+    private fun showIntercityFilters() {
+        val cities = linkedSetOf<String>()
+        for (i in 0 until intercityRoutes.length()) {
+            val route = intercityRoutes.optJSONObject(i) ?: continue
+            route.optString("from_city").takeIf { it.isNotBlank() }?.let { cities.add(it) }
+            route.optString("to_city").takeIf { it.isNotBlank() }?.let { cities.add(it) }
+        }
+        val values = cities.toList().sorted()
+        if (values.isEmpty()) {
+            Toast.makeText(this, "Список направлений пока не загружен", Toast.LENGTH_SHORT).show()
+            refreshIntercityFeed(false)
+            return
+        }
+        fun pick(title: String, selected: MutableSet<String>, prefKey: String) {
+            val checked = BooleanArray(values.size) { values[it] in selected }
+            AlertDialog.Builder(this).setTitle(title)
+                .setMultiChoiceItems(values.toTypedArray(), checked) { _, which, isChecked ->
+                    if (isChecked) selected.add(values[which]) else selected.remove(values[which])
+                }
+                .setNeutralButton("Все направления") { _, _ -> selected.clear(); prefs.edit().remove(prefKey).apply(); refreshIntercityFeed(false) }
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить") { _, _ ->
+                    prefs.edit().putStringSet(prefKey, selected.toSet()).apply()
+                    refreshIntercityFeed(false)
+                }.show()
+        }
+        AlertDialog.Builder(this).setTitle("Фильтр направлений")
+            .setItems(arrayOf("Город отправления", "Город назначения", "Сбросить фильтры")) { _, which ->
+                when (which) {
+                    0 -> pick("Откуда · выберите города", selectedIntercityFrom, "intercity_filter_from")
+                    1 -> pick("Куда · выберите города", selectedIntercityTo, "intercity_filter_to")
+                    else -> {
+                        selectedIntercityFrom.clear(); selectedIntercityTo.clear()
+                        prefs.edit().remove("intercity_filter_from").remove("intercity_filter_to").apply()
+                        refreshIntercityFeed(false)
+                    }
+                }
+            }.show()
+    }
+
+    private fun renderIntercityFeed() {
+        if (!::tabContent.isInitialized || selectedDriverTab != "intercity") return
+        tabContent.removeAllViews()
+        val filters = "Откуда: " + selectedIntercityFrom.ifEmpty { setOf("Все") }.joinToString() +
+            " · Куда: " + selectedIntercityTo.ifEmpty { setOf("Все") }.joinToString()
+        tabContent.addView(text(filters, 11f, muted, false).apply { setPadding(0, 0, 0, dp(8)) })
+        if (intercityOrders.length() == 0) {
+            tabContent.addView(text("Подходящих междугородних заявок пока нет", 14f, muted, false))
+            return
+        }
+        for (i in 0 until intercityOrders.length()) {
+            val order = intercityOrders.optJSONObject(i) ?: continue
+            val id = order.optString("id")
+            val from = order.optString("from_city").ifBlank { shortOrderAddress(order, "pickup", "pickup_address") }
+            val to = order.optString("to_city").ifBlank { shortOrderAddress(order, "destination", "dropoff_address") }
+            val price = order.optInt("price_kzt", 0)
+            val mode = if (order.optString("booking_mode") == "salon") "Весь салон" else "По местам · ${order.optInt("seats_count", 1)}"
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(13), dp(12), dp(13), dp(12))
+                background = panel(Color.WHITE, 15)
+            }
+            card.addView(text("$from → $to", 16f, navy, true))
+            card.addView(text("$mode · $price ₸", 13f, muted, false).apply { setPadding(0, dp(4), 0, dp(8)) })
+            if (isVipExclusiveOffer(order)) card.addView(text("★ VIP-ПРИОРИТЕТ · ПЕРВАЯ ОЧЕРЕДЬ", 12f, Color.rgb(180, 112, 0), true))
+            card.addView(Button(this).apply {
+                text = "ВЗЯТЬ ЗАКАЗ"; isAllCaps = false; setTextColor(Color.WHITE)
+                background = panel(Color.rgb(25, 130, 80), 12)
+                setOnClickListener {
+                    isEnabled = false
+                    screenScope.launch {
+                        try {
+                            val accepted = repository.acceptOrder(id)
+                            currentOrderId = accepted.optString("id", id)
+                            startOrderChatSession(currentOrderId)
+                            startOrderPolling()
+                            startDriverLocationUpload(currentOrderId)
+                            selectDriverTab("orders")
+                            renderActiveOrder(accepted)
+                            navigateToActiveOrder(accepted)
+                        } catch (error: Exception) {
+                            isEnabled = true
+                            Toast.makeText(this@MainActivity, error.message ?: "Не удалось взять заказ", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            })
+            tabContent.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+    }
+
     private fun refreshOrders(showErrors: Boolean = true) {
         if (!online || currentOrderId.isNotBlank() || orderFetchInProgress) return
         orderFetchInProgress = true
@@ -1719,7 +1950,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     return@launch
                 }
 
-                val serverOrders = repository.availableOrders(activeServices)
+                val serverOrders = repository.availableOrders(activeServices.filter { it != "intercity" }.toSet())
                 val orders = JSONArray()
                 for (i in 0 until serverOrders.length()) {
                     val candidate = serverOrders.optJSONObject(i) ?: continue
@@ -2756,6 +2987,12 @@ class MainActivity : ComponentActivity(), LocationListener {
                 } else {
                     polling = false
                 }
+            }
+        }
+        screenScope.launch {
+            while (isActive) {
+                delay(9_000L)
+                refreshIntercityFeed(true)
             }
         }
         screenScope.launch {
