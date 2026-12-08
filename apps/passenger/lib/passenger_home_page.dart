@@ -152,18 +152,19 @@ class _PassengerHomePageState extends State<PassengerHomePage> {
             mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.45,
             children: [
               _ServiceCard(title: 'Такси', subtitle: 'от 4 мин', icon: Icons.local_taxi_rounded, color: const Color(0xFFEAF0F6), onTap: () => _open(context, BakeServiceType.cityTaxi)),
-              _ServiceCard(title: 'Доставка', subtitle: 'Посылка', icon: Icons.inventory_2_rounded, color: const Color(0xFFF2F4F7), onTap: () => _open(context, BakeServiceType.parcel)),
+              _ServiceCard(title: 'Доставка', subtitle: 'Автомобиль', image: 'assets/cars/delivery.png', icon: Icons.inventory_2_rounded, color: const Color(0xFFF2F4F7), onTap: () => _open(context, BakeServiceType.parcel)),
               _ServiceCard(title: 'Межгород', subtitle: 'В другой город', icon: Icons.route_rounded, color: const Color(0xFFF2F4F7), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const IntercityPage()))),
-              _ServiceCard(title: 'Грузовой', subtitle: 'Перевозка вещей', icon: Icons.local_shipping_rounded, color: const Color(0xFFEAF0F6), onTap: () => _open(context, BakeServiceType.freight)),
+              _ServiceCard(title: 'Грузовой', subtitle: 'Газель', image: 'assets/cars/cargo.png', icon: Icons.local_shipping_rounded, color: const Color(0xFFEAF0F6), onTap: () => _open(context, BakeServiceType.freight)),
             ],
           ),
           const SizedBox(height: 20),
           const Text('Ещё услуги', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: _ink)),
           const SizedBox(height: 12),
           Row(children: [
-            Expanded(child: _SmallService(icon: Icons.car_crash_rounded, title: 'Эвакуатор', onTap: () => _open(context, BakeServiceType.towTruck))),
-            Expanded(child: _SmallService(icon: Icons.tire_repair_rounded, title: 'Шиномонтаж', onTap: () => _open(context, BakeServiceType.mobileTire))),
-            Expanded(child: _SmallService(icon: Icons.airline_seat_recline_extra_rounded, title: 'Комфорт / Бизнес', onTap: () => _open(context, BakeServiceType.cityTaxi))),
+            Expanded(child: _SmallService(image: 'assets/cars/tow.png', icon: Icons.car_crash_rounded, title: 'Эвакуатор', onTap: () => _open(context, BakeServiceType.towTruck))),
+            Expanded(child: _SmallService(image: 'assets/cars/tire.png', icon: Icons.tire_repair_rounded, title: 'Шиномонтаж', onTap: () => _open(context, BakeServiceType.mobileTire))),
+            Expanded(child: _SmallService(image: 'assets/cars/moped.svg', icon: Icons.delivery_dining_rounded, title: 'Курьер', onTap: () => _open(context, BakeServiceType.parcel))),
+             Expanded(child: _SmallService(icon: Icons.airline_seat_recline_extra_rounded, title: 'Комфорт / Бизнес', onTap: () => _open(context, BakeServiceType.cityTaxi))),
           ]),
           const SizedBox(height: 22),
           Material(
@@ -541,8 +542,9 @@ class _PassengerFavoritesPageState extends State<PassengerFavoritesPage> {
 }
 
 class _ServiceCard extends StatelessWidget {
-  const _ServiceCard({required this.title, required this.subtitle, required this.icon, required this.color, required this.onTap});
+  const _ServiceCard({required this.title, required this.subtitle, required this.icon, required this.color, required this.onTap, this.image});
   final String title, subtitle;
+  final String? image;
   final IconData icon;
   final Color color;
   final VoidCallback onTap;
@@ -554,7 +556,7 @@ class _ServiceCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(width: 46, height: 46, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFFDCE3EB))), child: Icon(icon, color: _ink, size: 27)),
+          Container(width: 62, height: 52, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFFDCE3EB))), child: image == null ? Icon(icon, color: _ink, size: 27) : Image.asset(image!, fit: BoxFit.contain, errorBuilder: (_,__,___)=>Icon(icon,color:_ink,size:27))),
           const Spacer(),
           Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: _ink)),
           Text(subtitle, style: const TextStyle(fontSize: 12, color: _muted)),
@@ -565,13 +567,13 @@ class _ServiceCard extends StatelessWidget {
 }
 
 class _SmallService extends StatelessWidget {
-  const _SmallService({required this.icon, required this.title, required this.onTap});
-  final IconData icon; final String title; final VoidCallback onTap;
+  const _SmallService({required this.icon, required this.title, required this.onTap, this.image});
+  final IconData icon; final String title; final String? image; final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: onTap,
     child: Column(children: [
-      CircleAvatar(radius: 25, backgroundColor: Colors.white, child: Icon(icon, color: _ink, size: 24)),
+      CircleAvatar(radius: 25, backgroundColor: Colors.white, child: image == null ? Icon(icon,color:_ink,size:24) : Padding(padding:const EdgeInsets.all(5),child:image!.endsWith('.svg') ? SvgPicture.asset(image!,fit:BoxFit.contain) : Image.asset(image!,fit:BoxFit.contain,errorBuilder:(_,__,___)=>Icon(icon,color:_ink,size:24)))),
       const SizedBox(height: 7),
       Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _ink)),
     ]),
@@ -790,9 +792,9 @@ class _IntercityPageState extends State<IntercityPage> {
           if (_loading) const LinearProgressIndicator(),
           if (_error!=null) Padding(padding:const EdgeInsets.only(bottom:10),child:Text(_error!,style:const TextStyle(color:Colors.red))),
           Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Expanded(child:_bookingTile('Весь салон','${_route?['full_salon_price_kzt'] ?? '—'} ₸','Машина выезжает сразу, только вы',_salon,()=>setState(()=>_salon=true))),
+            _bookingTile('Весь салон','${_route?['full_salon_price_kzt'] ?? '—'} ₸','Машина выезжает сразу, только вы',_salon,()=>setState(()=>_salon=true)),
             const SizedBox(width:10),
-            Expanded(child:_bookingTile('По местам','${_route?['seat_price_kzt'] ?? '—'} ₸/место','Ожидание попутчиков',!_salon,()=>setState(()=>_salon=false))),
+            _bookingTile('По местам','${_route?['seat_price_kzt'] ?? '—'} ₸/место','Ожидание попутчиков',!_salon,()=>setState(()=>_salon=false)),
           ]),
           if (!_salon) Card(color:_surface,elevation:0,child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),child:Row(children:[
             const Expanded(child:Text('Количество мест',style:TextStyle(fontWeight:FontWeight.w700))),
@@ -812,7 +814,7 @@ class _IntercityPageState extends State<IntercityPage> {
     );
   }
 
-  Widget _bookingTile(String title,String price,String subtitle,bool selected,VoidCallback onTap)=>Expanded(child:InkWell(
+  Widget _bookingTile(String title,String price,String subtitle,bool selected,VoidCallback onTap)=>InkWell(
     onTap:onTap,borderRadius:BorderRadius.circular(16),child:Container(
       padding:const EdgeInsets.all(13),decoration:BoxDecoration(
         color:selected?const Color(0xFFFFF5D8):_surface,
@@ -824,5 +826,5 @@ class _IntercityPageState extends State<IntercityPage> {
         const SizedBox(height:6),Text(subtitle,style:const TextStyle(fontSize:11,color:_muted)),
       ]),
     ),
-  ));
+  );
 }
