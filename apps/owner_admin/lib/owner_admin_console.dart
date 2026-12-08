@@ -631,13 +631,14 @@ class _IntercityRoutesPageState extends State<IntercityRoutesPage>{
       padding:const EdgeInsets.all(10),
       decoration:BoxDecoration(color:const Color(0xFFF7F9FC),borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xFFE2E8F0))),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(title,style:const TextStyle(fontSize:14,fontWeight:FontWeight.w900,color:ink)),
+        Text(title,maxLines:1,softWrap:false,overflow:TextOverflow.clip,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,color:ink)),
+        const SizedBox(height:4),
         const SizedBox(height:4),
         Row(children:[
           Switch.adaptive(value:enabled,onChanged:onChanged),
           Text(enabled?'Вкл':'Выкл',style:TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:enabled?Colors.green.shade700:muted)),
         ]),
-        TextField(controller:controller,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:priceLabel,isDense:true,contentPadding:const EdgeInsets.symmetric(horizontal:10,vertical:12))),
+        TextField(controller:controller,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:priceLabel,labelStyle:const TextStyle(fontSize:11.5),floatingLabelStyle:const TextStyle(fontSize:11.5),isDense:true,contentPadding:const EdgeInsets.symmetric(horizontal:10,vertical:12))),
       ]),
     ));
   }
@@ -657,7 +658,7 @@ class _IntercityRoutesPageState extends State<IntercityRoutesPage>{
   }
   @override Widget build(BuildContext context)=>RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
     head('Направления Межгорода','Маршруты из Шымкента · цены и доступность для пассажиров'),
-    const SizedBox(height:10),SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:addCity,icon:const Icon(Icons.add),label:const Text('+ Добавить город'))),
+    const SizedBox(height:10),SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:addCity,icon:const Icon(Icons.add),label:const Text('Добавить город'))),
     if(busy)const LinearProgressIndicator(),if(!busy&&rows.isEmpty)const Padding(padding:EdgeInsets.all(24),child:Text('Направлений пока нет')),...rows.map(routeCard),
   ]));
 }
