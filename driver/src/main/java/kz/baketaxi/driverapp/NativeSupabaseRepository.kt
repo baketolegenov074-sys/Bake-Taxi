@@ -211,7 +211,7 @@ class NativeSupabaseRepository(private val context: Context) {
         val existing = JSONArray(execute(authRequest("/rest/v1/taxi_drivers?user_id=eq.$id&select=user_id").get().build()))
         if (existing.length() == 0) {
             val initial = JSONObject().put("user_id", id).put("approval_status", "pending")
-                .put("verification_status", "draft").put("is_online", false).put("services", JSONArray())
+                .put("verification_status", "pending").put("is_online", false).put("services", JSONArray())
             execute(authRequest("/rest/v1/taxi_drivers").header("Prefer", "return=minimal")
                 .post(initial.toString().toRequestBody(JSON)).build())
         }
@@ -228,9 +228,7 @@ class NativeSupabaseRepository(private val context: Context) {
         ensureAnonymousSession()
         val payload = JSONObject()
             .put("p_driver_license_front_url", paths.optString("driver_license_front_url"))
-            .put("p_driver_license_back_url", paths.optString("driver_license_back_url"))
             .put("p_car_reg_front_url", paths.optString("car_reg_front_url"))
-            .put("p_car_reg_back_url", paths.optString("car_reg_back_url"))
             .put("p_car_photo_url", paths.optString("car_photo_url"))
         val response = execute(authRequest("/rest/v1/rpc/taxi_driver_submit_documents")
             .post(payload.toString().toRequestBody(JSON)).build())
