@@ -7,6 +7,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
 import 'package:bake_shared/bake_shared.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -625,8 +626,6 @@ class _IntercityPageState extends State<IntercityPage> {
   LatLng? _fromPoint;
   LatLng? _toPoint;
 
-  static const LatLng _shymkentCenter = LatLng(42.3417, 69.5901);
-
   @override
   void initState() {
     super.initState();
@@ -741,7 +740,7 @@ class _IntercityPageState extends State<IntercityPage> {
     });
   }
 
-  void _onCityChanged(bool destination, String value) {
+  void _onCityChanged(bool destination) {
     setState(() {
       if (destination) {
         _toPoint = null;
@@ -1263,7 +1262,7 @@ class _IntercityPageState extends State<IntercityPage> {
       children: [
         TextField(
           controller: controller,
-          onChanged: (value) => _onCityChanged(destination, value),
+          onChanged: (_) => _onCityChanged(destination),
           decoration: InputDecoration(
             prefixIcon: Icon(destination
                 ? Icons.location_on_rounded
