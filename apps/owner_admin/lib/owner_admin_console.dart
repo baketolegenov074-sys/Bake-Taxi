@@ -270,9 +270,9 @@ Widget orderCard(Map o){
     Text((pickup['address']??'Откуда').toString()+' → '+(destination['address']??'Куда').toString()),
     Text('Телефон: '+(o['passenger_phone']??'—').toString()),
     Text('Водитель: '+driverName),
-    if(o['payment_status']=='unpaid') const Text('ДОЛГ: ПАССАЖИР НЕ ОПЛАТИЛ',
+    if(o['owner_unpaid_marked_at']!=null&&o['payment_status']!='paid') const Text('ДОЛГ: ПАССАЖИР НЕ ОПЛАТИЛ',
       style:TextStyle(fontWeight:FontWeight.w900,color:Colors.red)),
-    if(o['status']=='completed'&&o['payment_status']!='unpaid') TextButton(
+    if(o['status']=='completed'&&o['payment_status']!='paid'&&o['owner_unpaid_marked_at']==null) TextButton(
       onPressed:()=>markUnpaidAndBlacklist(o),
       child:const Text('Пассажир не оплатил (В ЧС)'),
     ),
