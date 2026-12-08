@@ -827,7 +827,7 @@ class _IntercityPageState extends State<IntercityPage> {
           results.add(PlaceResult(
             title,
             LatLng(lat, lon),
-            subtitle: cityName,
+            subtitle: resultCity?.isNotEmpty == true ? resultCity! : cityName,
           ));
         }
       }
@@ -890,7 +890,7 @@ class _IntercityPageState extends State<IntercityPage> {
                 '${lat.toStringAsFixed(5)}:${lon.toStringAsFixed(5)}';
             if (title.isEmpty || !seen.add(identity)) continue;
             results.add(PlaceResult(title, LatLng(lat, lon),
-                subtitle: cityName));
+                subtitle: resultCity?.isNotEmpty == true ? resultCity! : cityName));
           }
         }
       } catch (_) {}
@@ -1294,7 +1294,7 @@ class _IntercityPageState extends State<IntercityPage> {
       onTap: () => _openAddressPicker(destination),
       borderRadius: BorderRadius.circular(13),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
         child: Row(children: [
           Icon(destination ? Icons.location_on_rounded : Icons.trip_origin_rounded,
             color: destination ? const Color(0xFFDA8B37) : const Color(0xFF31866B), size: 22),
@@ -1304,7 +1304,7 @@ class _IntercityPageState extends State<IntercityPage> {
             const SizedBox(height: 2),
             Text(address.isEmpty ? (destination ? hint : (_locating ? 'Определяем GPS-адрес…' : hint)) : address,
               maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _ink)),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _ink)),
             const SizedBox(height: 1),
             Text(city.isEmpty ? 'Выберите город' : city, maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 11, color: _muted)),
@@ -1326,7 +1326,7 @@ class _IntercityPageState extends State<IntercityPage> {
         onTap: () => setState(() => _salon = salon),
         borderRadius: BorderRadius.circular(14),
         child: Container(
-          height: 112,
+          height: 104,
           padding: const EdgeInsets.fromLTRB(11, 10, 9, 8),
           decoration: BoxDecoration(
             color: selected ? const Color(0xFFFFF7E3) : Colors.white,
@@ -1335,8 +1335,9 @@ class _IntercityPageState extends State<IntercityPage> {
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Expanded(child: Text(salon ? 'Весь салон' : 'По местам', maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: _ink))),
+              Expanded(child: Text(salon ? 'Весь салон' : 'По местам',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: _ink))),
               Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? _gold : _muted, size: 18),
             ]),
             const SizedBox(height: 4),
@@ -1346,7 +1347,7 @@ class _IntercityPageState extends State<IntercityPage> {
               const Text('Только ваша компания', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: _muted))
             else
               Row(children: [
-                const Expanded(child: Text('С попутчиками', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: _muted))),
+                const Expanded(child: Text('С попутчиками', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 9, color: _muted))),
                 _seatButton(Icons.remove, _seats > 1 ? () => setState(() => _seats--) : null),
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text('$_seats', style: const TextStyle(fontWeight: FontWeight.w900))),
                 _seatButton(Icons.add, _seats < 4 ? () => setState(() => _seats++) : null),
@@ -1403,7 +1404,7 @@ class _IntercityPageState extends State<IntercityPage> {
             ))
           : SafeArea(child: Column(children: [
               Expanded(child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                padding: const EdgeInsets.fromLTRB(12, 7, 12, 5),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Container(
                     decoration: BoxDecoration(
@@ -1416,14 +1417,14 @@ class _IntercityPageState extends State<IntercityPage> {
                       _addressRow(destination: true, label: 'Пункт назначения', hint: 'Куда едем?'),
                     ]),
                   ),
-                  const SizedBox(height: 13),
+                  const SizedBox(height: 9),
                   Row(children: [
                     const Expanded(child: Text('Доступные направления',
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: _ink))),
                     if (_loading) const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2)),
                   ]),
-                  const SizedBox(height: 7),
-                  SizedBox(height: 37, child: _destinationCities.isEmpty
+                  const SizedBox(height: 5),
+                  SizedBox(height: 34, child: _destinationCities.isEmpty
                     ? const Align(alignment: Alignment.centerLeft,
                         child: Text('Направления загружаются…', style: TextStyle(fontSize: 11, color: _muted)))
                     : ListView.separated(
@@ -1444,7 +1445,7 @@ class _IntercityPageState extends State<IntercityPage> {
                           );
                         },
                       )),
-                  const SizedBox(height: 13),
+                  const SizedBox(height: 9),
                   Row(children: [
                     _bookingCard(salon: false),
                     const SizedBox(width: 10),
@@ -1462,8 +1463,8 @@ class _IntercityPageState extends State<IntercityPage> {
                 ]),
               )),
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
-                child: SizedBox(width: double.infinity, height: 52,
+                padding: const EdgeInsets.fromLTRB(12, 5, 12, 8),
+                child: SizedBox(width: double.infinity, height: 50,
                   child: FilledButton(
                     style: FilledButton.styleFrom(
                       backgroundColor: _gold, foregroundColor: _ink,
