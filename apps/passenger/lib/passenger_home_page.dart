@@ -1004,6 +1004,7 @@ class _IntercityPageState extends State<IntercityPage> {
         builder: (_) => _IntercityAddressPickerPage(
           city: city, initialText: address,
           search: (query) => _searchAddressSuggestions(query, city),
+          resolveManual: (query) => _resolveAddress(query, city, null),
           pickOnMap: () => _pickPointForCity(city),
         )),
     );
@@ -1483,11 +1484,13 @@ class _IntercityPageState extends State<IntercityPage> {
 
 class _IntercityAddressPickerPage extends StatefulWidget {
   const _IntercityAddressPickerPage({
-    required this.city, required this.initialText, required this.search, required this.pickOnMap,
+    required this.city, required this.initialText, required this.search,
+    required this.resolveManual, required this.pickOnMap,
   });
   final String city;
   final String initialText;
   final Future<List<PlaceResult>> Function(String query) search;
+  final Future<PlaceResult?> Function(String query) resolveManual;
   final Future<PlaceResult?> Function() pickOnMap;
   @override
   State<_IntercityAddressPickerPage> createState() => _IntercityAddressPickerPageState();
@@ -1498,6 +1501,7 @@ class _IntercityAddressPickerPageState extends State<_IntercityAddressPickerPage
   Timer? _debounce;
   List<PlaceResult> _results = [];
   bool _searching = false;
+  bool _resolvingManual = false;
   int _requestId = 0;
 
   @override
@@ -1531,6 +1535,16 @@ class _IntercityAddressPickerPageState extends State<_IntercityAddressPickerPage
     });
   }
 
+  Future<void> _useTypedAddress() async {
+    final query = _controller.text.trim();
+    if (query.isEmpty || _resolvingManual) return;
+    setState(() => _resolvingManual = true);
+    final place = await widget.resolveManual(query);
+    if (!mounted) return;
+    setState(() => _resolvingManual = false);
+    if (place != null) Navigator.of(context).pop(place);
+  }
+
   Future<void> _openMap() async {
     final result = await widget.pickOnMap();
     if (!mounted || result == null) return;
@@ -1551,6 +1565,7 @@ class _IntercityAddressPickerPageState extends State<_IntercityAddressPickerPage
           Expanded(child: TextField(
             controller: _controller, autofocus: true, textInputAction: TextInputAction.search,
             onChanged: _search,
+            onSubmitted: (_) => _useTypedAddress(),
             decoration: InputDecoration(
               hintText: 'Улица, дом или ориентир', filled: true, fillColor: Colors.white,
               prefixIcon: const Icon(Icons.search_rounded),
@@ -1593,6 +1608,20 @@ class _IntercityAddressPickerPageState extends State<_IntercityAddressPickerPage
               );
             },
           )),
+      if (_controller.text.trim().isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+          child: SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: FilledButton(
+              onPressed: _resolvingManual ? null : _useTypedAddress,
+              child: _resolvingManual
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Использовать этот адрес'),
+            ),
+          ),
+        ),
     ])),
   );
 }
