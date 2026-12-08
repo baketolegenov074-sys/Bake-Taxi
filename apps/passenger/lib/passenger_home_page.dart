@@ -1932,7 +1932,7 @@ class _IntercityPageState extends State<IntercityPage> {
             Text(shownPrice, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: _ink)),
             const Spacer(),
             if (salon)
-              const Text('Только ваша компания', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: _muted))
+              const Text('Только ваша компания', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: _muted)),
             Row(children: [
               const Text('Мест:', style: TextStyle(fontSize: 11, color: _muted, fontWeight: FontWeight.w700)),
               const SizedBox(width: 4),
