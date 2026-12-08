@@ -661,6 +661,10 @@ class _IntercityPageState extends State<IntercityPage> {
         );
       } catch (_) {}
     }
+    if(_activeIntercityOrder!=null){
+      final restoredCity=_canonicalRouteCity(_activeIntercityOrder!.toCity??'');
+      if(restoredCity!=null){_toCity.text=restoredCity;_selectedRouteToCity=restoredCity;}
+    }
     _matchRoute();
     if (mounted) setState(() => _loading = false);
 
@@ -676,6 +680,10 @@ class _IntercityPageState extends State<IntercityPage> {
       if (!mounted) return;
       setState(() {
         _routes = fresh;
+        if(_activeIntercityOrder!=null){
+          final restoredCity=_canonicalRouteCity(_activeIntercityOrder!.toCity??'');
+          if(restoredCity!=null){_toCity.text=restoredCity;_selectedRouteToCity=restoredCity;}
+        }
         _matchRoute();
         _loading = false;
         _error = null;
