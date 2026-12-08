@@ -2732,6 +2732,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         // hide the route until the driver starts the trip.
         if (status == "arrived") {
             mapEngine.clearRouteLine()
+            selectedRoute = null
+            availableRoutes = emptyList()
             activeOrderRouteLineSuppressed = true
             return
         }
