@@ -87,7 +87,7 @@ class _DriverDocumentsPageState extends State<DriverDocumentsPage> {
           'registration'=>'registration',
           _=>'car',
         };
-        final path='$uid/\${stamp}_$name.jpg';
+        final path='$uid/${stamp}_$name.jpg';
         await client.storage.from('driver-docs').uploadBinary(
           path,entry.value,
           fileOptions:const FileOptions(contentType:'image/jpeg',upsert:true),
