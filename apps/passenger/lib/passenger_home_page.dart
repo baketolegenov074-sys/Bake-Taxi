@@ -594,105 +594,235 @@ class IntercityPage extends StatefulWidget {
   const IntercityPage({super.key});
   @override State<IntercityPage> createState() => _IntercityPageState();
 }
+
 class _IntercityPageState extends State<IntercityPage> {
-  final _from=TextEditingController(text:'Шымкент');
-  final _to=TextEditingController();
-  int _seats=1,_base=0,_minimum=0,_price=0;
-  double _perKm=0,_distanceKm=0;
-  String _tripType='Место в машине';
-  bool _sending=false;
-  Timer? _priceTimer;
-  String? _error;
-  @override void initState(){super.initState();_loadTariff();}
-  @override void dispose(){_priceTimer?.cancel();_from.dispose();_to.dispose();super.dispose();}
-  Future<void> _loadTariff()async{try{
-    final r=await Supabase.instance.client.from('taxi_service_tariffs').select('base_price_kzt,per_km_kzt,minimum_price_kzt').eq('service','intercity').eq('is_enabled',true).order('sort_order').limit(1).maybeSingle();
-    if(r!=null&&mounted)setState((){_base=(r['base_price_kzt'] as num?)?.toInt()??0;_perKm=(r['per_km_kzt'] as num?)?.toDouble()??0;_minimum=(r['minimum_price_kzt'] as num?)?.toInt()??0;_updatePrice();});
-  }catch(_){}}
-  Future<({double lat,double lon})?> _geocode(String q)async{
-    final uri=Uri.https('nominatim.openstreetmap.org','/search',{'q':q,'format':'jsonv2','limit':'1','countrycodes':'kz'});
-    final r=await http.get(uri,headers:{'User-Agent':'BakeTaxiPassenger/1.0'}).timeout(const Duration(seconds:12));
-    if(r.statusCode!=200)return null;final rows=jsonDecode(r.body) as List<dynamic>;if(rows.isEmpty)return null;
-    final x=rows.first as Map<String,dynamic>;return(lat:double.parse(x['lat'].toString()),lon:double.parse(x['lon'].toString()));
+  final _from = TextEditingController(text: 'Шымкент');
+  final _to = TextEditingController();
+  List<Map<String, dynamic>> _routes = [];
+  Map<String, dynamic>? _route;
+  int _seats = 1;
+  bool _salon = true, _loading = true, _sending = false;
+  String? _error, _waitingOrderId, _waitingStatus;
+  Timer? _statusTimer;
+
+  @override void initState() { super.initState(); _loadRoutes(); }
+  @override void dispose() {
+    _statusTimer?.cancel(); _from.dispose(); _to.dispose(); super.dispose();
   }
-  double _distance(({double lat,double lon}) a,({double lat,double lon}) b){
-    const earth=6371.0;final d1=(b.lat-a.lat)*math.pi/180,d2=(b.lon-a.lon)*math.pi/180;
-    final h=math.sin(d1/2)*math.sin(d1/2)+math.cos(a.lat*math.pi/180)*math.cos(b.lat*math.pi/180)*math.sin(d2/2)*math.sin(d2/2);
-    return earth*2*math.atan2(math.sqrt(h),math.sqrt(1-h))*1.25;
+
+  Future<void> _loadRoutes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final cached = prefs.getString('bake_intercity_routes_v1');
+    if (cached != null) {
+      try { _routes = List<Map<String,dynamic>>.from((jsonDecode(cached) as List).map((x)=>Map<String,dynamic>.from(x))); } catch (_) {}
+    }
+    _matchRoute();
+    if (mounted) setState(() => _loading = false);
+    try {
+      final rows = await Supabase.instance.client.from('intercity_routes')
+          .select('id,from_city,to_city,seat_price_kzt,full_salon_price_kzt,is_active,sort_order')
+          .eq('is_active', true).order('sort_order').order('from_city');
+      final fresh = List<Map<String,dynamic>>.from(rows as List);
+      await prefs.setString('bake_intercity_routes_v1', jsonEncode(fresh));
+      if (!mounted) return;
+      setState(() { _routes = fresh; _matchRoute(); _loading = false; _error = null; });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() { _loading = false; _error = 'Нет соединения с сервером. Проверьте интернет'; });
+    }
   }
-  void _updatePrice(){
-    if(_distanceKm<=0)return;
-    final total=math.max(_minimum,(_base+_perKm*_distanceKm).round()).toInt();
-    _price=_tripType=='Место в машине'?total*_seats:total;
+
+  void _matchRoute() {
+    final from = _from.text.trim().toLowerCase(), to = _to.text.trim().toLowerCase();
+    _route = _routes.cast<Map<String,dynamic>?>().firstWhere(
+      (r) => r!['from_city'].toString().trim().toLowerCase()==from &&
+             r['to_city'].toString().trim().toLowerCase()==to,
+      orElse: () => null,
+    );
   }
-  void _previewPrice(){
-    _priceTimer?.cancel();
-    _priceTimer=Timer(const Duration(milliseconds:650),()async{
-      if(_from.text.trim().isEmpty||_to.text.trim().isEmpty)return;
-      try{
-        final a=await _geocode(_from.text.trim()),b=await _geocode(_to.text.trim());
-        if(a==null||b==null||!mounted)return;
-        setState(() {_distanceKm=_distance(a,b);_updatePrice();});
-      }catch(_){}
+
+  int get _price {
+    if (_route == null) return 0;
+    final seat = (_route!['seat_price_kzt'] as num).toInt();
+    return _salon ? (_route!['full_salon_price_kzt'] as num).toInt() : seat * _seats;
+  }
+
+  List<String> get _cities => _routes
+      .expand((r) => [r['from_city'].toString(), r['to_city'].toString()])
+      .toSet().toList()..sort();
+
+  void _chooseCity(TextEditingController controller, String city) {
+    controller.text = city;
+    setState(() { _matchRoute(); _error = null; });
+  }
+
+  Future<({double lat,double lon})?> _geocode(String q) async {
+    final uri = Uri.https('nominatim.openstreetmap.org','/search',{
+      'q':'$q, Казахстан','format':'jsonv2','limit':'1','countrycodes':'kz'
     });
+    final response = await http.get(uri,headers:{'User-Agent':'BakeTaxiPassenger/1.0'})
+        .timeout(const Duration(seconds:12));
+    if (response.statusCode != 200) return null;
+    final rows = jsonDecode(response.body) as List<dynamic>;
+    if (rows.isEmpty) return null;
+    final row = rows.first as Map<String,dynamic>;
+    return (lat:double.parse(row['lat'].toString()),lon:double.parse(row['lon'].toString()));
   }
-  Future<void> _placeOrder()async{
-    if(_from.text.trim().isEmpty||_to.text.trim().isEmpty){setState(()=>_error='Укажите оба адреса');return;}
-    setState(()=>_sending=true);try{
-      final a=await _geocode(_from.text.trim()),b=await _geocode(_to.text.trim());
-      if(a==null||b==null)throw Exception('Не удалось найти адрес. Уточните город и улицу.');
-      _distanceKm=_distance(a,b);
-      _updatePrice();
-      final prefs=await SharedPreferences.getInstance();
-      final name=(prefs.getString('bake_passenger_name')??'').trim(),phone=(prefs.getString('bake_passenger_phone')??'').trim();
-      if(name.isEmpty||phone.replaceAll(RegExp(r'\D'),'').length<7)throw Exception('Заполните имя и телефон в профиле пассажира.');
-      final repo=SupabaseBakeOrderRepository();
-      try{
-        final order=await repo.createOrder(BakeOrderRequest(
-          id:'bake-intercity-${DateTime.now().microsecondsSinceEpoch}',service:BakeServiceType.intercity,
+
+  Future<void> _placeOrder() async {
+    if (_route == null || _price <= 0) {
+      setState(() => _error = 'Для этого направления пока нет тарифа. Выберите маршрут из списка или дождитесь добавления в админке.');
+      return;
+    }
+    setState(() { _sending = true; _error = null; });
+    try {
+      final a = await _geocode(_from.text.trim()), b = await _geocode(_to.text.trim());
+      if (a == null || b == null) throw Exception('Не удалось определить города маршрута');
+      final prefs = await SharedPreferences.getInstance();
+      final name = (prefs.getString('bake_passenger_name') ?? '').trim();
+      final phone = (prefs.getString('bake_passenger_phone') ?? '').trim();
+      if (name.isEmpty || phone.replaceAll(RegExp(r'\\D'),'').length < 7) {
+        throw Exception('Заполните имя и телефон в профиле пассажира.');
+      }
+      final repo = SupabaseBakeOrderRepository();
+      try {
+        final order = await repo.createOrder(BakeOrderRequest(
+          id:'bake-intercity-${DateTime.now().microsecondsSinceEpoch}',
+          service:BakeServiceType.intercity,
           pickup:BakeGeoPoint(latitude:a.lat,longitude:a.lon,address:_from.text.trim()),
           destination:BakeGeoPoint(latitude:b.lat,longitude:b.lon,address:_to.text.trim()),
-          stops:const [],createdAt:DateTime.now(),vehicleClass:'Межгород',
-          note:_tripType=='Место в машине'?'Межгород · мест: $_seats':'Межгород · весь салон',
-          passengerName:name,passengerPhone:phone,priceKzt:_price,boostCount:0,
+          createdAt:DateTime.now(), vehicleClass:'Межгород',
+          note:_salon ? 'Межгород · весь салон' : 'Межгород · мест: $_seats',
+          passengerName:name,passengerPhone:phone,priceKzt:_price,
+          fromCity:_from.text.trim(),toCity:_to.text.trim(),
+          bookingMode:_salon?'salon':'seats',seatsCount:_salon?1:_seats,
         ));
         await prefs.setString('active_order_id',order.id);
-        await prefs.setString('jibek_passenger_active_order_id',order.id);
-        final history=prefs.getStringList('bake_taxi_order_history')??<String>[];history.insert(0,jsonEncode(order.toJson()));
-        await prefs.setStringList('bake_taxi_order_history',history.take(30).toList());
-      }finally{repo.close();}
-      if(mounted)Navigator.pushAndRemoveUntil(context,MaterialPageRoute(builder:(_)=>PassengerMapPage(initialService:BakeServiceType.intercity,initialDestination:_to.text.trim())),(route)=>route.isFirst);
-    }catch(e){if(mounted)setState(()=>_error=e.toString().replaceFirst('Exception: ',''));}
-    finally{if(mounted)setState(()=>_sending=false);}
+        await prefs.setString('bake_taxi_intercity_order_id',order.id);
+        if (!mounted) return;
+        setState(() { _waitingOrderId = order.id; _waitingStatus = 'searching'; });
+        _statusTimer?.cancel();
+        _statusTimer = Timer.periodic(const Duration(seconds:5), (_) => _refreshOrderStatus());
+      } finally { repo.close(); }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ','').contains('SocketException')
+          ? 'Нет соединения с сервером. Проверьте интернет'
+          : e.toString().replaceFirst('Exception: ',''));
+    } finally { if (mounted) setState(() => _sending = false); }
   }
-  @override Widget build(BuildContext context)=>Scaffold(
-    backgroundColor:_page,appBar:AppBar(title:const Text('Межгород',style:TextStyle(fontWeight:FontWeight.w900)),backgroundColor:_surface,foregroundColor:_ink,elevation:0),
-    body:Column(children:[
-      Expanded(child:ListView(padding:const EdgeInsets.all(18),children:[
-        const Text('Маршрут поездки',style:TextStyle(fontSize:24,fontWeight:FontWeight.w900,color:_ink)),
-        const SizedBox(height:16),
-        TextField(controller:_from,onChanged:(_)=>_previewPrice(),decoration:const InputDecoration(prefixIcon:Icon(Icons.trip_origin),labelText:'Откуда',hintText:'Любой город или адрес')),
-        const SizedBox(height:10),
-        TextField(controller:_to,onChanged:(_)=>_previewPrice(),decoration:const InputDecoration(prefixIcon:Icon(Icons.location_on),labelText:'Куда',hintText:'Любой город или адрес')),
-        const SizedBox(height:18),
-        Card(color:_surface,elevation:0,child:Column(children:[
-          RadioListTile<String>(value:'Место в машине',groupValue:_tripType,onChanged:(v)=>setState(() {_tripType=v??_tripType;_updatePrice();}),title:const Text('С попутчиками'),subtitle:const Text('Цена за место')),
-          if(_tripType=='Место в машине')Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:Row(children:[
-            const Expanded(child:Text('Количество мест')),
-            IconButton(onPressed:_seats>1?()=>setState(() {_seats--;_updatePrice();}):null,icon:const Icon(Icons.remove_circle_outline)),
-            Text('$_seats'),
-            IconButton(onPressed:_seats<4?()=>setState(() {_seats++;_updatePrice();}):null,icon:const Icon(Icons.add_circle_outline)),
-          ])),
-          RadioListTile<String>(value:'Весь салон',groupValue:_tripType,onChanged:(v)=>setState(()=>_tripType=v??_tripType),title:const Text('Весь салон'),subtitle:const Text('Цена за всю машину')),
+
+  Future<void> _refreshOrderStatus() async {
+    final id = _waitingOrderId;
+    if (id == null) return;
+    try {
+      final row = await Supabase.instance.client.from('taxi_orders')
+          .select('status,driver_id').eq('id',id).maybeSingle();
+      if (!mounted || row == null) return;
+      setState(() => _waitingStatus = row['status']?.toString() ?? 'searching');
+      if (_waitingStatus == 'accepted' || _waitingStatus == 'driverArriving' ||
+          _waitingStatus == 'arrived' || _waitingStatus == 'inProgress') {
+        _statusTimer?.cancel();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _cancelWaiting() async {
+    final id = _waitingOrderId;
+    if (id == null) return;
+    try {
+      await Supabase.instance.client.rpc('taxi_update_order_status',
+          params:{'p_order_id':id,'p_status':'cancelled'});
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('active_order_id');
+      await prefs.remove('bake_taxi_intercity_order_id');
+      _statusTimer?.cancel();
+      if (mounted) setState(() { _waitingOrderId=null; _waitingStatus=null; });
+    } catch (_) {
+      if (mounted) setState(()=>_error='Не удалось отменить заказ. Проверьте соединение');
+    }
+  }
+
+  Widget _cityTiles(TextEditingController controller) {
+    final available = _cities.where((city) =>
+      city.toLowerCase() != controller.text.trim().toLowerCase()).toList();
+    return Wrap(spacing:7,runSpacing:7,children:available.map((city)=>ActionChip(
+      label:Text(city), onPressed:()=>_chooseCity(controller,city),
+      backgroundColor:const Color(0xFFF0F3F7),
+    )).toList());
+  }
+
+  @override Widget build(BuildContext context) {
+    final waiting = _waitingOrderId != null;
+    return Scaffold(
+      backgroundColor:_page,
+      appBar:AppBar(
+        title:const Text('Межгород',style:TextStyle(fontWeight:FontWeight.w900)),
+        backgroundColor:_surface,foregroundColor:_ink,elevation:0,
+        automaticallyImplyLeading:!waiting,
+      ),
+      body:waiting ? Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(
+        mainAxisSize:MainAxisSize.min,children:[
+          const Icon(Icons.route_rounded,size:58,color:_gold),
+          const SizedBox(height:16),
+          const Text('Ищем междугороднего водителя',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900,color:_ink),textAlign:TextAlign.center),
+          const SizedBox(height:8),
+          Text('${_from.text} → ${_to.text}',style:const TextStyle(fontSize:16,color:_muted)),
+          const SizedBox(height:8),
+          Text('Заказ: ${_price} ₸',style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:_ink)),
+          const SizedBox(height:12),
+          Text(_waitingStatus=='accepted'?'Водитель принял заказ':_waitingStatus=='driverArriving'?'Водитель едет к вам':_waitingStatus=='arrived'?'Водитель на месте':_waitingStatus=='inProgress'?'Поездка началась':'Ожидание предложений водителей',style:const TextStyle(color:_muted)),
+          const SizedBox(height:20),
+          OutlinedButton(onPressed:_refreshOrderStatus,child:const Text('Обновить статус')),
+          TextButton(onPressed:_cancelWaiting,child:const Text('Отменить заказ')),
+        ],
+      ))) : Column(children:[
+        Expanded(child:ListView(padding:const EdgeInsets.all(18),children:[
+          const Text('Откуда',style:TextStyle(fontSize:15,fontWeight:FontWeight.w800,color:_ink)),
+          const SizedBox(height:7),
+          TextField(controller:_from,onChanged:(_)=>setState((){_matchRoute();_error=null;}),decoration:const InputDecoration(prefixIcon:Icon(Icons.trip_origin),hintText:'Введите город отправления')),
+          const SizedBox(height:9),_cityTiles(_from),
+          const SizedBox(height:18),
+          const Text('Куда',style:TextStyle(fontSize:15,fontWeight:FontWeight.w800,color:_ink)),
+          const SizedBox(height:7),
+          TextField(controller:_to,onChanged:(_)=>setState((){_matchRoute();_error=null;}),decoration:const InputDecoration(prefixIcon:Icon(Icons.location_on),hintText:'Введите город назначения')),
+          const SizedBox(height:9),_cityTiles(_to),
+          const SizedBox(height:18),
+          if (_loading) const LinearProgressIndicator(),
+          if (_error!=null) Padding(padding:const EdgeInsets.only(bottom:10),child:Text(_error!,style:const TextStyle(color:Colors.red))),
+          Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Expanded(child:_bookingTile('Весь салон','${_route?['full_salon_price_kzt'] ?? '—'} ₸','Машина выезжает сразу, только вы',_salon,()=>setState(()=>_salon=true))),
+            const SizedBox(width:10),
+            Expanded(child:_bookingTile('По местам','${_route?['seat_price_kzt'] ?? '—'} ₸/место','Ожидание попутчиков',!_salon,()=>setState(()=>_salon=false))),
+          ]),
+          if (!_salon) Card(color:_surface,elevation:0,child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),child:Row(children:[
+            const Expanded(child:Text('Количество мест',style:TextStyle(fontWeight:FontWeight.w700))),
+            IconButton(onPressed:_seats>1?()=>setState(()=>_seats--):null,icon:const Icon(Icons.remove_circle_outline)),
+            Text('$_seats',style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900)),
+            IconButton(onPressed:_seats<4?()=>setState(()=>_seats++):null,icon:const Icon(Icons.add_circle_outline)),
+          ]))),
+          if (_route==null && _from.text.trim().isNotEmpty && _to.text.trim().isNotEmpty)
+            const Text('Свободный ввод города доступен. Для оформления владелец должен добавить это направление и цену в админке.',style:TextStyle(color:_muted,fontSize:12)),
         ])),
-        if(_distanceKm>0)Text('Расстояние: ${_distanceKm.round()} км'),
-        if(_price>0)Text('Цена: $_price ₸',style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
-        if(_error!=null)Text(_error!,style:const TextStyle(color:Colors.red)),
-      ])),
-      SafeArea(minimum:const EdgeInsets.only(bottom:16),child:Padding(padding:const EdgeInsets.fromLTRB(18,8,18,0),child:SizedBox(width:double.infinity,height:56,child:FilledButton(
-        style:FilledButton.styleFrom(backgroundColor:_gold,foregroundColor:_ink),onPressed:_sending?null:_placeOrder,
-        child:_sending?const CircularProgressIndicator():Text('Заказать межгород • ${_price>0?_price:'цена'} ₸',style:const TextStyle(fontSize:16,fontWeight:FontWeight.w900)),
-      )))),
-    ]),
-  );
+        SafeArea(minimum:const EdgeInsets.fromLTRB(18,8,18,14),child:SizedBox(width:double.infinity,height:56,child:FilledButton(
+          style:FilledButton.styleFrom(backgroundColor:_gold,foregroundColor:_ink),
+          onPressed:_sending||_route==null?null:_placeOrder,
+          child:_sending?const CircularProgressIndicator():Text('Заказать межгород • $_price ₸',style:const TextStyle(fontSize:16,fontWeight:FontWeight.w900)),
+        ))),
+      ]),
+    );
+  }
+
+  Widget _bookingTile(String title,String price,String subtitle,bool selected,VoidCallback onTap)=>Expanded(child:InkWell(
+    onTap:onTap,borderRadius:BorderRadius.circular(16),child:Container(
+      padding:const EdgeInsets.all(13),decoration:BoxDecoration(
+        color:selected?const Color(0xFFFFF5D8):_surface,
+        border:Border.all(color:selected?_gold:const Color(0xFFE1E6EC),width:selected?2:1),
+        borderRadius:BorderRadius.circular(16),
+      ),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(title,style:const TextStyle(fontWeight:FontWeight.w900,color:_ink)),
+        const SizedBox(height:8),Text(price,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:_ink)),
+        const SizedBox(height:6),Text(subtitle,style:const TextStyle(fontSize:11,color:_muted)),
+      ]),
+    ),
+  ));
 }
