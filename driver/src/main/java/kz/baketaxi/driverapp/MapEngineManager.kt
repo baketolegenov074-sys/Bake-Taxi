@@ -256,12 +256,20 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   pendingGpsCamera=position
   val currentMap=map
   if(styleReady && currentMap!=null){
-   val camera = currentMap.cameraPosition
    currentMap.cancelTransitions()
+   val speedKmh = gpsSpeedMetersPerSecond * 3.6f
+   val zoom = when {
+    speedKmh < 30f -> 17.3
+    speedKmh <= 65f -> 16.0
+    else -> 14.6
+   }
+   val bearing = if (gpsSpeedMetersPerSecond >= 1.389f) displayedBearing else currentMap.cameraPosition.bearing.toFloat()
+   val shiftMeters = cameraFocusShiftCoefficient * Math.pow(2.0, 16.5 - zoom)
+   val cameraCenter = offsetLocation(position, shiftMeters, bearing.toDouble())
    currentMap.animateCamera(CameraUpdateFactory.newCameraPosition(
-    CameraPosition.Builder().target(position).zoom(maxOf(camera.zoom, 16.5))
-     .tilt(camera.tilt).bearing(camera.bearing).build()
-   ), 500)
+    CameraPosition.Builder().target(cameraCenter).zoom(zoom)
+     .tilt(45.0).bearing(bearing.toDouble()).build()
+   ), 650)
    pendingGpsCamera=null
   }
  }
@@ -442,9 +450,15 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   val now=SystemClock.elapsedRealtime()
   if(now-lastCameraAnimationAt<250L) return
   lastCameraAnimationAt=now
-  val zoom=17.0
+  val speedKmh = gpsSpeedMetersPerSecond * 3.6f
+  val zoom = when {
+   speedKmh < 30f -> 17.3
+   speedKmh <= 65f -> 16.0
+   else -> 14.6
+  }
+  // Keep the vehicle in the lower third so the upcoming route stays visible.
   val shiftMeters=cameraFocusShiftCoefficient*Math.pow(2.0,16.5-zoom)
-  val cameraCenter=offsetLocation(position,-shiftMeters,bearing.toDouble())
+  val cameraCenter=offsetLocation(position,shiftMeters,bearing.toDouble())
   val update=CameraUpdateFactory.newCameraPosition(
    CameraPosition.Builder().target(cameraCenter).zoom(zoom).tilt(45.0).bearing(bearing.toDouble()).build()
   )
