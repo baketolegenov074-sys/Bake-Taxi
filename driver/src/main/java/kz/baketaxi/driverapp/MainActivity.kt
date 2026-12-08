@@ -224,6 +224,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var intercityOrders = JSONArray()
     private var intercityOrderCount = 0
     private var intercityFeedLoaded = false
+    private var intercityFeedRefreshInProgress = false
     private val knownIntercityOrderIds = linkedSetOf<String>()
     private val selectedIntercityFrom = linkedSetOf<String>()
     private val selectedIntercityTo = linkedSetOf<String>()
@@ -325,7 +326,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             if (activeTariffs.isEmpty()) activeTariffs.addAll(defaultTariffs)
         }
         activeServices.addAll(activeTariffs.mapNotNull { legacyServiceByTariff[it] }.toSet())
-        intercityMainOfferEnabled = prefs.getBoolean("intercity_main_offer_enabled", false)
+        intercityMainOfferEnabled = prefs.getBoolean("intercity_main_offer_enabled", true)
         intercityTopNotificationsEnabled = prefs.getBoolean("intercity_top_notifications_enabled", true)
         selectedIntercityFrom.addAll(prefs.getStringSet("intercity_filter_from", emptySet()) ?: emptySet())
         selectedIntercityTo.addAll(prefs.getStringSet("intercity_filter_to", emptySet()) ?: emptySet())
@@ -1855,15 +1856,29 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
     }
 
+    private fun normalizeIntercityCity(value: String): String =
+        value.trim().lowercase()
+            .replace("ё", "е")
+            .replace("ғ", "г").replace("қ", "к").replace("ң", "н")
+            .replace("ө", "о").replace("ұ", "у").replace("ү", "у").replace("і", "и")
+            .replace(Regex("^(городская администрация|администрация города|город|г\\.)\\s*"), "")
+            .replace(Regex("[^\\p{L}\\p{N}]"), "")
+
     private fun intercityOrderMatches(order: JSONObject): Boolean {
-        val from = order.optString("from_city")
-        val to = order.optString("to_city")
-        if (selectedIntercityFrom.isNotEmpty() && from !in selectedIntercityFrom) return false
-        if (selectedIntercityTo.isNotEmpty() && to !in selectedIntercityTo) return false
+        val from = normalizeIntercityCity(order.optString("from_city"))
+        val to = normalizeIntercityCity(order.optString("to_city"))
+        // Older orders may not contain city columns; keep them visible instead
+        // of silently hiding them behind a saved city filter.
+        if (selectedIntercityFrom.isNotEmpty() && from.isNotBlank() &&
+            selectedIntercityFrom.none { normalizeIntercityCity(it) == from }) return false
+        if (selectedIntercityTo.isNotEmpty() && to.isNotBlank() &&
+            selectedIntercityTo.none { normalizeIntercityCity(it) == to }) return false
         return true
     }
 
     private fun refreshIntercityFeed(notifyNew: Boolean) {
+        if (intercityFeedRefreshInProgress) return
+        intercityFeedRefreshInProgress = true
         screenScope.launch {
             try {
                 val routes = repository.intercityRoutes()
@@ -1908,6 +1923,8 @@ class MainActivity : ComponentActivity(), LocationListener {
                         intercityFeedContainer.addView(text("Нет соединения с сервером. Проверьте интернет", 13f, muted, false))
                     }
                 }
+            } finally {
+                intercityFeedRefreshInProgress = false
             }
         }
     }
