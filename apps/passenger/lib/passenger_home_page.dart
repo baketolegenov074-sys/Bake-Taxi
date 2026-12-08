@@ -636,11 +636,14 @@ class _IntercityPageState extends State<IntercityPage> {
 
   void _matchRoute() {
     final from = _from.text.trim().toLowerCase(), to = _to.text.trim().toLowerCase();
-    _route = _routes.cast<Map<String,dynamic>?>().firstWhere(
-      (r) => r!['from_city'].toString().trim().toLowerCase()==from &&
-             r['to_city'].toString().trim().toLowerCase()==to,
-      orElse: () => null,
-    );
+    _route = null;
+    for (final route in _routes) {
+      if (route['from_city'].toString().trim().toLowerCase() == from &&
+          route['to_city'].toString().trim().toLowerCase() == to) {
+        _route = route;
+        break;
+      }
+    }
   }
 
   int get _price {
