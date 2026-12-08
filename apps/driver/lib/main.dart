@@ -664,7 +664,15 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         _notice('Не удалось изменить статус: ${error.message}');
       }
     } catch (error) {
-      _notice('Ошибка Supabase при изменении статуса: $error');
+      final message = error.toString().toLowerCase();
+      if (value && (message.contains('не одобрен') || message.contains('документ') || message.contains('403'))) {
+        _notice('Для выхода на линию загрузите 3 фотографии документов.');
+        if (mounted) {
+          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DriverDocumentsPage()));
+        }
+      } else {
+        _notice('Ошибка Supabase при изменении статуса: $error');
+      }
     } finally {
       repository.close();
       if (mounted) setState(() => _loadingOrders = false);
