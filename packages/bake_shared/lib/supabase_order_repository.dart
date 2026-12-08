@@ -51,6 +51,12 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
         'vehicle_class': order.vehicleClass,
         'note': order.note,
         'price_kzt': order.priceKzt,
+        if (order.service == BakeServiceType.intercity) ...{
+          'from_city': order.fromCity,
+          'to_city': order.toCity,
+          'booking_mode': order.bookingMode,
+          'seats_count': order.seatsCount,
+        },
       };
 
   @override
