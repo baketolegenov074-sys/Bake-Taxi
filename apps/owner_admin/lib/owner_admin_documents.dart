@@ -12,7 +12,7 @@ class _DriverDocumentsPageState extends State<DriverDocumentsPage> with SingleTi
   List<Map<String,dynamic>> rows=[];
   bool busy=true;
   RealtimeChannel? channel;
-  static const docs=< (String,String) >[
+  static const docs = <(String, String)>[
     ('driver_license_front_url','Водительское удостоверение'),
     ('car_reg_front_url','Техпаспорт автомобиля'),
     ('car_photo_url','Автомобиль с государственным номером'),
@@ -80,7 +80,7 @@ class _DriverDocumentsPageState extends State<DriverDocumentsPage> with SingleTi
       child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text((row['driver_name']??'Водитель').toString(),style:const TextStyle(fontWeight:FontWeight.w900,fontSize:18)),
         const SizedBox(height:4),
-        Text('\${row['driver_phone']??'Телефон не указан'} · \${row['vehicle_plate']??'Номер не указан'}'),
+        Text('${row['driver_phone']??'Телефон не указан'} · ${row['vehicle_plate']??'Номер не указан'}'),
         const SizedBox(height:10),
         LayoutBuilder(builder:(context,box)=>GridView.count(
           crossAxisCount:box.maxWidth>650?3:1,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
