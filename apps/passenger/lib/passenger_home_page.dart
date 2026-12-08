@@ -1164,12 +1164,16 @@ class _IntercityPageState extends State<IntercityPage> {
           pickup: BakeGeoPoint(
             latitude: fromPlace.point.latitude,
             longitude: fromPlace.point.longitude,
-            address: '${fromPlace.title}, ${_fromCity.text.trim()}',
+            address: fromPlace.title.toLowerCase().contains(_fromCity.text.trim().toLowerCase())
+                ? fromPlace.title
+                : '${fromPlace.title}, ${_fromCity.text.trim()}',
           ),
           destination: BakeGeoPoint(
             latitude: toPlace.point.latitude,
             longitude: toPlace.point.longitude,
-            address: '${toPlace.title}, ${_toCity.text.trim()}',
+            address: toPlace.title.toLowerCase().contains(_toCity.text.trim().toLowerCase())
+                ? toPlace.title
+                : '${toPlace.title}, ${_toCity.text.trim()}',
           ),
           createdAt: DateTime.now(),
           vehicleClass: 'Межгород',
