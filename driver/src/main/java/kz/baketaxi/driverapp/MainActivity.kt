@@ -340,6 +340,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         requestLocationPermission()
         restoreDriverSession()
         startLifecycleTasks()
+        checkDriverAppVersion()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -3029,7 +3030,68 @@ class MainActivity : ComponentActivity(), LocationListener {
      * foreground location service keeps the driver process running in background.
      * The single screenScope is cancelled only when this Activity is destroyed.
      */
+
+    private fun checkDriverAppVersion() {
+        screenScope.launch {
+            val settings = runCatching { repository.publicAppSettings() }.getOrNull() ?: return@launch
+            val minimum = settings.optString("driver_min_version", "1.0.0")
+            val updateUrl = settings.optString("driver_update_url").takeIf { it.startsWith("https://") || it.startsWith("http://") }
+            val force = settings.optBoolean("driver_force_update", false)
+            val current = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0" }.getOrDefault("0.0.0")
+            if (compareAppVersions(current, minimum) >= 0) return@launch
+            val builder = AlertDialog.Builder(this@MainActivity)
+                .setTitle("Доступна новая версия Bake Taxi")
+                .setMessage("Установлена версия $current. Минимальная версия приложения: $minimum.")
+                .setPositiveButton("Обновить сейчас") { _, _ ->
+                    if (updateUrl != null) runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updateUrl))) }
+                    else Toast.makeText(this@MainActivity, "Ссылка обновления пока не настроена", Toast.LENGTH_LONG).show()
+                }
+            if (!force) builder.setNegativeButton("Позже", null)
+            builder.create().also { dialog ->
+                dialog.setCancelable(!force)
+                dialog.setCanceledOnTouchOutside(!force)
+                dialog.show()
+            }
+        }
+    }
+
+    private fun compareAppVersions(current: String, minimum: String): Int {
+        fun parts(value: String): List<Int> = value.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
+        val a = parts(current); val b = parts(minimum)
+        for (index in 0 until maxOf(a.size, b.size)) {
+            val difference = a.getOrElse(index) { 0 }.compareTo(b.getOrElse(index) { 0 })
+            if (difference != 0) return difference
+        }
+        return 0
+    }
+
+    private fun refreshTrafficSegments() {
+        screenScope.launch {
+            val segments = runCatching { repository.fetchTrafficSegments() }.getOrNull() ?: return@launch
+            mapEngine.setTrafficSegments(segments)
+        }
+    }
+
+    private fun publishTrafficFix(location: Location) {
+        if (!online || !location.speed.isFinite() || location.speed < 0f) return
+        val previous = lastTrafficFix
+        if (previous == null) { lastTrafficFix = Location(location); return }
+        if (System.currentTimeMillis() - previous.time < 10_000L || previous.distanceTo(location) < 15f) return
+        lastTrafficFix = Location(location)
+        screenScope.launch(Dispatchers.IO) {
+            runCatching { repository.updateTrafficSegment(previous.latitude, previous.longitude,
+                location.latitude, location.longitude, (location.speed * 3.6f).toDouble()) }
+        }
+    }
+
     private fun startLifecycleTasks() {
+        screenScope.launch {
+            refreshTrafficSegments()
+            while (isActive) {
+                delay(60_000L)
+                refreshTrafficSegments()
+            }
+        }
         screenScope.launch {
             while (isActive) {
                 delay(4_000L)
@@ -3393,10 +3455,10 @@ class MainActivity : ComponentActivity(), LocationListener {
                 chooseSearchAddress("Домашний адрес", "home") { saveMode("home") }
             }
         }
-        content.addView(homeAddressButton, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(5) })
+        content.addView(homeAddressButton, LinearLayout.LayoutParams(-1, dp(64)).apply { bottomMargin = dp(5) })
 
         section("Тарифы и опции")
-        val tariffKeys = listOf("econom", "comfort", "comfort_plus", "minivan", "sober_driver", "moped_courier", "delivery", "freight", "intercity", "tow_truck", "mobile_tire")
+        val tariffKeys = serviceLabels.keys.toList()
         val tariffLabels = tariffKeys.map { serviceLabels[it] ?: it }
         val defaultTariffs = tariffKeys.toSet()
         val selectedTariffs = (prefs.getStringSet("search_selected_tariffs", defaultTariffs) ?: emptySet()).toMutableSet()
@@ -4086,6 +4148,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         val manualWarnings = synchronized(manualRoadWarningPoints) { manualRoadWarningPoints.toList() }
         roadWarnings.check(location, manualWarnings)?.let { showRoadWarning(it) }
         lastGpsLocation = Location(location)
+        publishTrafficFix(location)
         if (online && !presenceSynced) {
             presenceSynced = true
             screenScope.launch {

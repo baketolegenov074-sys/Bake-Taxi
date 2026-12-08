@@ -476,6 +476,23 @@ class NativeSupabaseRepository(private val context: Context) {
         JSONObject().put("p_order_id", orderId).put("p_status", status)
     )
 
+
+    suspend fun publicAppSettings(): JSONObject = rpc("taxi_public_app_settings", JSONObject())
+
+    suspend fun fetchTrafficSegments(): JSONArray = withContext(Dispatchers.IO) {
+        ensureAnonymousSession()
+        val now = java.net.URLEncoder.encode(java.time.Instant.now().toString(), "UTF-8")
+        val path = "/rest/v1/traffic_segments?expires_at=gt.$now&select=id,lat,lng,to_lat,to_lng,level,source,avg_speed_kmh,expires_at&order=updated_at.desc&limit=1000"
+        JSONArray(execute(authRequest(path).get().build()))
+    }
+
+    suspend fun updateTrafficSegment(latitude: Double, longitude: Double, toLatitude: Double, toLongitude: Double, speedKmh: Double) {
+        rpc("taxi_driver_update_traffic", JSONObject()
+            .put("p_lat", latitude).put("p_lng", longitude)
+            .put("p_to_lat", toLatitude).put("p_to_lng", toLongitude)
+            .put("p_speed_kmh", speedKmh))
+    }
+
     private suspend fun rpc(name: String, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         ensureAnonymousSession()
         val responseBody = execute(authRequest("/rest/v1/rpc/$name")

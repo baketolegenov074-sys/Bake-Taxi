@@ -16,6 +16,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
@@ -286,6 +287,24 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    180
   )
  }
+
+  fun setTrafficSegments(segments: JSONArray) {
+   val features = ArrayList<Feature>()
+   for (index in 0 until segments.length()) {
+    val item = segments.optJSONObject(index) ?: continue
+    val lat = item.optDouble("lat", Double.NaN); val lng = item.optDouble("lng", Double.NaN)
+    if (!lat.isFinite() || !lng.isFinite()) continue
+    val toLat = item.optDouble("to_lat", Double.NaN); val toLng = item.optDouble("to_lng", Double.NaN)
+    val geometry: Geometry = if (toLat.isFinite() && toLng.isFinite())
+     LineString.fromLngLats(listOf(Point.fromLngLat(lng, lat), Point.fromLngLat(toLng, toLat)))
+    else Point.fromLngLat(lng, lat)
+    features.add(Feature.fromGeometry(geometry).apply { addStringProperty("level", item.optString("level", "yellow")) })
+   }
+   map?.getStyle { style ->
+    style.getSourceAs<GeoJsonSource>("traffic-source")?.setGeoJson(FeatureCollection.fromFeatures(features.toTypedArray()))
+   }
+  }
+
  private fun setGpsPoint(position:LatLng,bearing:Float){
   if(!styleReady) return
   val point=Point.fromLngLat(position.longitude,position.latitude)
@@ -487,6 +506,20 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    textHaloColor(Color.WHITE),textHaloWidth(2f),symbolPlacement(Property.SYMBOL_PLACEMENT_LINE),
    textAllowOverlap(true),textIgnorePlacement(true)
   ))
+
+  s.addSource(GeoJsonSource("traffic-source"))
+  s.addLayer(LineLayer("traffic-yellow-lines","traffic-source").withFilter(Expression.eq(Expression.get("level"),Expression.literal("yellow")))
+   .withProperties(lineColor(Color.parseColor("#F9A825")),lineWidth(8f),lineOpacity(0.9f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addLayer(LineLayer("traffic-red-lines","traffic-source").withFilter(Expression.eq(Expression.get("level"),Expression.literal("red")))
+   .withProperties(lineColor(Color.parseColor("#D32F2F")),lineWidth(9f),lineOpacity(0.95f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addLayer(LineLayer("traffic-closed-lines","traffic-source").withFilter(Expression.eq(Expression.get("level"),Expression.literal("closed")))
+   .withProperties(lineColor(Color.parseColor("#424242")),lineWidth(10f),lineOpacity(0.95f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addLayer(CircleLayer("traffic-yellow-points","traffic-source").withFilter(Expression.eq(Expression.get("level"),Expression.literal("yellow")))
+   .withProperties(circleColor(Color.parseColor("#F9A825")),circleRadius(7f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2f)))
+  s.addLayer(CircleLayer("traffic-red-points","traffic-source").withFilter(Expression.eq(Expression.get("level"),Expression.literal("red")))
+   .withProperties(circleColor(Color.parseColor("#D32F2F")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2f)))
+  s.addLayer(CircleLayer("traffic-closed-points","traffic-source").withFilter(Expression.eq(Expression.get("level"),Expression.literal("closed")))
+   .withProperties(circleColor(Color.parseColor("#424242")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2f)))
   s.addSource(GeoJsonSource("route-source"))
   s.addLayer(LineLayer("route-outline-layer","route-source").withProperties(lineColor(Color.parseColor("#17324D")),lineWidth(14f),lineOpacity(0.88f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(9.5f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
