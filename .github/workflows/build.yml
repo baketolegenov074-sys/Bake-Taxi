@@ -402,6 +402,13 @@ jobs:
               flutter build apk --release --build-name 1.0.0 --build-number "$BUILD_NUMBER"
 
               if [[ "$application_id" == "kz.baketaxi.client" ]]; then
+                flutter build appbundle --release --build-name 1.0.0 --build-number "$BUILD_NUMBER"
+                cp build/app/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/dist/ClientTaxi.aab"
+                test -s "$GITHUB_WORKSPACE/dist/ClientTaxi.aab"
+                echo "Created dist/ClientTaxi.aab"
+              fi
+
+              if [[ "$application_id" == "kz.baketaxi.client" ]]; then
                 python3 - <<'PY'
           import pathlib
           import xml.etree.ElementTree as ET
@@ -436,7 +443,7 @@ jobs:
             echo "Created dist/$output_name"
           }
 
-          build_one apps/passenger client_taxi kz.baketaxi.client "Bake Taxi" ClientTaxi.apk apps/passenger_icon.png
+          build_one apps/passenger client_taxi kz.baketaxi.client "Bake Такси" ClientTaxi.apk apps/passenger_icon.png
 
           echo "===== Building native Kotlin DriverTaxi (Flutter driver is not used) ====="
           gradle -p driver clean assembleRelease
@@ -467,7 +474,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Bake-Taxi-APKs
-          path: dist/*.apk
+          path: dist/*
           if-no-files-found: error
           retention-days: 2
 
@@ -501,7 +508,7 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
-            const allowed = new Set(["ClientTaxi.apk", "DriverTaxi.apk", "OwnerAdmin.apk"]);
+            const allowed = new Set(["ClientTaxi.apk", "ClientTaxi.aab", "DriverTaxi.apk", "OwnerAdmin.apk"]);
             let release;
             try {
               ({ data: release } = await github.rest.repos.getReleaseByTag({
@@ -531,6 +538,7 @@ jobs:
           target_commitish: flutter-migration
           files: |
             dist/ClientTaxi.apk
+            dist/ClientTaxi.aab
             dist/DriverTaxi.apk
             dist/OwnerAdmin.apk
           overwrite_files: true

@@ -11,9 +11,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <application
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:label="BAKE Taxi"
-        android:icon="@drawable/ic_launcher_driver"
-        android:roundIcon="@drawable/ic_launcher_driver"
+        android:label="Bake Водитель"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:usesCleartextTraffic="false"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
