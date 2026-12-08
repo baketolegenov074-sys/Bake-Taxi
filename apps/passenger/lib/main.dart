@@ -346,6 +346,7 @@ class PassengerMapPage extends StatefulWidget {
 
 class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBindingObserver, TickerProviderStateMixin {
   static const _shymkent = LatLng(42.3417, 69.5901);
+  static const _passengerAppVersion = '1.0.0';
 
   final MapController _map = MapController();
   final TextEditingController _from = TextEditingController();
@@ -363,24 +364,28 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   Set<String> _enabledTariffClasses = {'Эконом','Комфорт','Комфорт+'};
   static const List<String> _taxiTariffOrder = ['Эконом','Комфорт','Комфорт+','Минивэн','Трезвый водитель'];
   Map<String,Map<String,dynamic>> _tariffConfig = {};
+  List<Map<String, dynamic>> _trafficSegments = const [];
+  Timer? _trafficRefreshTimer;
+  bool _versionCheckStarted = false;
 
-  List<String> get _orderedTaxiTariffs => _taxiTariffOrder.where(_tariffConfig.containsKey).toList();
+  List<String> get _orderedTaxiTariffs => _taxiTariffOrder;
+  bool _isTariffEnabled(String title) {
+    final row = _tariffConfig[title];
+    return row != null && (row['is_active'] ?? row['is_enabled']) == true;
+  }
   List<String> get _visibleTariffs {
     switch (_service) {
       case BakeServiceType.cityTaxi:
         return _orderedTaxiTariffs;
       case BakeServiceType.freight:
-        return const ['Курьер (Мопед)', 'Доставка (Авто)', 'Грузовой']
-            .where((title) => _tariffConfig.containsKey(title)).toList();
+        return const ['Курьер (Мопед)', 'Доставка (Авто)', 'Грузовой'];
       case BakeServiceType.towTruck:
       case BakeServiceType.mobileTire:
-        return const ['Эвакуатор', 'Шиномонтаж']
-            .where((title) => _tariffConfig.containsKey(title)).toList();
+        return const ['Эвакуатор', 'Шиномонтаж'];
       case BakeServiceType.parcel:
-        return const ['Курьер (Мопед)', 'Доставка (Авто)', 'Грузовой']
-            .where((title) => _tariffConfig.containsKey(title)).toList();
+        return const ['Курьер (Мопед)', 'Доставка (Авто)', 'Грузовой'];
       case BakeServiceType.intercity:
-        return const ['Межгород'].where((title) => _tariffConfig.containsKey(title)).toList();
+        return const ['Межгород'];
     }
   }
 
@@ -443,6 +448,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _service = widget.initialService;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadEnabledTariffs();
+      _checkPassengerAppVersion();
+      _loadTrafficSegments();
+      _trafficRefreshTimer ??= Timer.periodic(const Duration(seconds: 60), (_) => _loadTrafficSegments());
       _tariffRefreshTimer ??= Timer.periodic(const Duration(minutes: 1), (_) => _loadEnabledTariffs());
       _loadActiveOrder();
       _startLocationTracking();
@@ -477,11 +485,101 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _arrivalBannerTimer?.cancel();
     _onlineDriversTimer?.cancel();
     _tariffRefreshTimer?.cancel();
+    _trafficRefreshTimer?.cancel();
     _orderChatSubscription?.cancel();
     _chatBannerTimer?.cancel();
     _driverMarkerController.dispose();
     _locationSubscription?.cancel();
     super.dispose();
+  }
+
+  Future<void> _checkPassengerAppVersion() async {
+    if (_versionCheckStarted) return;
+    _versionCheckStarted = true;
+    try {
+      final raw = await Supabase.instance.client.rpc('taxi_public_app_settings');
+      final settings = Map<String, dynamic>.from(raw as Map);
+      final minimum = (settings['client_min_version'] ?? '').toString().trim();
+      final updateUrl = (settings['client_update_url'] ?? '').toString().trim();
+      final forceUpdate = settings['client_force_update'] == true;
+      if (minimum.isEmpty || updateUrl.isEmpty ||
+          _compareAppVersions(_passengerAppVersion, minimum) >= 0 || !mounted) return;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: !forceUpdate,
+        builder: (dialogContext) => PopScope(
+          canPop: !forceUpdate,
+          child: AlertDialog(
+            title: const Text('Доступна новая версия Bake Taxi'),
+            actions: [
+              if (!forceUpdate)
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Позже'),
+                ),
+              FilledButton(
+                onPressed: () async {
+                  final uri = Uri.tryParse(updateUrl);
+                  if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
+                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  }
+                },
+                child: const Text('Обновить сейчас'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (error) {
+      debugPrint('Passenger app version check failed: $error');
+    }
+  }
+
+  int _compareAppVersions(String current, String minimum) {
+    List<int> parts(String value) => value
+        .split(RegExp(r'[^0-9]+'))
+        .where((part) => part.isNotEmpty)
+        .map((part) => int.tryParse(part) ?? 0)
+        .toList();
+    final left = parts(current);
+    final right = parts(minimum);
+    final count = math.max(left.length, right.length);
+    for (var i = 0; i < count; i++) {
+      final a = i < left.length ? left[i] : 0;
+      final b = i < right.length ? right[i] : 0;
+      if (a != b) return a.compareTo(b);
+    }
+    return 0;
+  }
+
+  Future<void> _loadTrafficSegments() async {
+    try {
+      final rows = await Supabase.instance.client
+          .from('traffic_segments')
+          .select('id,lat,lng,to_lat,to_lng,level,avg_speed_kmh,expires_at')
+          .gt('expires_at', DateTime.now().toUtc().toIso8601String())
+          .order('updated_at', ascending: false)
+          .limit(300);
+      if (!mounted) return;
+      setState(() {
+        _trafficSegments = (rows as List)
+            .map((row) => Map<String, dynamic>.from(row as Map))
+            .toList();
+      });
+    } catch (error) {
+      debugPrint('Passenger traffic refresh failed: $error');
+    }
+  }
+
+  Color _trafficColor(Map<String, dynamic> segment) {
+    switch (segment['level']?.toString()) {
+      case 'red':
+        return const Color(0xFFD62828);
+      case 'closed':
+        return const Color(0xFF7B1FA2);
+      default:
+        return const Color(0xFFFFB300);
+    }
   }
 
   Future<void> _loadEnabledTariffs() async {
@@ -492,7 +590,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         final rows = List<Map<String,dynamic>>.from(
           (jsonDecode(cached) as List).map((row) => Map<String,dynamic>.from(row as Map)),
         );
-        final enabled = rows.where((row)=>row['service']=='cityTaxi' && row['is_enabled']==true)
+        final enabled = rows.where((row)=>row['service']=='cityTaxi' && (row['is_active'] ?? row['is_enabled']) == true)
             .map((row)=>(row['vehicle_class'] ?? row['title']).toString()).toSet();
         if (mounted) setState(() {
           _enabledTariffClasses = enabled;
@@ -508,11 +606,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     try {
       final rows = await Supabase.instance.client
           .from('taxi_service_tariffs')
-          .select('id,title,vehicle_class,service,base_price_kzt,per_km_kzt,minimum_price_kzt,multiplier,is_enabled')
+          .select('*')
           .order('sort_order');
       final enabledRows = (rows as List).map((row) => Map<String,dynamic>.from(row as Map)).toList();
       await prefs.setString('bake_enabled_tariffs_v1', jsonEncode(enabledRows));
-      final enabled = enabledRows.where((row)=>row['service']=='cityTaxi' && row['is_enabled']==true)
+      final enabled = enabledRows.where((row)=>row['service']=='cityTaxi' && (row['is_active'] ?? row['is_enabled']) == true)
           .map((row) => (row['vehicle_class'] ?? row['title']).toString()).toSet();
       double? surge;
       try {
@@ -2034,7 +2132,7 @@ out center tags;
   }
 
   Future<void> _openServicePicker(BakeServiceType service) async {
-    if (service == BakeServiceType.intercity && _tariffConfig['Межгород']?['is_enabled'] == false) {
+    if (service == BakeServiceType.intercity && !_isTariffEnabled('Межгород')) {
       await _showSoonService('Межгород');
       return;
     }
@@ -2164,7 +2262,7 @@ out center tags;
   }
 
   Future<void> _submitOrder() async {
-    if (_tariffConfig[_vehicleClass]?['is_enabled'] == false) {
+    if (!_isTariffEnabled(_vehicleClass)) {
       await _showSoonService(_vehicleClass);
       return;
     }
@@ -2328,7 +2426,7 @@ out center tags;
 
   Widget _tariffCard(String title, String asset, String price) {
     final selected = _vehicleClass == title;
-    final isEnabled = _tariffConfig[title]?['is_enabled'] != false;
+    final isEnabled = _isTariffEnabled(title);
     return GestureDetector(
       onTap: () {
         if (!isEnabled) {
@@ -2482,6 +2580,17 @@ out center tags;
           height: 40,
           child: const Icon(Icons.location_on_rounded, color: Color(0xFFD83232), size: 40),
         ),
+      for (final segment in _trafficSegments)
+        if (segment['level'] == 'closed')
+          Marker(
+            point: LatLng(
+              (segment['lat'] as num).toDouble(),
+              (segment['lng'] as num).toDouble(),
+            ),
+            width: 30,
+            height: 30,
+            child: const Icon(Icons.block_rounded, color: Color(0xFF7B1FA2), size: 27),
+          ),
       if (_passengerLocation != null)
         Marker(
           point: _passengerLocation!,
@@ -2530,6 +2639,19 @@ out center tags;
               userAgentPackageName: 'kz.baketaxi.client',
               keepBuffer: 4,
             ),
+            if (_trafficSegments.isNotEmpty)
+              PolylineLayer(polylines: [
+                for (final segment in _trafficSegments)
+                  if (segment['to_lat'] is num && segment['to_lng'] is num)
+                    Polyline(
+                      points: [
+                        LatLng((segment['lat'] as num).toDouble(), (segment['lng'] as num).toDouble()),
+                        LatLng((segment['to_lat'] as num).toDouble(), (segment['to_lng'] as num).toDouble()),
+                      ],
+                      strokeWidth: 7,
+                      color: _trafficColor(segment),
+                    ),
+              ]),
             if (_route.length > 1)
               PolylineLayer(polylines: [
                 Polyline(
