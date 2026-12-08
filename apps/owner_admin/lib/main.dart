@@ -79,7 +79,7 @@ class _OwnerAuthGateState extends State<OwnerAuthGate> {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getBool('owner_admin_authorized') == true &&
           prefs.getString('owner_admin_uid') == user.id;
-      if (saved) {
+      if (saved && SessionPinStore.pin != null && SessionPinStore.pin!.isNotEmpty) {
         final row = await client.from('taxi_admins')
             .select('user_id').eq('user_id', user.id).maybeSingle();
         if (row != null) {
@@ -124,6 +124,7 @@ class _OwnerAuthGateState extends State<OwnerAuthGate> {
       if (verified != true) {
         throw Exception('Сервер не подтвердил права владельца.');
       }
+      SessionPinStore.pin = pin;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('owner_admin_authorized', true);
       await prefs.setString('owner_admin_uid', user.id);
