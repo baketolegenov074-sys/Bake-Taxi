@@ -204,7 +204,7 @@ class NativeSupabaseRepository(private val context: Context) {
 
     suspend fun driverVerificationInfo(): JSONObject = withContext(Dispatchers.IO) {
         val id = ensureAnonymousSession()
-        val path = "/rest/v1/taxi_drivers?user_id=eq.$id&select=verification_status,rejection_reason,driver_license_front_url,driver_license_back_url,car_reg_front_url,car_reg_back_url,car_photo_url&limit=1"
+        val path = "/rest/v1/taxi_drivers?user_id=eq.$id&select=approval_status,verification_status,rejection_reason,driver_license_front_url,driver_license_back_url,car_reg_front_url,car_reg_back_url,car_photo_url&limit=1"
         val rows = JSONArray(execute(authRequest(path).get().build()))
         if (rows.length() == 0) JSONObject().put("verification_status", "pending")
         else rows.getJSONObject(0)
