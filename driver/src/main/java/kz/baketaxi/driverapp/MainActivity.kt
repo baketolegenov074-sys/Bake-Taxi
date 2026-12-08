@@ -308,10 +308,21 @@ class MainActivity : ComponentActivity(), LocationListener {
         roadWarnings = CityRoadWarnings(this)
         loadManualRoadWarningPoints()
         buildScreen(savedInstanceState)
+        if (intent?.getBooleanExtra("open_intercity", false) == true) {
+            screenRoot.post { selectDriverTab("intercity") }
+        }
         screenScope.launch(Dispatchers.IO) { runCatching { navigationManager.initializeValhalla() } }
         requestLocationPermission()
         restoreDriverSession()
         startLifecycleTasks()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("open_intercity", false)) {
+            screenRoot.post { selectDriverTab("intercity") }
+        }
     }
 
     private fun buildScreen(savedInstanceState: Bundle?) {
