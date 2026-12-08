@@ -280,12 +280,42 @@ Future<void>markUnpaidAndBlacklist(Map o)async{
   catch(e){if(mounted)sayOwnerError(context,e);}
 }
 Future<void>assign(Map o)async{final free=drivers.where((d)=>d['approval_status']=='approved'&&d['is_online']==true&&d['is_blocked']!=true&&(d['services'] as List? ?? []).contains(o['service'])&&!orders.any((x)=>x['driver_id']==d['user_id']&&['accepted','driverArriving','inProgress'].contains(x['status']))).toList();if(free.isEmpty){say(context,'Свободных водителей нет');return;}String selected=free.first['user_id'].toString();await showDialog<void>(context:context,builder:(c)=>StatefulBuilder(builder:(c,ss)=>AlertDialog(title:const Text('Назначить водителя'),content:DropdownButtonFormField<String>(value:selected,items:free.map((d)=>DropdownMenuItem(value:d['user_id'].toString(),child:Text((d['driver_name']??'Водитель').toString()+' · '+(d['vehicle_plate']??'—').toString()))).toList(),onChanged:(v)=>ss(()=>selected=v??selected)),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),FilledButton(onPressed:()async{try{await db.rpc('taxi_owner_assign_driver',params:{'p_order_id':o['id'],'p_driver_id':selected});if(c.mounted)Navigator.pop(c);await load();}catch(e){sayOwnerError(context,e);}},child:const Text('Назначить'))])));}
+bool isIntercityOrder(Map o)=>
+    o['service']=='intercity'||o['is_intercity']==true||o['tariff']=='intercity';
+String intercityDeparture(Map o){
+  final raw=o['scheduled_at'];
+  if(raw==null||raw.toString().trim().isEmpty)return 'Ближайшее';
+  final parsed=DateTime.tryParse(raw.toString());
+  if(parsed==null)return raw.toString();
+  final local=parsed.toLocal();
+  String two(int n)=>n.toString().padLeft(2,'0');
+  return '${two(local.day)}.${two(local.month)}.${local.year} · ${two(local.hour)}:${two(local.minute)}';
+}
 Widget orderCard(Map o){
-  final pickup=Map<String,dynamic>.from(o['pickup'] as Map);
-  final destination=Map<String,dynamic>.from(o['destination'] as Map);
-  String driverName='не назначен';
-  for(final d in drivers){if(d['user_id'].toString()==(o['driver_id']??'').toString())driverName=(d['driver_name']??'Водитель').toString();}
-  final active=['searching','accepted','driverArriving','inProgress'].contains(o['status']);
+  final pickup=o['pickup'] is Map?Map<String,dynamic>.from(o['pickup'] as Map):<String,dynamic>{};
+  final destination=o['destination'] is Map?Map<String,dynamic>.from(o['destination'] as Map):<String,dynamic>{};
+  Map<String,dynamic>? assignedDriver;
+  for(final d in drivers){if(d['user_id'].toString()==(o['driver_id']??'').toString())assignedDriver=d;}
+  final driverName=assignedDriver==null?'не назначен':(assignedDriver['driver_name']??'Водитель').toString();
+  final driverPhone=(assignedDriver?['driver_phone']??assignedDriver?['phone']??'—').toString();
+  final active=['searching','accepted','driverArriving','arrived','inProgress'].contains(o['status']);
+  if(isIntercityOrder(o)){
+    final mode=o['booking_mode']=='salon'?'Весь салон':'По местам • ${(o['seats_count']??1).toString()} чел.';
+    return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text('МЕЖГОРОД · ${ownerOrderStatus(o['status'])}',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15)),
+      Text('Пассажир: ${(o['passenger_name']??'Не указано').toString()} · ${(o['passenger_phone']??'—').toString()}'),
+      Text('Водитель: $driverName · $driverPhone'),
+      Text('Точка А: ${(pickup['address']??o['from_address']??'—').toString()}'),
+      Text('Точка Б: ${(destination['address']??o['to_address']??'—').toString()}'),
+      Text('Формат: $mode'),
+      Text('Выезд: ${intercityDeparture(o)}'),
+      Text('Стоимость: ${cash(o['price_kzt'])}'),
+      if(o['owner_unpaid_marked_at']!=null&&o['payment_status']!='paid') const Text('ДОЛГ: ПАССАЖИР НЕ ОПЛАТИЛ',style:TextStyle(fontWeight:FontWeight.w900,color:Colors.red)),
+      if(o['status']=='searching'&&o['driver_id']==null) TextButton(onPressed:()=>assign(o),child:const Text('Назначить водителя')),
+      if(active) TextButton(onPressed:()=>cancel(o),child:const Text('Отменить заказ')),
+      if(o['status']=='completed'||o['status']=='cancelled') TextButton(onPressed:()=>deleteOrder(o),child:const Text('Удалить заказ')),
+    ])));
+  }
   return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text(service(o['service'])+' · '+ownerOrderStatus(o['status'])+' · '+cash(o['price_kzt']),style:const TextStyle(fontWeight:FontWeight.bold)),
     Text((pickup['address']??'Откуда').toString()+' → '+(destination['address']??'Куда').toString()),
@@ -302,7 +332,16 @@ Widget orderCard(Map o){
     if(o['status']=='completed'||o['status']=='cancelled') TextButton(onPressed:()=>deleteOrder(o),child:const Text('Удалить заказ')),
   ])));
 }
-@override Widget build(BuildContext c){final l=orders.where((o)=>filter=='Активные'?['searching','accepted','driverArriving','inProgress'].contains(o['status']):filter=='Завершённые'?o['status']=='completed':o['status']=='cancelled').toList();return RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(18),children:[head('Заказы','Активные, завершённые и отменённые'),Wrap(children:['Активные','Завершённые','Отменённые'].map((x)=>ChoiceChip(label:Text(x),selected:filter==x,onSelected:(_)=>setState(()=>filter=x))).toList()),if(busy)const LinearProgressIndicator(),...l.map(orderCard)]));}}
+@override Widget build(BuildContext c){
+  final l=orders.where((o)=>filter=='Межгород'?isIntercityOrder(o):
+    !isIntercityOrder(o)&&(filter=='Активные'?['searching','accepted','driverArriving','arrived','inProgress'].contains(o['status']):
+    filter=='Завершённые'?o['status']=='completed':o['status']=='cancelled')).toList();
+  return RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(18),children:[
+    head('Заказы','Активные, завершённые, отменённые и межгород'),
+    Wrap(spacing:6,runSpacing:6,children:['Активные','Завершённые','Отменённые','Межгород'].map((x)=>ChoiceChip(label:Text(x),selected:filter==x,onSelected:(_)=>setState(()=>filter=x))).toList()),
+    if(busy)const LinearProgressIndicator(),...l.map(orderCard)
+  ]));
+}}
 
 class TariffsPage extends StatefulWidget{const TariffsPage({super.key});@override State<TariffsPage>createState()=>_Tariffs();}
 class _Tariffs extends State<TariffsPage>{
