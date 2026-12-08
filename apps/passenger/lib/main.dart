@@ -364,7 +364,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   static const List<String> _taxiTariffOrder = ['Эконом','Комфорт','Комфорт+','Минивэн','Трезвый водитель'];
   Map<String,Map<String,dynamic>> _tariffConfig = {};
 
-  List<String> get _orderedTaxiTariffs => _taxiTariffOrder.where(_tariffConfig.containsKey).toList();
+  List<String> get _orderedTaxiTariffs => _taxiTariffOrder.where(_enabledTariffClasses.contains).toList();
   List<String> get _visibleTariffs {
     switch (_service) {
       case BakeServiceType.cityTaxi:
@@ -492,7 +492,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         final rows = List<Map<String,dynamic>>.from(
           (jsonDecode(cached) as List).map((row) => Map<String,dynamic>.from(row as Map)),
         );
-        final enabled = rows.where((row)=>row['service']=='cityTaxi' && row['is_enabled']==true)
+        final enabled = rows.where((row)=>row['service']=='cityTaxi')
             .map((row)=>(row['vehicle_class'] ?? row['title']).toString()).toSet();
         if (mounted) setState(() {
           _enabledTariffClasses = enabled;
@@ -508,11 +508,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     try {
       final rows = await Supabase.instance.client
           .from('taxi_service_tariffs')
-          .select('id,title,vehicle_class,service,base_price_kzt,per_km_kzt,minimum_price_kzt,multiplier,is_enabled')
+          .select('id,title,vehicle_class,service,base_price_kzt,per_km_kzt,minimum_price_kzt,multiplier')
+          .eq('is_enabled', true)
           .order('sort_order');
       final enabledRows = (rows as List).map((row) => Map<String,dynamic>.from(row as Map)).toList();
       await prefs.setString('bake_enabled_tariffs_v1', jsonEncode(enabledRows));
-      final enabled = enabledRows.where((row)=>row['service']=='cityTaxi' && row['is_enabled']==true)
+      final enabled = enabledRows.where((row)=>row['service']=='cityTaxi')
           .map((row) => (row['vehicle_class'] ?? row['title']).toString()).toSet();
       double? surge;
       try {
@@ -2006,14 +2007,6 @@ out center tags;
         BakeServiceType.mobileTire => 'Шиномонтаж',
       };
 
-  Future<void> _showSoonService(String title) async {
-    await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
-      title: Text('Услуга «$title» скоро подключается'),
-      content: Text('Услуга «$title» скоро подключается в Шымкенте. Мы уже регистрируем проверенных мастеров — совсем скоро вы сможете вызвать помощь в 1 клик'),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Понятно'))],
-    ));
-  }
-
   Future<void> _openTariff(String title, String asset, String price) async {
     final selected = await Navigator.of(context).push<String>(
       MaterialPageRoute(
@@ -2034,10 +2027,6 @@ out center tags;
   }
 
   Future<void> _openServicePicker(BakeServiceType service) async {
-    if (service == BakeServiceType.intercity && _tariffConfig['Межгород']?['is_enabled'] == false) {
-      await _showSoonService('Межгород');
-      return;
-    }
     if (service == BakeServiceType.intercity) {
       await Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const IntercityPage()),
@@ -2164,10 +2153,6 @@ out center tags;
   }
 
   Future<void> _submitOrder() async {
-    if (_tariffConfig[_vehicleClass]?['is_enabled'] == false) {
-      await _showSoonService(_vehicleClass);
-      return;
-    }
     if (_fromPoint == null || _toPoint == null) {
       _message('Укажите адреса отправления и назначения');
       return;
@@ -2328,13 +2313,8 @@ out center tags;
 
   Widget _tariffCard(String title, String asset, String price) {
     final selected = _vehicleClass == title;
-    final isEnabled = _tariffConfig[title]?['is_enabled'] != false;
     return GestureDetector(
       onTap: () {
-        if (!isEnabled) {
-          _showSoonService(title);
-          return;
-        }
         if (_service == BakeServiceType.cityTaxi) {
           _openTariff(title, asset, price);
         } else {
@@ -2376,11 +2356,6 @@ out center tags;
           SizedBox(height: 30, child: Text(title, maxLines: 2, softWrap: true,
               overflow: TextOverflow.visible,
               style: const TextStyle(fontSize: 11, height: 1.05, fontWeight: FontWeight.w900))),
-          if (!isEnabled) Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-            decoration: BoxDecoration(color: const Color(0xFFFFE7A3), borderRadius: BorderRadius.circular(8)),
-            child: const Text('Скоро', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFF805900))),
-          ),
           const SizedBox(height: 3),
           Text(price, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
         ]),

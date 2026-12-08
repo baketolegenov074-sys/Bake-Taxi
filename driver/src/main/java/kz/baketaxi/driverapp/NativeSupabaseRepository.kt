@@ -68,12 +68,14 @@ class NativeSupabaseRepository(private val context: Context) {
     suspend fun setPresence(
         isOnline: Boolean,
         services: Set<String>,
-        location: android.location.Location? = null
+        location: android.location.Location? = null,
+        activeTariffs: Set<String> = services
     ) = withContext(Dispatchers.IO) {
         val id = ensureAnonymousSession()
         val query = "/rest/v1/taxi_drivers?user_id=eq.$id&select=user_id,approval_status,verification_status,is_blocked"
         val existing = JSONArray(execute(authRequest(query).get().build()))
         val serviceArray = JSONArray(services.toList())
+        val tariffArray = JSONArray(activeTariffs.toList())
         if (isOnline) {
             val driver = if (existing.length() > 0) existing.getJSONObject(0) else null
             if (driver == null || driver.optString("verification_status") != "approved" ||
@@ -91,12 +93,14 @@ class NativeSupabaseRepository(private val context: Context) {
                 .put("verification_status", "pending")
                 .put("is_online", false)
                 .put("services", serviceArray)
+                .put("active_tariffs", tariffArray)
             execute(authRequest("/rest/v1/taxi_drivers")
                 .header("Prefer", "return=minimal")
                 .post(payload.toString().toRequestBody(JSON)).build())
         } else {
             val payload = JSONObject()
                 .put("services", serviceArray)
+                .put("active_tariffs", tariffArray)
                 .put("updated_at", java.time.Instant.now().toString())
             execute(authRequest(query)
                 .header("Prefer", "return=minimal")
