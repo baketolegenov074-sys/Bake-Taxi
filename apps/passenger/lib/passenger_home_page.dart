@@ -1084,6 +1084,66 @@ class _IntercityPageState extends State<IntercityPage> {
     return null;
   }
 
+  Future<PlaceResult> _reverseGeocodePlace(
+    LatLng point, {
+    String? preferredCity,
+  }) async {
+    const headers = {
+      'User-Agent': 'BakeTaxiPassenger/1.0',
+      'Accept': 'application/json',
+    };
+    try {
+      final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
+        'lat': point.latitude.toString(),
+        'lon': point.longitude.toString(),
+        'format': 'jsonv2',
+        'addressdetails': '1',
+        'accept-language': 'ru,kk',
+      });
+      final response = await http.get(uri, headers: headers)
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final address = data['address'] as Map<String, dynamic>? ?? {};
+        String firstAddressPart(Iterable<String> keys) {
+          for (final key in keys) {
+            final value = address[key]?.toString().trim() ?? '';
+            if (value.isNotEmpty) return value;
+          }
+          return '';
+        }
+
+        final street = firstAddressPart([
+          'road', 'pedestrian', 'residential', 'street', 'path',
+        ]);
+        final house = firstAddressPart(['house_number']);
+        final fallback = data['name']?.toString().trim().isNotEmpty == true
+            ? data['name'].toString().trim()
+            : (data['display_name']?.toString().split(',').first ?? '');
+        final title = _cleanAddressTitle(
+          street.isNotEmpty
+              ? '$street${house.isEmpty ? '' : ', $house'}'
+              : fallback,
+        );
+        final rawCity = firstAddressPart([
+          'city', 'town', 'village', 'municipality', 'county',
+        ]);
+        final city = _canonicalRouteCity(
+              rawCity,
+              preferred: preferredCity,
+            ) ??
+            _canonicalRouteCity(preferredCity ?? '');
+        return PlaceResult(
+          title,
+          point,
+          subtitle: city ?? '',
+        );
+      }
+    } catch (_) {}
+    return PlaceResult('Точка на карте', point,
+        subtitle: _canonicalRouteCity(preferredCity ?? '') ?? '');
+  }
+
   Future<PlaceResult?> _pickPointForCity(String city) async {
     final requested=_canonicalRouteCity(city)??city.trim();
     final center=await _geocodeCity(requested.isEmpty?_originCity:requested);
@@ -1169,7 +1229,10 @@ class _IntercityPageState extends State<IntercityPage> {
     final originCity=_originCity;
     final destinationCity=_selectedRouteToCity??_canonicalRouteCity(_toCity.text)??_cityMentionedIn(_toAddress.text);
     if(destinationCity!=null){
-      setState(()=>{_selectedRouteToCity=destinationCity;_toCity.text=destinationCity;});
+      setState(() {
+        _selectedRouteToCity = destinationCity;
+        _toCity.text = destinationCity;
+      });
     }
     _matchRoute();
     if(destinationCity==null){
