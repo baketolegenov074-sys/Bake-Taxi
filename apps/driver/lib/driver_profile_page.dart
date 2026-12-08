@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'driver_navigator.dart';
+import 'driver_documents_page.dart';
 
 class DriverProfilePage extends StatelessWidget {
   const DriverProfilePage({super.key});
@@ -50,6 +51,19 @@ class DriverProfilePage extends StatelessWidget {
           const _ProfileRow(icon: Icons.payments_outlined, title: 'Оплата', subtitle: 'Наличные, карта или Kaspi'),
           const SizedBox(height: 8),
           const DriverNavigatorPreferenceTile(),
+          const SizedBox(height: 8),
+          Card(
+            color: Colors.white,
+            child: ListTile(
+              leading: const Icon(Icons.fact_check_outlined, color: navy),
+              title: const Text('Документы и фотоконтроль', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: const Text('Удостоверение, техпаспорт и фото автомобиля'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const DriverDocumentsPage()),
+              ),
+            ),
+          ),
           const SizedBox(height: 18),
           const _SectionTitle('Мой транспорт'),
           Container(
