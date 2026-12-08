@@ -3683,6 +3683,37 @@ out center tags;
                 Expanded(child: _activeOrder == null ? _orderPanel() : _activeOrderPanel()),
               ]);
             }),
+            if (_activeOrder?.service == BakeServiceType.intercity)
+              Positioned(
+                top: 8,
+                left: 12,
+                right: 12,
+                child: Material(
+                  color: const Color(0xFF172B3A),
+                  borderRadius: BorderRadius.circular(13),
+                  elevation: 5,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(13),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const IntercityPage()),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                      child: Row(children: [
+                        Icon(Icons.route_rounded, color: Color(0xFFFFC928), size: 20),
+                        SizedBox(width: 9),
+                        Expanded(child: Text(
+                          'Активный заказ Межгород — нажмите, чтобы открыть',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800),
+                        )),
+                        Icon(Icons.chevron_right_rounded, color: Colors.white70, size: 18),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
             if (_arrivalBannerVisible)
               Positioned(
                 top: 8,
