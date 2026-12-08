@@ -2358,38 +2358,189 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     private fun renderIntercityWaitBanner(order: JSONObject, status: String, card: LinearLayout) {
         val orderId = order.optString("id")
-        val isSeatIntercity = order.optString("service") == "intercity" &&
-            order.optString("booking_mode") != "salon" &&
-            status in setOf("accepted", "driverArriving", "arrived", "inProgress")
-        if (!isSeatIntercity || orderId.isBlank()) {
+        val sharedBooking = order.optString("booking_mode") != "salon" &&
+            (order.optString("booking_mode") == "seats" ||
+             order.optBoolean("is_shared", false) ||
+             order.optString("service") == "intercity" ||
+             order.optString("ride_type") == "shared")
+        if (!sharedBooking || orderId.isBlank() || status !in setOf("accepted", "driverArriving", "arrived", "inProgress")) {
             activeOrderWaitTimerJob?.cancel()
             activeOrderWaitTimerJob = null
             activeOrderWaitLabel = null
             return
         }
-        val startedKey = "intercity_wait_started_$orderId"
+        val startedKey = "shared_wait_started_$orderId"
         val startedAt = prefs.getLong(startedKey, 0L).takeIf { it > 0L } ?: System.currentTimeMillis().also {
             prefs.edit().putLong(startedKey, it).apply()
         }
+        val passengers = sharedPassengers(order)
+        val found = passengers.length().coerceAtMost(4)
         val banner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = panel(Color.rgb(255, 241, 204), 13)
+            background = panel(Color.rgb(255, 239, 196), 13)
         }
-        banner.addView(text("Сбор попутчиков: минимум 3 чел. (ожидание до 1 часа)", 13f, Color.rgb(103, 70, 0), true))
-        val countdown = text("Осталось: 60:00", 15f, Color.rgb(166, 103, 0), true)
-        banner.addView(countdown.apply { setPadding(0, dp(3), 0, 0) })
-        card.addView(banner, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+        banner.addView(text("Ищем попутчиков. Нашли $found из 4", 14f, Color.rgb(103, 70, 0), true))
+        val countdown = text("Ожидание набора группы: 60:00", 14f, Color.rgb(166, 103, 0), true)
+        banner.addView(countdown.apply { setPadding(0, dp(4), 0, 0) })
+        card.addView(banner, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         activeOrderWaitLabel = countdown
         activeOrderWaitTimerJob?.cancel()
         activeOrderWaitTimerJob = screenScope.launch {
             while (isActive && currentOrderId == orderId && activeOrderWaitLabel === countdown) {
                 val remaining = (60 * 60_000L - (System.currentTimeMillis() - startedAt)).coerceAtLeast(0L)
-                countdown.text = "Осталось: %02d:%02d".format(remaining / 60_000L, (remaining / 1_000L) % 60L)
+                countdown.text = "Ожидание набора группы: %02d:%02d".format(remaining / 60_000L, (remaining / 1_000L) % 60L)
                 if (remaining == 0L) break
                 delay(1_000L)
             }
         }
+    }
+
+    private fun sharedPassengers(order: JSONObject): JSONArray {
+        return order.optJSONArray("joined_passengers")
+            ?: order.optJSONArray("passengers")
+            ?: order.optJSONArray("bookings")
+            ?: JSONArray()
+    }
+
+    private data class SharedRouteStop(
+        val title: String,
+        val address: String,
+        val latitude: Double?,
+        val longitude: Double?,
+        val timeLabel: String,
+        val distanceLabel: String,
+        val passengerNumber: Int
+    )
+
+    private fun sharedRouteStops(order: JSONObject): List<SharedRouteStop> {
+        val stops = order.optJSONArray("stops") ?: JSONArray()
+        val result = mutableListOf<SharedRouteStop>()
+        fun append(title: String, address: String, coords: Pair<Double, Double>?, time: String, distance: String, number: Int) {
+            result += SharedRouteStop(title, address.ifBlank { "Адрес не указан" }, coords?.first, coords?.second, time, distance, number)
+        }
+        for (i in 0 until stops.length()) {
+            val stop = stops.optJSONObject(i) ?: continue
+            val type = stop.optString("type", stop.optString("action", "pickup")).lowercase()
+            val number = stop.optInt("passenger_number", stop.optInt("passenger_index", i + 1)).coerceAtLeast(1)
+            val pickup = type.contains("pickup") || type.contains("boarding") || type.contains("высад") .not()
+            val point = JSONObject()
+                .put("latitude", stop.opt("latitude") ?: stop.opt("lat"))
+                .put("longitude", stop.opt("longitude") ?: stop.opt("lng") ?: stop.opt("lon"))
+            val coordinates = orderCoordinates(JSONObject().put("point", point), "point", "point")
+            val address = stop.optString("address", stop.optString("pickup_address", stop.optString("dropoff_address")))
+            val time = listOf("arrival_time", "eta", "time", "scheduled_at").firstNotNullOfOrNull { key ->
+                stop.optString(key).takeIf { it.isNotBlank() && it != "null" }
+            }.orEmpty()
+            val distance = listOf("distance_km", "distance_from_start_km", "leg_distance_km").firstNotNullOfOrNull { key ->
+                stop.opt(key)?.toString()?.toDoubleOrNull()?.takeIf { it >= 0 }?.let { "%.1f км".format(it) }
+            }.orEmpty()
+            append(if (pickup) "Посадка пассажира $number" else "Высадка пассажира $number", address, coordinates, time, distance, number)
+        }
+        if (result.isEmpty()) {
+            val pickup = orderCoordinates(order, "pickup", "pickup")
+            val destination = orderCoordinates(order, "destination", "dropoff")
+            append("Посадка пассажира 1", shortOrderAddress(order, "pickup", "pickup_address"), pickup,
+                order.optString("pickup_eta"), order.optString("pickup_distance_km").takeIf { it.isNotBlank() }?.plus(" км").orEmpty(), 1)
+            append("Высадка пассажира 1", shortOrderAddress(order, "destination", "dropoff_address"), destination,
+                order.optString("dropoff_eta"), order.optString("route_distance_km").takeIf { it.isNotBlank() }?.plus(" км").orEmpty(), 1)
+        }
+        return result
+    }
+
+    private fun renderSharedRideCard(order: JSONObject, status: String, card: LinearLayout) {
+        val isShared = order.optString("booking_mode") != "salon" &&
+            (order.optString("booking_mode") == "seats" || order.optBoolean("is_shared", false) ||
+             order.optString("service") == "intercity" || order.optString("ride_type") == "shared")
+        if (!isShared) {
+            mapEngine.setSharedStopMarkers(emptyList())
+            return
+        }
+        val stops = sharedRouteStops(order)
+        mapEngine.setSharedStopMarkers(stops.mapIndexedNotNull { index, stop ->
+            val lat = stop.latitude ?: return@mapIndexedNotNull null
+            val lon = stop.longitude ?: return@mapIndexedNotNull null
+            Triple(lat, lon, "♙ ${stop.timeLabel.ifBlank { "—" }} • ${stop.distanceLabel.ifBlank { "—" }}")
+        })
+        val routeBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = panel(Color.WHITE, 16)
+        }
+        routeBlock.addView(text("МАРШРУТ ПОПУТЧИКОВ", 12f, muted, true))
+        stops.forEachIndexed { index, stop ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
+            val marker = text(if (stop.title.startsWith("Посадка")) "♙" else "⚑", 20f, navy, true).apply {
+                gravity = Gravity.CENTER
+                background = panel(Color.rgb(239, 244, 250), 12)
+            }
+            row.addView(marker, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(10) })
+            val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            detail.addView(text(stop.title, 13f, navy, true))
+            detail.addView(text(stop.address, 13f, ink, false).apply { setPadding(0, dp(2), 0, 0) })
+            val meta = listOf(stop.distanceLabel, stop.timeLabel).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { "Расстояние и время уточняются" }
+            detail.addView(text(meta, 11f, muted, false).apply { setPadding(0, dp(3), 0, 0) })
+            row.addView(detail, LinearLayout.LayoutParams(0, -2, 1f))
+            routeBlock.addView(row)
+            if (index < stops.lastIndex) routeBlock.addView(View(this).apply { setBackgroundColor(Color.rgb(225, 231, 238)) },
+                LinearLayout.LayoutParams(dp(2), dp(12)).apply { leftMargin = dp(18) })
+        }
+        card.addView(routeBlock, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        val info = text("Финальный маршрут может измениться. Максимум — 4 пассажира и 2 посылки", 12f, Color.rgb(105, 75, 15), true).apply {
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = panel(Color.rgb(255, 247, 225), 12)
+        }
+        card.addView(info, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val distanceMeters = selectedRoute?.distanceMeters
+        val distance = distanceMeters?.takeIf { it > 0 }?.let { "%.1f км".format(it / 1000.0) }
+            ?: order.optString("route_distance_km").takeIf { it.isNotBlank() }?.plus(" км") ?: "уточняется"
+        val scheduled = order.optString("scheduled_at").takeIf { it.isNotBlank() && it != "null" }
+        val windowText = scheduled?.let { raw ->
+            runCatching {
+                val start = java.time.OffsetDateTime.parse(raw)
+                val end = start.plusSeconds((selectedRoute?.durationSeconds ?: 0.0).toLong())
+                val formatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+                "${start.toLocalDate()} · ${start.format(formatter)} – ${end.format(formatter)}"
+            }.getOrNull()
+        } ?: "Время поездки уточняется"
+        val metrics = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = panel(Color.rgb(242, 246, 250), 12)
+        }
+        metrics.addView(text(windowText, 13f, navy, true))
+        metrics.addView(text("Расстояние: $distance", 13f, ink, true).apply { setPadding(0, dp(4), 0, 0) })
+        card.addView(metrics, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val passengers = sharedPassengers(order)
+        for (i in 0 until passengers.length()) {
+            val passenger = passengers.optJSONObject(i) ?: continue
+            val passengerNumber = passenger.optInt("passenger_number", i + 1)
+            val name = passenger.optString("name", passenger.optString("passenger_name", "Пассажир $passengerNumber"))
+            val place = passenger.optInt("seat_number", passenger.optInt("seats_count", 1)).coerceAtLeast(1)
+            val phone = passenger.optString("phone", passenger.optString("passenger_phone"))
+            val passengerCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = panel(Color.rgb(247, 249, 252), 13)
+            }
+            passengerCard.addView(text("$name • $place место", 14f, navy, true))
+            passenger.optString("note").takeIf { it.isNotBlank() && it != "null" }?.let {
+                passengerCard.addView(text("Комментарий: $it", 12f, ink, false).apply { setPadding(0, dp(4), 0, dp(4)) })
+            }
+            passengerCard.addView(Button(this).apply {
+                text = "Позвонить"; isAllCaps = false; isEnabled = phone.isNotBlank()
+                setOnClickListener { if (phone.isNotBlank()) startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$phone"))) }
+            }, LinearLayout.LayoutParams(-1, dp(42)))
+            card.addView(passengerCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = panel(Color.rgb(239, 244, 250), 12)
+        }
+        footer.addView(text("Итоговый доход зависит от количества пассажиров и посылок, которое вы отвезли", 11f, muted, false))
+        footer.addView(text("Итого: ${order.optInt("price_kzt", 0)} ₸", 20f, navy, true).apply { setPadding(0, dp(5), 0, 0) })
+        card.addView(footer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
     }
 
     private fun shortOrderAddress(order: JSONObject, pointKey: String, flatAddressKey: String): String {
@@ -2814,6 +2965,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         card.addView(pickupAddressLabel)
         card.addView(destinationAddressLabel)
         renderIntercityWaitBanner(order, status, card)
+        renderSharedRideCard(order, status, card)
         if (price > 0) card.addView(text("$price ₸", 17f, navy, true))
         resolveOrderAddressIfMissing(order, "pickup", "pickup_address", "pickup") { address ->
             pickupAddressLabel.text = address
@@ -2827,7 +2979,11 @@ class MainActivity : ComponentActivity(), LocationListener {
                 updateActiveOrderAddresses(destinationAddress = address)
             }
         }
-        ordersContainer.addView(card)
+        val scrollCard = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            addView(card, android.widget.ScrollView.LayoutParams(-1, -2))
+        }
+        ordersContainer.addView(scrollCard, LinearLayout.LayoutParams(-1, -2))
 
         val next = when (status) {
             "accepted" -> "arrived"
