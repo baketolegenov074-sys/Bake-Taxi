@@ -257,6 +257,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var availableRoutes: List<NativeNavigationManager.RouteResult> = emptyList()
     private var selectedRouteIndex: Int = 0
     private var activeNavigationTarget: LatLng? = null
+    private var activeOrderRouteLineSuppressed = false
     private var offRouteFixCount = 0
     private var lastRerouteAt = 0L
     private var rerouteInProgress = false
@@ -880,11 +881,15 @@ class MainActivity : ComponentActivity(), LocationListener {
         tabContent.visibility = View.VISIBLE
 
         fun heading(kicker: String, title: String, subtitle: String) {
-            tabContent.addView(text(kicker, 10f, Color.rgb(125, 137, 151), true))
+            tabContent.addView(text(kicker, 10f, Color.rgb(125, 137, 151), true).apply {
+                maxLines = 2
+            })
             tabContent.addView(text(title, 19f, navy, true).apply {
+                maxLines = 2
                 setPadding(0, dp(2), 0, dp(2))
             })
             tabContent.addView(text(subtitle, 11f, muted, false).apply {
+                maxLines = 2
                 setPadding(0, 0, 0, dp(9))
             })
         }
@@ -928,7 +933,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 tabContent.addView(refresh, LinearLayout.LayoutParams(-1, dp(44)))
             }
             "intercity" -> {
-                heading("ОТДЕЛЬНАЯ БИРЖА", "Заявки на междугородние поездки", "Выберите направления и условия поездки")
+                heading("МЕЖГОРОД", "Заказы на междугородние поездки", "Выберите направления и условия поездки")
                 val mainSwitch = CheckBox(this).apply {
                     text = "Показывать заказы Межгорода сразу на экране (на линии)"
                     isChecked = intercityMainOfferEnabled
@@ -966,7 +971,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 tabContent.addView(intercityFeedContainer)
                 renderIntercityFeed()
                 val refresh = Button(this).apply {
-                    text = "Обновить биржу"
+                    text = "Обновить список"
                     isAllCaps = false
                     setOnClickListener { refreshIntercityFeed(false) }
                 }
@@ -1639,6 +1644,19 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
     }
 
+    private fun suppressActiveOrderRouteNearTarget(location: Location) {
+        if (currentOrderId.isBlank() || activeOrderRouteLineSuppressed) return
+        val target = activeNavigationTarget ?: return
+        val destination = Location("active-order-target").apply {
+            latitude = target.latitude
+            longitude = target.longitude
+        }
+        if (location.distanceTo(destination) <= 35f) {
+            mapEngine.clearRouteLine()
+            activeOrderRouteLineSuppressed = true
+        }
+    }
+
     private fun updateNavigationGuidance(location: Location) {
         if (!isGuidanceActive && currentOrderId.isBlank()) return
         val route = selectedRoute ?: return
@@ -1951,8 +1969,8 @@ class MainActivity : ComponentActivity(), LocationListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_launcher_driver)
-            .setContentTitle("Новый межгород: $from → $to")
-            .setContentText("$price ₸ · Нажмите, чтобы открыть биржу")
+            .setContentTitle("Новый заказ Межгород • нажмите, чтобы открыть")
+            .setContentText("$from → $to · $price ₸")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
@@ -2019,7 +2037,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             val to = intercityFullAddress(order, "destination", "dropoff_address")
             val price = order.optInt("price_kzt", 0)
             val seats = order.optInt("seats_count", 1).coerceAtLeast(1)
-            val mode = if (order.optString("booking_mode") == "salon") "Весь салон" else "По местам • $seats чел."
+            val mode = if (order.optString("booking_mode") == "salon") "Весь салон" else "С попутчиками • $seats чел."
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(13), dp(12), dp(13), dp(12))
@@ -2355,11 +2373,11 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         val banner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = panel(Color.rgb(232, 242, 255), 12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = panel(Color.rgb(255, 241, 204), 13)
         }
-        banner.addView(text("Сбор попутчиков: минимум 3 чел. (ожидание до 1 часа)", 12f, navy, true))
-        val countdown = text("Осталось: 60:00", 12f, Color.rgb(25, 105, 190), true)
+        banner.addView(text("Сбор попутчиков: минимум 3 чел. (ожидание до 1 часа)", 13f, Color.rgb(103, 70, 0), true))
+        val countdown = text("Осталось: 60:00", 15f, Color.rgb(166, 103, 0), true)
         banner.addView(countdown.apply { setPadding(0, dp(3), 0, 0) })
         card.addView(banner, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
         activeOrderWaitLabel = countdown
@@ -2692,6 +2710,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun navigateToActiveOrder(order: JSONObject) {
+        activeOrderRouteLineSuppressed = false
         isRoutePreview = false
         isGuidanceActive = true
         val status = order.optString("status")
@@ -2845,7 +2864,11 @@ class MainActivity : ComponentActivity(), LocationListener {
             .setPositiveButton("ДА, ОТМЕНИТЬ") { _, _ ->
                 screenScope.launch {
                     try {
-                        repository.releaseOrderToSearch(orderId)
+                        val released = repository.cancelOrder(orderId)
+                        if (released.optString("status") != "searching" ||
+                            !released.isNull("driver_id")) {
+                            throw IOException("Сервер не подтвердил возврат заказа в поиск")
+                        }
                         if (currentOrderId == orderId) {
                             clearActiveOrderUi()
                             Toast.makeText(this@MainActivity, "Заказ возвращён в поиск", Toast.LENGTH_LONG).show()
@@ -2908,6 +2931,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         activeOrderPickupAddress = ""
         activeOrderDestinationAddress = ""
         currentOrderId = ""
+        activeOrderRouteLineSuppressed = false
         pendingOrderTarget = null
         tripInProgress = false
         activeSectionDialog?.dismiss()
@@ -4322,6 +4346,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         updateSpeedLimit(location)
         updateNavigationGuidance(location)
+        suppressActiveOrderRouteNearTarget(location)
         if (isGuidanceActive && currentOrderId.isBlank()) {
             val destination = activeNavigationTarget
             if (destination != null) {
@@ -4347,7 +4372,10 @@ class MainActivity : ComponentActivity(), LocationListener {
         if (isGuidanceActive || currentOrderId.isNotBlank() || (online && followGps)) {
             mapEngine.updateCourseUp(location, followGps, lastRoadSnappedLocation?.takeIf { System.currentTimeMillis() - it.time <= 2_000L }?.let { LatLng(it.latitude, it.longitude) })
         }
-        if (!(location.speed < 0.833f && markerMovement < 2f)) checkOffRouteAndReroute(location)
+        if (!activeOrderRouteLineSuppressed &&
+            !(location.speed < 0.833f && markerMovement < 2f)) {
+            checkOffRouteAndReroute(location)
+        }
         pendingOrderTarget?.let { target ->
             pendingOrderTarget = null
             screenScope.launch {
