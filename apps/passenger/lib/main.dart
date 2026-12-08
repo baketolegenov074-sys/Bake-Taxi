@@ -2144,7 +2144,7 @@ out center tags;
     }
     final selected = await Navigator.of(context).push<(BakeServiceType, String?)>(
       MaterialPageRoute(
-        builder: (_) => ServiceSelectionPage(initialService: service),
+        builder: (_) => ServiceSelectionPage(initialService: service, tariffs: _tariffConfig),
       ),
     );
     if (selected != null && mounted) {
@@ -4581,16 +4581,31 @@ class TariffDetailPage extends StatelessWidget {
 }
 
 class ServiceSelectionPage extends StatelessWidget {
-  const ServiceSelectionPage({super.key, required this.initialService});
+  const ServiceSelectionPage({super.key, required this.initialService, required this.tariffs});
   final BakeServiceType initialService;
+  final Map<String, Map<String, dynamic>> tariffs;
+
+  bool _isEnabled(String title) {
+    final row = tariffs[title];
+    return row != null && (row['is_active'] ?? row['is_enabled']) == true;
+  }
+
+  Future<void> _showSoon(BuildContext context, String title) => showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text('Услуга «$title» скоро подключается'),
+      content: Text('Услуга «$title» скоро подключается в Шымкенте. Мы уже регистрируем проверенных мастеров — совсем скоро вы сможете вызвать помощь в 1 клик'),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Понятно'))],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final options = <(String, String, String, BakeServiceType, String?)>[
       ('Доставка (Авто)', 'delivery.png', 'от 1 000 ₸', BakeServiceType.parcel, 'Доставка (Авто)'),
       ('Грузовой', 'cargo.png', '100 ₸/км', BakeServiceType.freight, 'Грузовой'),
-      ('Эвакуатор', 'tow.png', 'По тарифу', BakeServiceType.towTruck, null),
-      ('Шиномонтаж', 'tire.png', 'По тарифу', BakeServiceType.mobileTire, null),
+      ('Эвакуатор', 'tow.png', 'По тарифу', BakeServiceType.towTruck, 'Эвакуатор'),
+      ('Шиномонтаж', 'tire.png', 'По тарифу', BakeServiceType.mobileTire, 'Шиномонтаж'),
     ];
     return Scaffold(
       backgroundColor: Colors.white,
@@ -4619,7 +4634,14 @@ class ServiceSelectionPage extends StatelessWidget {
             title: Text(option.$1, style: const TextStyle(fontWeight: FontWeight.w900)),
             subtitle: Text(option.$3),
             trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => Navigator.pop(context, (option.$4, option.$5)),
+            onTap: () {
+              final tariff = option.$5;
+              if (tariff != null && !_isEnabled(tariff)) {
+                _showSoon(context, tariff);
+                return;
+              }
+              Navigator.pop(context, (option.$4, option.$5));
+            },
           ),
         )).toList(),
       ),
