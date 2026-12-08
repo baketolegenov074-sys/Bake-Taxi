@@ -1082,10 +1082,14 @@ class _IntercityPageState extends State<IntercityPage> {
       setState(() {
         _fromAddress.text = address;
         _fromPoint = point;
-        if (_cities.any((city) =>
-            city.toLowerCase() == detectedCity.toLowerCase())) {
-          _fromCity.text = _cities.firstWhere((city) =>
-              city.toLowerCase() == detectedCity.toLowerCase());
+        if (detectedCity.isNotEmpty &&
+            !detectedCity.toLowerCase().contains('казахстан') &&
+            !detectedCity.contains('•') &&
+            !RegExp('[0-9]').hasMatch(detectedCity)) {
+          _fromCity.text = _cities.firstWhere(
+            (city) => city.toLowerCase() == detectedCity.toLowerCase(),
+            orElse: () => detectedCity,
+          );
           _matchRoute();
         }
         _fromSuggestions = [];
