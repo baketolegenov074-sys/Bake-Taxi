@@ -143,6 +143,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var profileDocumentStatus: TextView? = null
     private var profileDocumentSubmitButton: Button? = null
     private var documentPickerFromDialog = false
+    private var profileDocumentsSubmittedOnServer = false
     private var polling = false
     private var locationUpdatesStarted = false
     private var driverServiceStarted = false
@@ -930,6 +931,9 @@ class MainActivity : ComponentActivity(), LocationListener {
                     val info = runCatching { repository.driverVerificationInfo() }.getOrNull()
                     if (info != null && selectedDriverTab == "profile") {
                         verificationStatus = info.optString("verification_status", verificationStatus)
+                        profileDocumentsSubmittedOnServer = documentSlots.keys.all { key ->
+                            info.optString(key).let { it.isNotBlank() && it != "null" }
+                        }
                         documentPaths.clear()
                         for (key in documentSlots.keys) {
                             val remotePath = info.optString(key).takeIf { it.isNotBlank() && it != "null" }
@@ -1187,6 +1191,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     }
                 }
             }
+            documentPickerFromDialog = false
             return
         }
         if (requestCode != voiceSearchRequestCode || resultCode != RESULT_OK) return
@@ -3378,7 +3383,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         profileDocumentSubmitButton?.isEnabled = documentSlots.keys.all { key ->
             !documentPaths[key].isNullOrBlank() ||
                 !prefs.getString("driver_doc_" + key, null).isNullOrBlank()
-        } && verificationStatus != "approved" && verificationStatus != "pending"
+        } && (verificationStatus == "draft" || verificationStatus == "rejected" ||
+            (verificationStatus == "pending" && !profileDocumentsSubmittedOnServer))
     }
 
     private fun submitDriverDocumentsFromProfile() {
@@ -3396,6 +3402,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             try {
                 repository.submitDriverDocuments(payload)
                 verificationStatus = "pending"
+                profileDocumentsSubmittedOnServer = true
                 profileDocumentStatus?.text = driverDocumentStatusText("pending")
                 updateProfileDocumentControls()
                 Toast.makeText(this@MainActivity, "Три фотографии отправлены на проверку.", Toast.LENGTH_LONG).show()
