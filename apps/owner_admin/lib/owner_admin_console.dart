@@ -453,7 +453,8 @@ class _Tariffs extends State<TariffsPage>{
   }
   Future<void>saveSettings()async{
     final commission=f['commission_percent']!.text.trim();
-    final ownerPin=commission!=initialCommission?await askFreshOwnerPin(context):(SessionPinStore.pin??pin.text.trim());
+    final commissionChanged=double.tryParse(commission)!=double.tryParse(initialCommission);
+    final ownerPin=commissionChanged?await askFreshOwnerPin(context):(SessionPinStore.pin??pin.text.trim());
     if(ownerPin==null||ownerPin.isEmpty)return;
     try{await db.rpc('taxi_owner_save_settings',params:{
       'p_pin':ownerPin,'p_commission_percent':double.parse(commission),
@@ -465,8 +466,10 @@ class _Tariffs extends State<TariffsPage>{
       'p_comfort_plus_multiplier':double.parse(f['comfort_plus_multiplier']!.text),
       'p_comfort_plus_min_kzt':int.parse(f['comfort_plus_min_kzt']!.text),
       'p_minimum_driver_balance_kzt':int.parse(f['minimum_driver_balance_kzt']!.text),
-    });if(mounted)say(context,'Настройки сохранены');}
-    catch(e){if(mounted)sayOwnerError(context,e);}
+    });
+      initialCommission=commission;
+      if(mounted)say(context,'Настройки сохранены');
+    }catch(e){if(mounted)sayOwnerError(context,e);}
   }
   Future<void>changePin()async{
     final old=TextEditingController(),next=TextEditingController(),confirm=TextEditingController();
@@ -547,7 +550,14 @@ class _IntercityRoutesPageState extends State<IntercityRoutesPage>{
     try{
       final result=await db.from('intercity_routes').select().order('sort_order').order('from_city');
       final loaded=List<Map<String,dynamic>>.from(result as List);
-      rows=loaded.isEmpty?List.generate(destinations.length,(i)=>starter(destinations[i],i+1)):loaded;
+      final byCity=<String,Map<String,dynamic>>{
+        for(final row in loaded)row['to_city'].toString().toLowerCase():row,
+      };
+      rows=[
+        for(var i=0;i<destinations.length;i++)
+          byCity.remove(destinations[i].toLowerCase())??starter(destinations[i],i+1),
+        ...byCity.values,
+      ];
       syncControllers();if(mounted)setState(()=>busy=false);
     }catch(e){if(mounted){setState(()=>busy=false);sayOwnerError(context,e,action:'Загрузка направлений');}}
   }
