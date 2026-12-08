@@ -497,6 +497,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         if (mounted) setState(() {
           _enabledTariffClasses = enabled;
           _tariffConfig = {for(final row in rows) (row['vehicle_class'] ?? row['title']).toString(): row};
+          _surgeMultiplier = prefs.getDouble('bake_tariff_surge_multiplier_v1') ?? _surgeMultiplier;
           final ordered = _taxiTariffOrder.where(enabled.contains).toList();
           if (!enabled.contains(_vehicleClass)) {
             _vehicleClass = ordered.contains('Эконом') ? 'Эконом' : (ordered.isNotEmpty ? ordered.first : 'Эконом');
@@ -518,8 +519,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       try {
         final demand = await Supabase.instance.client.rpc('taxi_user_get_demand');
         final demandMap = Map<String,dynamic>.from(demand as Map);
-        surge = (demandMap['surge_multiplier'] as num?)?.toDouble() ?? 1.0;
-        await prefs.setDouble('bake_tariff_surge_multiplier_v1', surge);
+        final currentSurge = (demandMap['surge_multiplier'] as num?)?.toDouble() ?? 1.0;
+        surge = currentSurge;
+        await prefs.setDouble('bake_tariff_surge_multiplier_v1', currentSurge);
       } catch (_) {
         surge = prefs.getDouble('bake_tariff_surge_multiplier_v1');
       }
