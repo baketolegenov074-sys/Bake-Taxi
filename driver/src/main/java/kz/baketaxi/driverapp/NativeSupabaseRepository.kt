@@ -408,7 +408,7 @@ class NativeSupabaseRepository(private val context: Context) {
 
     suspend fun availableIntercityOrders(): JSONArray = withContext(Dispatchers.IO) {
         val driverId = ensureAnonymousSession()
-        val path = "/rest/v1/taxi_orders?status=eq.searching&driver_id=is.null&service=eq.intercity&order=created_at.asc&select=*"
+        val path = "/rest/v1/taxi_orders?status=eq.searching&driver_id=is.null&service=eq.intercity&order=created_at.asc&select=id,service,status,from_city,to_city,price_kzt,booking_mode,seats_count,created_at,exclusive_driver_id,exclusive_until"
         val raw = JSONArray(execute(authRequest(path).get().build()))
         val vipFirst = (0 until raw.length())
             .mapNotNull { raw.optJSONObject(it) }
