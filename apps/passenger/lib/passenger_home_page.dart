@@ -732,7 +732,8 @@ class _IntercityPageState extends State<IntercityPage> {
     BakeOrderRequest? cached;
     String? savedId;
     final prefs=await SharedPreferences.getInstance();
-    savedId=prefs.getString('bake_taxi_intercity_order_id');
+    savedId=prefs.getString('bake_taxi_intercity_order_id') ??
+        prefs.getString('active_order_id');
     final rawCache=prefs.getString(_intercityOrderCacheKey);
     if(rawCache!=null){
       try{
@@ -1190,7 +1191,7 @@ class _IntercityPageState extends State<IntercityPage> {
           .eq('passenger_id',userId).eq('service','intercity').eq('status','searching');
       for(final stale in (staleRows as List)){
         final staleId=stale['id']?.toString();
-        if(staleId==null||staleId.isEmpty||staleId==_waitingOrderId)continue;
+        if(staleId==null||staleId.isEmpty)continue;
         await client.rpc('taxi_update_order_status',params:{'p_order_id':staleId,'p_status':'cancelled'});
       }
       final repository=SupabaseBakeOrderRepository();
