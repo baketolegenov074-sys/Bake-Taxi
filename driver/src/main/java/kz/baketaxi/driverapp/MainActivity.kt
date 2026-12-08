@@ -2423,7 +2423,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             val stop = stops.optJSONObject(i) ?: continue
             val type = stop.optString("type", stop.optString("action", "pickup")).lowercase()
             val number = stop.optInt("passenger_number", stop.optInt("passenger_index", i + 1)).coerceAtLeast(1)
-            val pickup = type.contains("pickup") || type.contains("boarding") || type.contains("высад") .not()
+            val pickup = type.contains("pickup") || type.contains("boarding") || type.contains("посад") || !(type.contains("dropoff") || type.contains("alight") || type.contains("высад"))
             val point = JSONObject()
                 .put("latitude", stop.opt("latitude") ?: stop.opt("lat"))
                 .put("longitude", stop.opt("longitude") ?: stop.opt("lng") ?: stop.opt("lon"))
