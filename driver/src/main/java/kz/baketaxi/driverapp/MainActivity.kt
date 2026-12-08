@@ -1405,7 +1405,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun updateTripChrome() {
-        mapEngine.setCameraFocusShiftCoefficient(if (isGuidanceActive || currentOrderId.isNotBlank()) 45.0 else 25.0)
+        mapEngine.setCameraFocusShiftCoefficient(if (isGuidanceActive || currentOrderId.isNotBlank()) 105.0 else 25.0)
         mapSearchRow?.visibility = if (currentOrderId.isNotBlank() || isGuidanceActive) View.GONE else View.VISIBLE
         val isFreeGuidance = currentOrderId.isBlank() && isGuidanceActive
         routePreviewPanel.visibility = if (currentOrderId.isBlank() && (isRoutePreview || isGuidanceActive)) View.VISIBLE else View.GONE
