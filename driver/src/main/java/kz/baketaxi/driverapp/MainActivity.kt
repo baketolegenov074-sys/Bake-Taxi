@@ -905,6 +905,10 @@ class MainActivity : ComponentActivity(), LocationListener {
                     isChecked = intercityTopNotificationsEnabled
                     setTextColor(navy)
                     setOnCheckedChangeListener { _, checked ->
+                        if (checked && Build.VERSION.SDK_INT >= 33 &&
+                            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                            ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), notificationPermissionCode)
+                        }
                         intercityTopNotificationsEnabled = checked
                         prefs.edit().putBoolean("intercity_top_notifications_enabled", checked).apply()
                     }
@@ -1035,7 +1039,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             val dialog = Dialog(this)
             val shell = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(10),dp(12),dp(10));background=panel(Color.WHITE,20) }
             val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL }
-            header.addView(text(when(tab){"orders"->"Заказы";"money"->"Доход";else->"Профиль"},19f,navy,true),LinearLayout.LayoutParams(0,dp(48),1f))
+            header.addView(text(when(tab){"orders"->"Заказы";"money"->"Доход";"intercity"->"Межгород";else->"Профиль"},19f,navy,true),LinearLayout.LayoutParams(0,dp(48),1f))
             header.addView(Button(this).apply { text="✕";textSize=20f;isAllCaps=false;setTextColor(navy);background=panel(Color.rgb(242,244,247),24);setOnClickListener{dialog.dismiss()} },LinearLayout.LayoutParams(dp(46),dp(46)))
             shell.addView(header)
             val scroll=android.widget.ScrollView(this).apply { isFillViewport=true;addView(dialogContent) }
