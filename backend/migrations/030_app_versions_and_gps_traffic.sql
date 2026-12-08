@@ -21,6 +21,17 @@ alter table public.park_settings
     and traffic_ttl_minutes between 1 and 180
   );
 
+alter table public.taxi_drivers
+  add column if not exists active_tariffs text[] not null default '{}';
+alter table public.taxi_drivers
+  drop constraint if exists taxi_drivers_active_tariffs_check,
+  add constraint taxi_drivers_active_tariffs_check check (
+    active_tariffs <@ array[
+      'econom','comfort','comfort_plus','minivan','sober_driver','moped_courier',
+      'delivery','freight','intercity','tow_truck','mobile_tire'
+    ]::text[]
+  );
+
 create table if not exists public.traffic_segments (
   id uuid primary key default gen_random_uuid(),
   segment_key text not null,
