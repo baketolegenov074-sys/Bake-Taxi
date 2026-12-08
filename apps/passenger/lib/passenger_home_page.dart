@@ -792,9 +792,9 @@ class _IntercityPageState extends State<IntercityPage> {
           if (_loading) const LinearProgressIndicator(),
           if (_error!=null) Padding(padding:const EdgeInsets.only(bottom:10),child:Text(_error!,style:const TextStyle(color:Colors.red))),
           Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            _bookingTile('Весь салон','${_route?['full_salon_price_kzt'] ?? '—'} ₸','Машина выезжает сразу, только вы',_salon,()=>setState(()=>_salon=true)),
+            Expanded(child:_bookingTile('Весь салон','${_route?['full_salon_price_kzt'] ?? '—'} ₸','Машина выезжает сразу, только вы',_salon,()=>setState(()=>_salon=true))),
             const SizedBox(width:10),
-            _bookingTile('По местам','${_route?['seat_price_kzt'] ?? '—'} ₸/место','Ожидание попутчиков',!_salon,()=>setState(()=>_salon=false)),
+            Expanded(child:_bookingTile('По местам','${_route?['seat_price_kzt'] ?? '—'} ₸/место','Ожидание попутчиков',!_salon,()=>setState(()=>_salon=false))),
           ]),
           if (!_salon) Card(color:_surface,elevation:0,child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),child:Row(children:[
             const Expanded(child:Text('Количество мест',style:TextStyle(fontWeight:FontWeight.w700))),
