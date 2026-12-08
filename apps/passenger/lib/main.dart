@@ -2849,7 +2849,22 @@ out center tags;
   Future<void> _loadActiveOrder() async {
     final prefs = await SharedPreferences.getInstance();
     final savedId = prefs.getString('active_order_id') ??
+        prefs.getString('bake_taxi_intercity_order_id') ??
         prefs.getString('jibek_passenger_active_order_id');
+    BakeOrderRequest? cachedIntercityOrder;
+    final cachedRaw=prefs.getString('bake_taxi_intercity_active_order_v1');
+    if(cachedRaw!=null){
+      try{
+        final cached=BakeOrderRequest.fromJson(
+          Map<String,Object?>.from(jsonDecode(cachedRaw) as Map),
+        );
+        if(cached.service==BakeServiceType.intercity&&{
+          BakeOrderStatus.searching,BakeOrderStatus.accepted,
+          BakeOrderStatus.driverArriving,BakeOrderStatus.arrived,
+          BakeOrderStatus.inProgress,
+        }.contains(cached.status))cachedIntercityOrder=cached;
+      }catch(_){}
+    }
     final repository = SupabaseBakeOrderRepository();
     try {
       BakeOrderRequest? order;
@@ -2904,11 +2919,17 @@ out center tags;
             'driverLon': row['driver_lon'],
             'driverBearing': row['driver_bearing'],
             'arrivedAt': row['arrived_at'],
+            'fromCity': row['from_city'],
+            'toCity': row['to_city'],
+            'bookingMode': row['booking_mode'],
+            'seatsCount': row['seats_count'],
           });
         }
       }
       if (!mounted) return;
       if (order == null) {
+        await prefs.remove('bake_taxi_intercity_order_id');
+        await prefs.remove('bake_taxi_intercity_active_order_v1');
         await prefs.remove('active_order_id');
         await prefs.remove('active_order_id');
         await prefs.remove('active_order_id');
@@ -2924,6 +2945,10 @@ out center tags;
       } else {
         await prefs.setString('active_order_id', order.id);
         await prefs.setString('jibek_passenger_active_order_id', order.id);
+        if(order.service==BakeServiceType.intercity){
+          await prefs.setString('bake_taxi_intercity_order_id',order.id);
+          await prefs.setString('bake_taxi_intercity_active_order_v1',jsonEncode(order.toJson()));
+        }
       }
       if (order.status == BakeOrderStatus.cancelled) {
         await _handleDriverCancelledOrder(order);
@@ -2964,6 +2989,11 @@ out center tags;
       }
     } catch (error) {
       debugPrint('Active passenger order restore failed: $error');
+      final cached=cachedIntercityOrder;
+      if(mounted&&cached!=null){
+        setState(()=>_activeOrder=cached);
+        _startOrderRefresh();
+      }
     } finally {
       repository.close();
     }
