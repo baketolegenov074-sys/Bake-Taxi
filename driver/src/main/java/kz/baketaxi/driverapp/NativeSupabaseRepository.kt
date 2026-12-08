@@ -476,15 +476,10 @@ class NativeSupabaseRepository(private val context: Context) {
         JSONObject().put("p_order_id", orderId).put("p_status", status)
     )
 
-    suspend fun releaseOrderToSearch(orderId: String): JSONObject = withContext(Dispatchers.IO) {
-        val driverId = ensureAnonymousSession()
-        val payload = JSONObject().put("status", "searching").put("driver_id", JSONObject.NULL)
-        val path = "/rest/v1/taxi_orders?id=eq.$orderId&driver_id=eq.$driverId&select=*"
-        val rows = JSONArray(execute(authRequest(path)
-            .patch(payload.toString().toRequestBody(JSON)).build()))
-        if (rows.length() == 0) throw IOException("Заказ не удалось вернуть в поиск: водитель уже не назначен")
-        rows.getJSONObject(0)
-    }
+    suspend fun cancelOrder(orderId: String): JSONObject = rpc(
+        "taxi_driver_cancel_order",
+        JSONObject().put("p_order_id", orderId)
+    )
 
 
     suspend fun publicAppSettings(): JSONObject = rpc("taxi_public_app_settings", JSONObject())
