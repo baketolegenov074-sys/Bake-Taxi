@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -2741,6 +2742,154 @@ out center tags;
       );
 
 
+
+  Future<void> _openPassengerSupportSheet(
+    BuildContext profileSheetContext, {
+    required String name,
+    required String phone,
+  }) async {
+    Navigator.pop(profileSheetContext);
+    final prefs = await SharedPreferences.getInstance();
+    final nameController = TextEditingController(
+      text: name.isNotEmpty ? name : prefs.getString('bake_passenger_name') ?? '',
+    );
+    final phoneController = TextEditingController(
+      text: phone.isNotEmpty ? phone : prefs.getString('bake_passenger_phone') ?? '',
+    );
+    final messageController = TextEditingController();
+    Map<String, dynamic> contacts = {};
+    try {
+      final raw = await Supabase.instance.client.rpc('taxi_public_support_contacts');
+      contacts = Map<String, dynamic>.from(raw as Map);
+    } catch (error) {
+      debugPrint('Passenger support contacts unavailable: $error');
+    }
+    if (!mounted) {
+      nameController.dispose();
+      phoneController.dispose();
+      messageController.dispose();
+      return;
+    }
+    var sending = false;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (supportContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          Future<void> sendTicket() async {
+            final message = messageController.text.trim();
+            if (message.isEmpty) {
+              ScaffoldMessenger.of(sheetContext).showSnackBar(
+                const SnackBar(content: Text('Введите сообщение')),
+              );
+              return;
+            }
+            setSheetState(() => sending = true);
+            try {
+              final client = Supabase.instance.client;
+              if (client.auth.currentSession == null) {
+                await client.auth.signInAnonymously();
+              }
+              await client.rpc('taxi_submit_support_ticket', params: {
+                'p_sender_role': 'passenger',
+                'p_sender_name': nameController.text.trim(),
+                'p_sender_phone': phoneController.text.trim(),
+                'p_message': message,
+              });
+              await client.rpc('taxi_passenger_touch', params: {
+                'p_name': nameController.text.trim(),
+                'p_phone': phoneController.text.trim(),
+                'p_platform': kIsWeb ? 'ios_web' : 'android',
+              });
+              if (sheetContext.mounted) Navigator.pop(sheetContext);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Обращение отправлено')),
+                );
+              }
+            } catch (error) {
+              if (sheetContext.mounted) {
+                ScaffoldMessenger.of(sheetContext).showSnackBar(
+                  SnackBar(content: Text('Ошибка отправки: $error')),
+                );
+              }
+            } finally {
+              if (sheetContext.mounted) setSheetState(() => sending = false);
+            }
+          }
+
+          final supportPhone = (contacts['support_phone'] ?? '').toString().trim();
+          final whatsapp = (contacts['support_whatsapp'] ?? '').toString().trim();
+          final whatsappDigits = whatsapp.replaceAll(RegExp(r'[^0-9]'), '');
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                18, 18, 18, MediaQuery.viewInsetsOf(sheetContext).bottom + 20,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Служба поддержки',
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                    const Text('Связь с диспетчером парка BAKE TAXI'),
+                    if (supportPhone.isNotEmpty)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.call_rounded, color: Color(0xFF168B45)),
+                        title: const Text('Позвонить диспетчеру'),
+                        onTap: () => launchUrl(
+                          Uri(scheme: 'tel', path: supportPhone),
+                          mode: LaunchMode.externalApplication,
+                        ),
+                      ),
+                    if (whatsappDigits.isNotEmpty)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.chat_rounded, color: Color(0xFF168B45)),
+                        title: const Text('Написать в WhatsApp'),
+                        onTap: () => launchUrl(
+                          Uri.parse('https://wa.me/$whatsappDigits'),
+                          mode: LaunchMode.externalApplication,
+                        ),
+                      ),
+                    const Divider(),
+                    const Text('Написать обращение',
+                      style: TextStyle(fontWeight: FontWeight.w900)),
+                    TextField(controller: nameController,
+                      decoration: const InputDecoration(labelText: 'Ваше имя')),
+                    TextField(controller: phoneController,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(labelText: 'Телефон')),
+                    TextField(controller: messageController,
+                      minLines: 3, maxLines: 5, maxLength: 4000,
+                      decoration: const InputDecoration(labelText: 'Сообщение')),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: sending ? null : sendTicket,
+                        child: Text(sending ? 'Отправка…' : 'Отправить обращение'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    nameController.dispose();
+    phoneController.dispose();
+    messageController.dispose();
+  }
+
   Future<void> _openPassengerMenu() async {
     final prefs = await SharedPreferences.getInstance();
     final nameController = TextEditingController(text: prefs.getString('bake_passenger_name') ?? '');
@@ -2846,6 +2995,11 @@ out center tags;
                 leading: const Icon(Icons.support_agent_rounded),
                 title: Text(Localizations.localeOf(sheetContext).languageCode == 'kk' ? 'Қолдау қызметі' : 'Служба поддержки'),
                 subtitle: Text(Localizations.localeOf(sheetContext).languageCode == 'kk' ? 'BAKE TAXI диспетчерімен байланыс' : 'Связь с диспетчером парка BAKE TAXI'),
+                onTap: () => _openPassengerSupportSheet(
+                  sheetContext,
+                  name: nameController.text.trim(),
+                  phone: phoneController.text.trim(),
+                ),
               ),
             ]),
           ),
@@ -2898,7 +3052,7 @@ out center tags;
             .select()
             .eq('passenger_id', userId)
             .inFilter('status', [
-              'new', 'searching', 'accepted', 'driverArriving',
+              'new', 'searching', 'pending', 'accepted', 'driverArriving',
               'arrived', 'inProgress', 'in_progress',
             ])
             .order('created_at', ascending: false)
@@ -2907,7 +3061,7 @@ out center tags;
         if (row != null) {
           final rawStatus = row['status']?.toString() ?? 'searching';
           final normalizedStatus = switch (rawStatus) {
-            'new' => 'searching',
+            'new' || 'pending' => 'searching',
             'in_progress' => 'inProgress',
             _ => rawStatus,
           };
@@ -3063,9 +3217,41 @@ out center tags;
     _refreshingActiveOrder = true;
     final repository = SupabaseBakeOrderRepository();
     try {
-      final order = await repository.getOrder(orderId: current.id);
+      Map<String, dynamic>? assignment;
+      try {
+        assignment = await Supabase.instance.client.from('taxi_orders')
+            .select('status,driver_id').eq('id', current.id).maybeSingle();
+      } catch (_) {}
+      final releasedToSearch = current.status != BakeOrderStatus.searching &&
+          assignment != null &&
+          {'searching', 'pending'}.contains(assignment['status']?.toString()) &&
+          assignment['driver_id'] == null;
+      final order = releasedToSearch
+          ? BakeOrderRequest.fromJson({
+              ...current.toJson(),
+              'status': 'searching',
+              'driverLat': null,
+              'driverLon': null,
+              'driverBearing': null,
+            })
+          : await repository.getOrder(orderId: current.id);
       if (!mounted) return;
-      if (order.status != current.status) {
+      if (releasedToSearch) {
+        setState(() {
+          _activeDriverDetails = null;
+          _driverDetailsOrderId = null;
+          _loadingDriverDetails = false;
+        });
+        _clearDriverMarker();
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(
+            content: Text('Водитель отменил заказ. Автоматически ищем другую машину...'),
+            duration: Duration(seconds: 5),
+          ));
+        unawaited(_playOrderStatusSound());
+      }
+      if (order.status != current.status && !releasedToSearch) {
         if (order.status == BakeOrderStatus.arrived) {
           _showDriverArrivedBanner();
         } else {
@@ -3100,7 +3286,11 @@ out center tags;
           _arrivalCountdownTimer?.cancel();
           _arrivalSecondsRemaining = 180;
         }
-        _updateDriverMarker(order);
+        if (releasedToSearch) {
+          _clearDriverMarker();
+        } else {
+          _updateDriverMarker(order);
+        }
         if (order.status != BakeOrderStatus.searching) {
           unawaited(_loadActiveDriverDetails(order));
           unawaited(_startOrderChatWatch(order));
