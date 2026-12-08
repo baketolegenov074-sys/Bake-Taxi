@@ -1597,6 +1597,7 @@ class _IntercityPageState extends State<IntercityPage> {
       builder: (dialogContext) => AlertDialog(
         content: Text(
           'Поездки с попутчиками по направлению $city скоро подключаются! Сейчас доступен заказ всего салона',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
