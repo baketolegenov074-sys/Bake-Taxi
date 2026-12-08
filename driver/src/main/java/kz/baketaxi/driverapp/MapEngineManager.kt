@@ -380,6 +380,16 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
    }
   }
  }
+ fun setSharedStopMarkers(points: List<Triple<Double, Double, String>>) {
+  val features = points.mapNotNull { (lat, lon, label) ->
+   if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) null
+   else Feature.fromGeometry(Point.fromLngLat(lon, lat)).apply { addStringProperty("label", label) }
+  }
+  map?.getStyle { style ->
+   style.getSourceAs<GeoJsonSource>("shared-stops-source")
+    ?.setGeoJson(FeatureCollection.fromFeatures(features.toTypedArray()))
+  }
+ }
  fun setDestination(p:LatLng?){map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("destination-source");if(p==null)src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(p.longitude,p.latitude)))}}
  fun cameraTo(p:LatLng,zoom:Double=14.5){map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(zoom).tilt(0.0).bearing(0.0).build()),500)}
  fun follow(p:LatLng,bearing:Double){
@@ -541,6 +551,12 @@ class MapEngineManager(private val context: Context, private val scope: Coroutin
   s.addSource(GeoJsonSource("route-source"))
   s.addLayer(LineLayer("route-outline-layer","route-source").withProperties(lineColor(Color.parseColor("#17324D")),lineWidth(14f),lineOpacity(0.88f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(9.5f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addSource(GeoJsonSource("shared-stops-source"))
+  s.addLayer(SymbolLayer("shared-stops-layer","shared-stops-source").withProperties(
+   textField(Expression.get("label")),textSize(11f),textColor(Color.parseColor("#17324D")),
+   textHaloColor(Color.WHITE),textHaloWidth(2.5f),textAnchor(Property.TEXT_ANCHOR_TOP),
+   textOffset(arrayOf(0f,1.2f)),textAllowOverlap(true),textIgnorePlacement(true)
+  ))
   s.addSource(GeoJsonSource("destination-source"));s.addLayer(CircleLayer("destination-layer","destination-source").withProperties(circleColor(Color.parseColor("#E53935")),circleRadius(9f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   val arrowDrawable=ContextCompat.getDrawable(context,R.drawable.ic_navigation_arrow)
   if(arrowDrawable!=null){
