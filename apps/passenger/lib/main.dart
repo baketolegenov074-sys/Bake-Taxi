@@ -2867,10 +2867,13 @@ out center tags;
     }
     final repository = SupabaseBakeOrderRepository();
     try {
-      BakeOrderRequest? order;
+      BakeOrderRequest? order = cachedIntercityOrder;
       if (savedId != null && savedId.isNotEmpty) {
         try {
-          order = await repository.getOrder(orderId: savedId);
+          final fetched = await repository.getOrder(orderId: savedId);
+          if (fetched.service == BakeServiceType.intercity || order == null) {
+            order = fetched;
+          }
         } catch (_) {
           // A stale local ID must not prevent recovery by passenger account.
         }
@@ -2961,6 +2964,16 @@ out center tags;
           _driverDetailsOrderId = null;
         }
       });
+      if (!terminal && order.service == BakeServiceType.intercity) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !Navigator.of(context).mounted) return;
+          final route = ModalRoute.of(context);
+          if (route?.isCurrent != true) return;
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const IntercityPage()),
+          );
+        });
+      }
       if (!terminal && order.status == BakeOrderStatus.arrived) {
         _startArrivalCountdown(order.arrivedAt);
       }
