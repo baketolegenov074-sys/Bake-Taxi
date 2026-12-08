@@ -292,7 +292,7 @@ class _Tariffs extends State<TariffsPage>{
   List<Map<String,dynamic>> tariffRows=[];
   List<Map<String,dynamic>> intercityRows=[];
   final Map<String,TextEditingController> intercityEditors={};
-  @override void dispose(){pin.dispose();for(final x in f.values)x.dispose();for(final row in editors.values){for(final c in row.values){c.dispose();}}super.dispose();}
+  @override void dispose(){pin.dispose();for(final x in f.values)x.dispose();for(final row in editors.values){for(final c in row.values){c.dispose();}}for(final c in intercityEditors.values){c.dispose();}super.dispose();}
   Future<void>verify()async{
     setState(()=>busy=true);
     try{final ok=await db.rpc('taxi_owner_verify_pin',params:{'p_pin':pin.text});
