@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
@@ -630,6 +632,11 @@ class _IntercityPageState extends State<IntercityPage> {
   static const _intercityOrderCacheKey = 'bake_taxi_intercity_active_order_v1';
   LatLng? _fromPoint;
   LatLng? _toPoint;
+  Map<String, dynamic>? _driverDetails;
+  LatLng? _driverPoint;
+  double _driverBearing = 0;
+  bool _loadingDriverDetails = false;
+  bool _refreshingIntercityOrder = false;
 
   @override
   void initState() {
@@ -794,12 +801,267 @@ class _IntercityPageState extends State<IntercityPage> {
       _matchRoute();
     });
     _startIntercityStatusTimer();
+    if (_showIntercityLiveMap(active)) {
+      unawaited(_loadIntercityDriverDetails(active));
+      unawaited(_refreshIntercityDriverPosition(active));
+    }
   }
 
   void _startIntercityStatusTimer(){
     _statusTimer?.cancel();
     _statusTimer=Timer.periodic(const Duration(seconds:5),(_)=>_refreshOrderStatus());
   }
+
+  DateTime? _scheduledDeparture(BakeOrderRequest order) {
+    final match = RegExp(
+      r'Отправление:\s*(\d{2})\.(\d{2})\.(\d{4})\s+в\s+(\d{2}):(\d{2})',
+      caseSensitive: false,
+    ).firstMatch(order.note ?? '');
+    if (match == null) return null;
+    final values = List<int?>.generate(5, (i) => int.tryParse(match.group(i + 1)!));
+    if (values.any((value) => value == null)) return null;
+    try {
+      return DateTime(values[2]!, values[1]!, values[0]!, values[3]!, values[4]!);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool _isFuturePreorder(BakeOrderRequest order) =>
+      order.status == BakeOrderStatus.accepted &&
+      (_scheduledDeparture(order)?.isAfter(DateTime.now()) ?? false);
+
+  String _formatIntercityDate(DateTime value) {
+    final local = value.toLocal();
+    final day = local.day.toString().padLeft(2, '0');
+    final month = local.month.toString().padLeft(2, '0');
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '$day.$month.\${local.year} в $hour:$minute';
+  }
+
+  bool _showIntercityLiveMap(BakeOrderRequest order) =>
+      !_isFuturePreorder(order) &&
+      {
+        BakeOrderStatus.accepted,
+        BakeOrderStatus.driverArriving,
+        BakeOrderStatus.arrived,
+        BakeOrderStatus.inProgress,
+      }.contains(order.status);
+
+  Future<void> _notifyIntercityEvent(String orderId, String event, String message) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'bake_intercity_notified_\${orderId}_$event';
+    if (prefs.getBool(key) == true) return;
+    await prefs.setBool(key, true);
+    if (!mounted) return;
+    await SystemSound.play(SystemSoundType.alert);
+    await HapticFeedback.heavyImpact();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 6),
+        behavior: SnackBarBehavior.floating,
+      ));
+  }
+
+  String _intercityEta(BakeOrderRequest order) {
+    final driver = _driverPoint;
+    if (driver == null) return 'время уточняется';
+    final pickup = LatLng(order.pickup.latitude, order.pickup.longitude);
+    const distance = Distance();
+    final meters = distance.as(LengthUnit.Meter, driver, pickup);
+    final minutes = (meters / 450).ceil().clamp(1, 180);
+    return 'примерно через $minutes мин';
+  }
+
+  Future<void> _loadIntercityDriverDetails(BakeOrderRequest order) async {
+    if (_loadingDriverDetails || _driverDetails != null) return;
+    _loadingDriverDetails = true;
+    try {
+      final raw = await Supabase.instance.client.rpc(
+        'taxi_get_order_driver_details',
+        params: {'p_order_id': order.id},
+      );
+      if (!mounted || _activeIntercityOrder?.id != order.id) return;
+      setState(() => _driverDetails = Map<String, dynamic>.from(raw as Map));
+    } catch (error) {
+      debugPrint('Intercity driver details load failed: $error');
+    } finally {
+      _loadingDriverDetails = false;
+    }
+  }
+
+  Future<void> _refreshIntercityDriverPosition(
+    BakeOrderRequest order, [
+    Map<String, dynamic>? orderRow,
+  ]) async {
+    double? lat = order.driverLat;
+    double? lon = order.driverLon;
+    double? bearing = order.driverBearing;
+    if (lat == null || lon == null) {
+      final driverId = orderRow?['driver_id']?.toString();
+      if (driverId != null && driverId.isNotEmpty) {
+        try {
+          final row = await Supabase.instance.client.from('drivers')
+            .select('location_lat,location_lng,location_bearing')
+            .eq('id', driverId)
+            .maybeSingle();
+          if (row != null) {
+            lat ??= (row['location_lat'] as num?)?.toDouble();
+            lon ??= (row['location_lng'] as num?)?.toDouble();
+            bearing ??= (row['location_bearing'] as num?)?.toDouble();
+          }
+        } catch (error) {
+          debugPrint('Intercity driver GPS refresh failed: $error');
+        }
+      }
+    }
+    if (!mounted || _activeIntercityOrder?.id != order.id) return;
+    if (lat == null || lon == null || !lat.isFinite || !lon.isFinite ||
+        lat < -90 || lat > 90 || lon < -180 || lon > 180) return;
+    setState(() {
+      _driverPoint = LatLng(lat!, lon!);
+      _driverBearing = bearing ?? 0;
+    });
+  }
+
+  Future<void> _handleIntercityStatusChange(
+    BakeOrderRequest? previous,
+    BakeOrderRequest current,
+  ) async {
+    if (_isFuturePreorder(current)) return;
+    final oldStatus = previous?.status;
+    if (current.status == BakeOrderStatus.accepted &&
+        (oldStatus == null || oldStatus == BakeOrderStatus.searching)) {
+      await _notifyIntercityEvent(
+        current.id, 'driver_departed',
+        'Водитель выехал к вам (\${_intercityEta(current)})',
+      );
+    } else if (current.status == BakeOrderStatus.driverArriving &&
+        oldStatus != BakeOrderStatus.driverArriving &&
+        oldStatus != BakeOrderStatus.arrived &&
+        oldStatus != BakeOrderStatus.inProgress) {
+      await _notifyIntercityEvent(
+        current.id, 'driver_departed',
+        'Водитель выехал к вам (\${_intercityEta(current)})',
+      );
+    } else if (current.status == BakeOrderStatus.arrived &&
+        oldStatus != BakeOrderStatus.arrived) {
+      await _notifyIntercityEvent(current.id, 'arrived', 'Водитель подъехал и ждёт вас');
+    } else if (current.status == BakeOrderStatus.inProgress &&
+        oldStatus != BakeOrderStatus.inProgress) {
+      await _notifyIntercityEvent(current.id, 'in_progress', 'Поездка началась • в пути');
+    }
+  }
+
+  Future<void> _notifyScheduledDepartureIfDue(BakeOrderRequest order) async {
+    if (order.status != BakeOrderStatus.accepted) return;
+    final departure = _scheduledDeparture(order);
+    if (departure == null || departure.isAfter(DateTime.now())) return;
+    await _notifyIntercityEvent(
+      order.id, 'driver_departed',
+      'Водитель выехал к вам (\${_intercityEta(order)})',
+    );
+  }
+
+  Widget _intercityLiveMap(BakeOrderRequest order) {
+    final pickup = LatLng(order.pickup.latitude, order.pickup.longitude);
+    final destination = LatLng(order.destination.latitude, order.destination.longitude);
+    final driver = _driverPoint;
+    final inTrip = order.status == BakeOrderStatus.inProgress;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: SizedBox(
+        height: 230,
+        child: FlutterMap(
+          options: MapOptions(
+            initialCenter: driver ?? pickup,
+            initialZoom: 12,
+            interactionOptions: const InteractionOptions(flags: InteractiveFlag.all),
+          ),
+          children: [
+            TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              userAgentPackageName: 'kz.baketaxi.client',
+            ),
+            PolylineLayer(polylines: [
+              Polyline(
+                points: [if (driver != null) driver, inTrip ? destination : pickup],
+                strokeWidth: 5,
+                color: const Color(0xFF2878D0),
+              ),
+            ]),
+            MarkerLayer(markers: [
+              Marker(
+                point: pickup, width: 34, height: 34,
+                child: const Icon(Icons.trip_origin_rounded, color: Color(0xFF269B62), size: 30),
+              ),
+              Marker(
+                point: destination, width: 34, height: 34,
+                child: const Icon(Icons.flag_rounded, color: Color(0xFFD58B2B), size: 30),
+              ),
+              if (driver != null)
+                Marker(
+                  point: driver, width: 46, height: 46,
+                  child: Transform.rotate(
+                    angle: _driverBearing * math.pi / 180,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white, shape: BoxShape.circle,
+                        border: Border.all(color: _ink, width: 2),
+                        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 5)],
+                      ),
+                      child: const Icon(Icons.local_taxi_rounded, color: _ink, size: 29),
+                    ),
+                  ),
+                ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _intercityDriverCard() {
+    final details = _driverDetails ?? const <String, dynamic>{};
+    final name = (details['driver_name'] ?? details['name'] ?? 'Водитель').toString();
+    final make = (details['vehicle_make'] ?? details['car_model'] ?? details['vehicle_model'] ?? '').toString();
+    final plate = (details['vehicle_plate'] ?? details['plate_number'] ?? '').toString();
+    final phone = (details['driver_phone'] ?? details['phone'] ?? '').toString();
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white, borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E7ED)),
+      ),
+      child: Row(children: [
+        const CircleAvatar(backgroundColor: Color(0xFFEAF0F6),
+          child: Icon(Icons.person_rounded, color: _ink)),
+        const SizedBox(width: 11),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name, style: const TextStyle(fontWeight: FontWeight.w900, color: _ink)),
+          if (make.isNotEmpty || plate.isNotEmpty)
+            Text([make, plate].where((value) => value.isNotEmpty).join(' • '),
+              style: const TextStyle(fontSize: 12, color: _muted)),
+          if (_loadingDriverDetails)
+            const Text('Загружаем данные водителя…', style: TextStyle(fontSize: 11, color: _muted)),
+        ])),
+        if (phone.trim().isNotEmpty)
+          IconButton.filled(
+            tooltip: 'Позвонить',
+            onPressed: () => launchUrl(
+              Uri(scheme: 'tel', path: phone.replaceAll(RegExp(r'[^0-9+]'), '')),
+              mode: LaunchMode.externalApplication,
+            ),
+            icon: const Icon(Icons.call_rounded),
+          ),
+      ]),
+    );
+  }
+
 
   String _formatRoutePrice(int price)=>price.toString().replaceAllMapped(
       RegExp(r'(\d)(?=(\d{3})+(?!\d))'),(match)=>'${match[1]} ');
@@ -1451,12 +1713,14 @@ class _IntercityPageState extends State<IntercityPage> {
 
   Future<void> _refreshOrderStatus() async {
     final id=_waitingOrderId??_activeIntercityOrder?.id;
-    if(id==null)return;
+    if(id==null || _refreshingIntercityOrder)return;
+    _refreshingIntercityOrder=true;
     try{
       final row=await Supabase.instance.client.from('taxi_orders').select()
           .eq('id',id).maybeSingle();
       if(row==null||!mounted)return;
       final order=_intercityOrderFromRow(Map<String,dynamic>.from(row));
+      final previous=_activeIntercityOrder;
       if(!_isActiveIntercity(order)){
         final prefs=await SharedPreferences.getInstance();
         await prefs.remove(_intercityOrderCacheKey);
@@ -1468,7 +1732,19 @@ class _IntercityPageState extends State<IntercityPage> {
       }
       await _storeActiveIntercityOrder(order);
       setState((){_activeIntercityOrder=order;_waitingStatus=order.status.name;});
-    }catch(_){}
+      await _handleIntercityStatusChange(previous, order);
+      await _notifyScheduledDepartureIfDue(order);
+      if (_showIntercityLiveMap(order)) {
+        unawaited(_loadIntercityDriverDetails(order));
+        await _refreshIntercityDriverPosition(order, Map<String, dynamic>.from(row));
+      } else if (_driverPoint != null || _driverDetails != null) {
+        setState(() { _driverPoint = null; _driverDetails = null; });
+      }
+    }catch(error){
+      debugPrint('Intercity status refresh failed: $error');
+    }finally{
+      _refreshingIntercityOrder=false;
+    }
   }
 
   Future<void> _cancelWaiting() async {
@@ -1631,35 +1907,69 @@ class _IntercityPageState extends State<IntercityPage> {
         automaticallyImplyLeading: true,
       ),
       body: waiting
-          ? Center(child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.route_rounded, size: 58, color: _gold),
-                const SizedBox(height: 16),
-                Text(waitingStatus=='inProgress'?'Междугородняя поездка':'Ищем междугороднего водителя',
-                  style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: _ink),
-                  textAlign: TextAlign.center),
-                const SizedBox(height: 8),
-                Text('${activeOrder?.pickup.address ?? _fromAddress.text} → ${activeOrder?.destination.address ?? _toAddress.text}',
-                  style: const TextStyle(fontSize: 14, color: _muted), textAlign: TextAlign.center),
-                const SizedBox(height: 8),
-                Text('Заказ: $waitingPrice ₸', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _ink)),
-                if (activeOrder?.note?.trim().isNotEmpty == true) ...[
-                  const SizedBox(height: 8),
-                  Text(activeOrder!.note!, textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 12, height: 1.35, color: _muted)),
-                ],
-                const SizedBox(height: 12),
-                Text(waitingStatus == 'accepted' ? 'Водитель принял заказ'
-                  : waitingStatus == 'driverArriving' ? 'Водитель едет к вам'
-                  : waitingStatus == 'arrived' ? 'Водитель на месте'
-                  : waitingStatus == 'inProgress' ? 'Поездка началась'
-                  : 'Ожидание предложений водителей', style: const TextStyle(color: _muted)),
-                const SizedBox(height: 20),
-                OutlinedButton(onPressed: _refreshOrderStatus, child: const Text('Обновить статус')),
-                TextButton(onPressed: _cancelWaiting, child: const Text('Отменить заказ')),
-              ]),
-            ))
+          ? activeOrder == null
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+                  children: [
+                    if (_showIntercityLiveMap(activeOrder)) ...[
+                      _intercityLiveMap(activeOrder),
+                      const SizedBox(height: 12),
+                    ],
+                    if (activeOrder.status != BakeOrderStatus.searching) ...[
+                      _intercityDriverCard(),
+                      const SizedBox(height: 12),
+                    ],
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white, borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFFE2E7ED)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            _isFuturePreorder(activeOrder) ? 'Водитель назначен'
+                              : waitingStatus == 'arrived' ? 'Водитель на месте'
+                              : waitingStatus == 'inProgress' ? 'Поездка началась'
+                              : waitingStatus == 'driverArriving' ? 'Водитель едет к вам'
+                              : waitingStatus == 'accepted' ? 'Водитель выехал к вам'
+                              : 'Ищем междугороднего водителя',
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _ink),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _isFuturePreorder(activeOrder)
+                              ? 'Водитель назначен на ${_formatIntercityDate(_scheduledDeparture(activeOrder)!)}. Мы уведомим вас, когда машина выедет к вам'
+                              : waitingStatus == 'arrived' ? 'Водитель подъехал и ждёт вас'
+                              : waitingStatus == 'inProgress' ? 'Поездка началась • в пути'
+                              : waitingStatus == 'searching' ? 'Ожидание предложений водителей'
+                              : 'Водитель выехал к вам (${_intercityEta(activeOrder)})',
+                            style: const TextStyle(fontSize: 13, color: _muted, height: 1.4),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 10),
+                          Text('${activeOrder.pickup.address ?? _fromAddress.text} → ${activeOrder.destination.address ?? _toAddress.text}',
+                            style: const TextStyle(fontSize: 13, color: _ink), textAlign: TextAlign.center),
+                          const SizedBox(height: 8),
+                          Text('Заказ: $waitingPrice ₸',
+                            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: _ink),
+                            textAlign: TextAlign.center),
+                          if (activeOrder.note?.trim().isNotEmpty == true) ...[
+                            const SizedBox(height: 8),
+                            Text(activeOrder.note!, textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 11, height: 1.35, color: _muted)),
+                          ],
+                          const SizedBox(height: 16),
+                          OutlinedButton(onPressed: _refreshOrderStatus, child: const Text('Обновить статус')),
+                          TextButton(onPressed: _cancelWaiting, child: const Text('Отменить заказ')),
+                        ],
+                      ),
+                    ),
+                  ],
+                )
           : SafeArea(child: Column(children: [
               Expanded(child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(12, 7, 12, 5),
