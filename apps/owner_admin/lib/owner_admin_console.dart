@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'owner_admin_documents.dart';
 final db=Supabase.instance.client;
 const ink=Color(0xFF172B3A),muted=Color(0xFF718096),yellow=Color(0xFFFFC928),center=LatLng(42.3417,69.5901);
@@ -88,6 +89,7 @@ LayoutBuilder(builder:(context,box){
   return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     SizedBox(height:box.maxWidth>=900?420:300,child:map),
     const SizedBox(height:12),
+    const SmartTrafficPanel(),
     sec('Разделы кабинета'),
     const OwnerQuickTiles(),
   ]);
@@ -291,13 +293,25 @@ class _Tariffs extends State<TariffsPage>{
   bool open=false,busy=false;
   List<Map<String,dynamic>> tariffRows=[];
   List<Map<String,dynamic>> intercityRows=[];
+  List<Map<String,dynamic>> driverRows=[];
+  Timer? driverCountTimer;
+  final clientMinVersion=TextEditingController(text:'1.0.0');
+  final clientUpdateUrl=TextEditingController();
+  final driverMinVersion=TextEditingController(text:'1.0.0');
+  final driverUpdateUrl=TextEditingController();
+  bool clientForceUpdate=false,driverForceUpdate=false;
+  final trafficRed=TextEditingController(text:'12');
+  final trafficYellow=TextEditingController(text:'25');
+  final trafficTtl=TextEditingController(text:'15');
+  bool trafficAutoEnabled=true;
   final Map<String,TextEditingController> intercityEditors={};
-  @override void dispose(){pin.dispose();for(final x in f.values)x.dispose();for(final row in editors.values){for(final c in row.values){c.dispose();}}for(final c in intercityEditors.values){c.dispose();}super.dispose();}
+  @override void initState(){super.initState();driverCountTimer=Timer.periodic(const Duration(seconds:20),(_){if(open)loadDriverCounts();});}
+  @override void dispose(){driverCountTimer?.cancel();clientMinVersion.dispose();clientUpdateUrl.dispose();driverMinVersion.dispose();driverUpdateUrl.dispose();trafficRed.dispose();trafficYellow.dispose();trafficTtl.dispose();pin.dispose();for(final x in f.values)x.dispose();for(final row in editors.values){for(final c in row.values){c.dispose();}}for(final c in intercityEditors.values){c.dispose();}super.dispose();}
   Future<void>verify()async{
     setState(()=>busy=true);
     try{final ok=await db.rpc('taxi_owner_verify_pin',params:{'p_pin':pin.text});
       if(ok==true){final settings=await db.rpc('taxi_owner_get_settings') as Map;for(final k in f.keys){f[k]!.text=settings[k].toString();}
-        await loadTariffs();setState(()=>open=true);
+        await loadTariffs();await loadDriverCounts();await loadExtendedSettings();setState(()=>open=true);
       }else{say(context,'Неверный PIN');}
     }catch(e){sayOwnerError(context,e);}finally{if(mounted)setState(()=>busy=false);}
   }
@@ -314,6 +328,85 @@ class _Tariffs extends State<TariffsPage>{
       };}
       else{old['base']!.text=row['base_price_kzt'].toString();old['km']!.text=row['per_km_kzt'].toString();old['min']!.text=row['minimum_price_kzt'].toString();}
     }
+  }
+  Future<void>loadDriverCounts()async{
+    try{
+      try{
+        final result=await db.from('taxi_drivers').select('user_id,active_tariffs,is_online,approval_status,is_blocked');
+        driverRows=(result as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+      }catch(_){
+        final result=await db.rpc('taxi_owner_list_drivers');
+        driverRows=(result as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+      }
+      if(mounted)setState((){});
+    }catch(e){if(mounted)reportBackgroundError(context,e,'счётчики водителей');}
+  }
+  static const tariffCodes=<String,String>{
+    'Эконом':'econom','Комфорт':'comfort','Комфорт+':'comfort_plus','Минивэн':'minivan',
+    'Трезвый водитель':'sober_driver','Курьер (Мопед)':'moped_courier','Доставка':'delivery',
+    'Грузовой':'freight','Межгород':'intercity','Эвакуатор':'tow_truck','Шиномонтаж':'mobile_tire',
+  };
+  int tariffDriverCount(String title,{required bool onlineOnly}){
+    final code=tariffCodes[title];
+    return driverRows.where((driver){
+      final approved=driver['approval_status']=='approved'&&driver['is_blocked']!=true;
+      final active=(driver['active_tariffs'] is List)
+          ? (driver['active_tariffs'] as List).contains(code)
+          : (driver['services'] is List && (driver['services'] as List).any((x)=>x.toString()==title||x.toString()==code));
+      return approved&&active&&(!onlineOnly||driver['is_online']==true);
+    }).length;
+  }
+  Future<void>loadExtendedSettings()async{
+    try{
+      final raw=await db.rpc('taxi_public_app_settings');
+      final s=Map<String,dynamic>.from(raw as Map);
+      clientMinVersion.text=(s['client_min_version']??'1.0.0').toString();
+      clientUpdateUrl.text=(s['client_update_url']??'').toString();
+      clientForceUpdate=s['client_force_update']==true;
+      driverMinVersion.text=(s['driver_min_version']??'1.0.0').toString();
+      driverUpdateUrl.text=(s['driver_update_url']??'').toString();
+      driverForceUpdate=s['driver_force_update']==true;
+      trafficAutoEnabled=s['traffic_auto_enabled']!=false;
+      trafficRed.text=(s['traffic_red_speed_kmh']??12).toString();
+      trafficYellow.text=(s['traffic_yellow_speed_kmh']??25).toString();
+      trafficTtl.text=(s['traffic_ttl_minutes']??15).toString();
+    }catch(e){if(mounted)sayOwnerError(context,e,action:'Загрузка настроек приложений');}
+  }
+  Future<void>saveExtendedSettings()async{
+    final ownerPin=await askOwnerPin(context);if(ownerPin==null)return;
+    try{
+      await db.rpc('taxi_owner_save_app_settings',params:{
+        'p_pin':ownerPin,'p_client_min_version':clientMinVersion.text.trim(),
+        'p_client_update_url':clientUpdateUrl.text.trim(),'p_client_force_update':clientForceUpdate,
+        'p_driver_min_version':driverMinVersion.text.trim(),'p_driver_update_url':driverUpdateUrl.text.trim(),
+        'p_driver_force_update':driverForceUpdate,'p_traffic_auto_enabled':trafficAutoEnabled,
+        'p_traffic_red_speed_kmh':int.parse(trafficRed.text),
+        'p_traffic_yellow_speed_kmh':int.parse(trafficYellow.text),
+        'p_traffic_ttl_minutes':int.parse(trafficTtl.text),
+      });
+      if(mounted)say(context,'Версии и настройки пробок сохранены');
+    }catch(e){if(mounted)sayOwnerError(context,e,action:'Сохранение настроек приложений');}
+  }
+  Future<void>showDownloadQr()async{
+    await loadExtendedSettings();
+    if(!mounted)return;
+    final passenger=clientUpdateUrl.text.trim().isNotEmpty
+        ?clientUpdateUrl.text.trim():'https://baketolegenov074-sys.github.io/Bake/';
+    final driver=driverUpdateUrl.text.trim().isNotEmpty
+        ?driverUpdateUrl.text.trim():'https://github.com/baketolegenov074-sys/Bake/releases/latest/download/DriverTaxi.apk';
+    await showDialog<void>(context:context,builder:(dialog)=>AlertDialog(
+      title:const Text('QR-коды для скачивания'),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        const Text('Пассажиры',style:TextStyle(fontWeight:FontWeight.w800)),
+        QrImageView(data:passenger,size:190,backgroundColor:Colors.white),
+        SelectableText(passenger,textAlign:TextAlign.center,style:const TextStyle(fontSize:10)),
+        const Divider(height:24),
+        const Text('Водители',style:TextStyle(fontWeight:FontWeight.w800)),
+        QrImageView(data:driver,size:190,backgroundColor:Colors.white),
+        SelectableText(driver,textAlign:TextAlign.center,style:const TextStyle(fontSize:10)),
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(dialog),child:const Text('Закрыть'))],
+    ));
   }
   Future<void>loadIntercityRoutes()async{
     final rows=await db.from('intercity_routes').select().order('sort_order').order('from_city');
@@ -447,6 +540,8 @@ class _Tariffs extends State<TariffsPage>{
       Row(children:[Expanded(child:Text(row['title'].toString(),style:const TextStyle(fontWeight:FontWeight.w900,fontSize:17))),
         Switch(value:row['is_enabled']==true,onChanged:(v)=>saveTariff(row,enabled:v))]),
       Text(row['service'].toString(),style:const TextStyle(color:muted,fontSize:12)),
+      Text('На линии: ${tariffDriverCount(row['title'].toString(),onlineOnly:true)} • Подключено: ${tariffDriverCount(row['title'].toString(),onlineOnly:false)}',
+        style:const TextStyle(color:muted,fontSize:12,fontWeight:FontWeight.w700)),
       Wrap(spacing:8,runSpacing:8,children:[
         SizedBox(width:145,child:TextField(controller:e['base'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Подача · ₸'))),
         SizedBox(width:145,child:TextField(controller:e['km'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'За км · ₸'))),
@@ -471,6 +566,16 @@ class _Tariffs extends State<TariffsPage>{
       field('Комиссия (%)','commission_percent'),
       FilledButton(onPressed:saveSettings,child:const Text('Сохранить настройки парка')),
       TextButton(onPressed:changePin,child:const Text('Сменить PIN владельца')),
+      sec('Версии и обновления приложений'),
+      TextField(controller:clientMinVersion,decoration:const InputDecoration(labelText:'Пассажир · минимальная версия')),
+      TextField(controller:clientUpdateUrl,keyboardType:TextInputType.url,decoration:const InputDecoration(labelText:'Пассажир · ссылка обновления / PWA')),
+      SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Пассажир · обязательное обновление'),value:clientForceUpdate,onChanged:(v)=>setState(()=>clientForceUpdate=v)),
+      const Divider(),
+      TextField(controller:driverMinVersion,decoration:const InputDecoration(labelText:'Водитель · минимальная версия')),
+      TextField(controller:driverUpdateUrl,keyboardType:TextInputType.url,decoration:const InputDecoration(labelText:'Водитель · ссылка обновления APK')),
+      SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Водитель · обязательное обновление'),value:driverForceUpdate,onChanged:(v)=>setState(()=>driverForceUpdate=v)),
+      FilledButton.icon(onPressed:saveExtendedSettings,icon:const Icon(Icons.save),label:const Text('Сохранить версии через PIN')),
+      OutlinedButton.icon(onPressed:showDownloadQr,icon:const Icon(Icons.qr_code_2),label:const Text('QR-коды для скачивания')),
     ],
   ]);
 }
@@ -504,6 +609,105 @@ class _DemandAnnouncementsPageState extends State<DemandAnnouncementsPage>{
   ]);
 }
 
+class SmartTrafficPanel extends StatefulWidget{
+  const SmartTrafficPanel({super.key});
+  @override State<SmartTrafficPanel> createState()=>_SmartTrafficPanelState();
+}
+class _SmartTrafficPanelState extends State<SmartTrafficPanel>{
+  List<Map<String,dynamic>> segments=[];
+  bool autoEnabled=true,placing=false;
+  String level='red';
+  LatLng? firstPoint;
+  final red=TextEditingController(text:'12'),yellow=TextEditingController(text:'25'),ttl=TextEditingController(text:'15');
+  Map<String,dynamic> appSettings={};
+  @override void initState(){super.initState();load();}
+  @override void dispose(){red.dispose();yellow.dispose();ttl.dispose();super.dispose();}
+  Future<void> load()async{
+    try{
+      final results=await Future.wait<dynamic>([
+        db.from('traffic_segments').select().gt('expires_at',DateTime.now().toUtc().toIso8601String()).order('updated_at',ascending:false).limit(300),
+        db.rpc('taxi_public_app_settings'),
+      ]);
+      if(!mounted)return;
+      appSettings=Map<String,dynamic>.from(results[1] as Map);
+      setState((){
+        segments=(results[0] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+        autoEnabled=appSettings['traffic_auto_enabled']!=false;
+        red.text=(appSettings['traffic_red_speed_kmh']??12).toString();
+        yellow.text=(appSettings['traffic_yellow_speed_kmh']??25).toString();
+        ttl.text=(appSettings['traffic_ttl_minutes']??15).toString();
+      });
+    }catch(e){if(mounted)sayOwnerError(context,e,action:'Загрузка пробок');}
+  }
+  Color color(Map<String,dynamic> x)=>x['level']=='red'?Colors.red:x['level']=='closed'?Colors.purple:Colors.amber;
+  Future<void> saveSettings()async{
+    final pin=await askOwnerPin(context);if(pin==null)return;
+    try{
+      await db.rpc('taxi_owner_save_app_settings',params:{
+        'p_pin':pin,'p_client_min_version':appSettings['client_min_version']??'1.0.0',
+        'p_client_update_url':appSettings['client_update_url'],'p_client_force_update':appSettings['client_force_update']==true,
+        'p_driver_min_version':appSettings['driver_min_version']??'1.0.0','p_driver_update_url':appSettings['driver_update_url'],
+        'p_driver_force_update':appSettings['driver_force_update']==true,'p_traffic_auto_enabled':autoEnabled,
+        'p_traffic_red_speed_kmh':int.parse(red.text),'p_traffic_yellow_speed_kmh':int.parse(yellow.text),
+        'p_traffic_ttl_minutes':int.parse(ttl.text),
+      });
+      await load();if(mounted)say(context,'Параметры умной пробки сохранены');
+    }catch(e){if(mounted)sayOwnerError(context,e,action:'Сохранение параметров пробок');}
+  }
+  Future<void> addPoint(LatLng point)async{
+    if(!placing)return;
+    if(firstPoint==null){setState(()=>firstPoint=point);say(context,'Начало отмечено. Нажмите карту ещё раз для конца отрезка.');return;}
+    final start=firstPoint!;final pin=await askOwnerPin(context);
+    if(pin==null){setState(()=>firstPoint=null);return;}
+    try{
+      await db.rpc('taxi_owner_add_traffic_segment',params:{
+        'p_pin':pin,'p_lat':start.latitude,'p_lng':start.longitude,
+        'p_to_lat':point.latitude,'p_to_lng':point.longitude,'p_level':level,
+      });
+      if(mounted)setState(()=>firstPoint=null);
+      await load();if(mounted)say(context,'Отрезок пробки добавлен');
+    }catch(e){if(mounted)sayOwnerError(context,e,action:'Добавление пробки');}
+  }
+  Future<void> clearAll()async{
+    final yes=await showDialog<bool>(context:context,builder:(d)=>AlertDialog(
+      title:const Text('Очистить все пробки?'),content:const Text('Будут удалены автоматические и установленные вручную отрезки.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:const Text('Отмена')),FilledButton(onPressed:()=>Navigator.pop(d,true),child:const Text('Очистить'))]));
+    if(yes!=true)return;final pin=await askOwnerPin(context);if(pin==null)return;
+    try{final count=await db.rpc('taxi_owner_clear_traffic',params:{'p_pin':pin});await load();if(mounted)say(context,'Удалено пробок: $count');}
+    catch(e){if(mounted)sayOwnerError(context,e,action:'Очистка пробок');}
+  }
+  @override Widget build(BuildContext context){
+    final lines=segments.where((x)=>x['to_lat'] is num&&x['to_lng'] is num).map((x)=>Polyline(
+      points:[LatLng((x['lat'] as num).toDouble(),(x['lng'] as num).toDouble()),LatLng((x['to_lat'] as num).toDouble(),(x['to_lng'] as num).toDouble())],
+      strokeWidth:7,color:color(x))).toList();
+    final markers=segments.map((x)=>Marker(point:LatLng((x['lat'] as num).toDouble(),(x['lng'] as num).toDouble()),width:30,height:30,
+      child:Icon(x['level']=='closed'?Icons.block_rounded:Icons.traffic_rounded,color:color(x),size:26))).toList();
+    return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Умная пробка',style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+      SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Авто-пробки по GPS'),subtitle:Text(autoEnabled?'Включено':'Выключено'),value:autoEnabled,onChanged:(v)=>setState(()=>autoEnabled=v)),
+      Wrap(spacing:10,runSpacing:8,children:[
+        SizedBox(width:130,child:TextField(controller:red,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Красный порог · км/ч'))),
+        SizedBox(width:130,child:TextField(controller:yellow,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Жёлтый порог · км/ч'))),
+        SizedBox(width:130,child:TextField(controller:ttl,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Срок · минуты'))),
+      ]),
+      Align(alignment:Alignment.centerRight,child:TextButton.icon(onPressed:saveSettings,icon:const Icon(Icons.save),label:const Text('Сохранить пороги через PIN'))),
+      const Divider(),const Text('Поставить пробку / перекрытие на карте',style:TextStyle(fontWeight:FontWeight.w800)),
+      DropdownButtonFormField<String>(value:level,decoration:const InputDecoration(labelText:'Тип отрезка'),items:const [
+        DropdownMenuItem(value:'yellow',child:Text('Жёлтая пробка')),DropdownMenuItem(value:'red',child:Text('Красная пробка')),
+        DropdownMenuItem(value:'closed',child:Text('Перекрытие')),
+      ],onChanged:(v)=>setState(()=>level=v??level)),
+      SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Режим установки на карте'),subtitle:Text(placing?'Нажмите две точки: начало и конец':'Выключен'),value:placing,onChanged:(v)=>setState((){placing=v;firstPoint=null;})),
+      if(firstPoint!=null)const Text('Начальная точка выбрана — укажите конец отрезка.',style:TextStyle(color:Colors.deepOrange)),
+      SizedBox(height:280,child:OwnerMap(tap:placing?(_,p)=>addPoint(p):null,layers:[
+        if(lines.isNotEmpty)PolylineLayer(polylines:lines),MarkerLayer(markers:markers),
+        if(firstPoint!=null)MarkerLayer(markers:[Marker(point:firstPoint!,child:const Icon(Icons.flag,color:Colors.blue,size:30))]),
+      ])),
+      Row(children:[Text('Активных отрезков: ${segments.length}',style:const TextStyle(fontWeight:FontWeight.w700)),const Spacer(),IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),
+      SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:clearAll,icon:const Icon(Icons.delete_sweep_outlined),label:const Text('Очистить все пробки'))),
+    ])));
+  }
+}
+
 class CashSosPage extends StatefulWidget{const CashSosPage({super.key});@override State<CashSosPage>createState()=>_CashSos();}
 class _CashSos extends State<CashSosPage>{String period='День',category='sergek_camera';Map<String,dynamic>report={};List<Map<String,dynamic>>sos=[],points=[];RealtimeChannel?channel;bool busy=true,showMap=false;@override void initState(){super.initState();load();channel=db.channel('owner-sos').onPostgresChanges(event:PostgresChangeEvent.all,schema:'public',table:'taxi_sos_alerts',callback:(_)=>loadSos()).subscribe();}@override void dispose(){if(channel!=null)db.removeChannel(channel!);super.dispose();}
 DateTime get start{final n=DateTime.now();if(period=='Неделя')return DateTime(n.year,n.month,n.day).subtract(Duration(days:n.weekday-1)).toUtc();if(period=='Месяц')return DateTime(n.year,n.month,1).toUtc();return today();}
@@ -512,7 +716,7 @@ Future<void>loadSos()async{try{final r=await db.from('taxi_sos_alerts').select()
 Future<void>add(LatLng p)async{final pin=await askOwnerPin(context);if(pin==null)return;try{await db.rpc('taxi_owner_add_map_point',params:{'p_pin':pin,'p_category':category,'p_title':mapPointLabels[category]??category,'p_latitude':p.latitude,'p_longitude':p.longitude});await load();if(mounted)say(context,'Метка опубликована в DriverTaxi');}catch(e){sayOwnerError(context,e);}}
 Future<void>del(String id)async{final pin=await askOwnerPin(context);if(pin==null)return;try{await db.rpc('taxi_owner_delete_map_point',params:{'p_pin':pin,'p_point_id':id});await load();}catch(e){sayOwnerError(context,e);}}
 Future<void>resolve(String id)async{await db.rpc('taxi_owner_resolve_sos',params:{'p_alert_id':id});await loadSos();}
-@override Widget build(BuildContext c){final markers=points.map((p)=>Marker(point:LatLng((p['latitude'] as num).toDouble(),(p['longitude'] as num).toDouble()),width:42,height:42,child:GestureDetector(onTap:()=>del(p['id'].toString()),child:Icon(pIcon(p['category']),color:Colors.deepOrange,size:30)))).toList();return RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(18),children:[head('Касса / SOS','Финансы и безопасность'),sec('Финансовый отчёт'),Wrap(children:['День','Неделя','Месяц'].map((x)=>ChoiceChip(label:Text(x),selected:period==x,onSelected:(_){setState(()=>period=x);load();})).toList()),if(busy)const LinearProgressIndicator(),Wrap(spacing:8,runSpacing:8,children:[metric(c,'Завершено',report['completed_orders']??0,Icons.receipt),metric(c,'Выручка',cash(report['revenue_kzt']),Icons.payments),metric(c,'Комиссия парка',cash(report['commission_kzt']),Icons.account_balance_wallet)]),sec('SOS · реальное время'),...sos.map((x)=>Card(child:ListTile(leading:const Icon(Icons.sos,color:Colors.red),title:Text('Водитель '+x['driver_id'].toString()),subtitle:Text((x['message']??'SOS').toString()),trailing:x['status']=='new'?IconButton(onPressed:()=>resolve(x['id'].toString()),icon:const Icon(Icons.check)):const Text('Закрыт')))),sec('Камеры и знаки'),SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Слой камер и знаков'),value:showMap,onChanged:(v)=>setState(()=>showMap=v)),if(showMap)...[DropdownButtonFormField<String>(value:category,items:const [DropdownMenuItem(value:'speed_camera',child:Text('Камера «Сергек»')),DropdownMenuItem(value:'speed_limit_40',child:Text('Ограничение 40 км/ч')),DropdownMenuItem(value:'speed_limit_60',child:Text('Ограничение 60 км/ч')),DropdownMenuItem(value:'crosswalk',child:Text('Пешеходный переход')),DropdownMenuItem(value:'traffic_light',child:Text('Светофор')),DropdownMenuItem(value:'speed_bump',child:Text('Лежачий полицейский')),DropdownMenuItem(value:'police',child:Text('Пост ДПС')),DropdownMenuItem(value:'road_works',child:Text('Дорожные работы')),DropdownMenuItem(value:'no_turn',child:Text('Запрещённый поворот'))],onChanged:(v)=>setState(()=>category=v??category)),const Text('Нажмите карту для добавления, значок — для удаления.',style:TextStyle(color:muted)),SizedBox(height:330,child:OwnerMap(tap:(_,p)=>add(p),layers:[MarkerLayer(markers:markers)])),Text('Точек в базе: '+points.length.toString())]]));}}
+@override Widget build(BuildContext c){final markers=points.map((p)=>Marker(point:LatLng((p['latitude'] as num).toDouble(),(p['longitude'] as num).toDouble()),width:42,height:42,child:GestureDetector(onTap:()=>del(p['id'].toString()),child:Icon(pIcon(p['category']),color:Colors.deepOrange,size:30)))).toList();return RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(18),children:[head('Касса / SOS','Финансы и безопасность'),sec('Финансовый отчёт'),Wrap(children:['День','Неделя','Месяц'].map((x)=>ChoiceChip(label:Text(x),selected:period==x,onSelected:(_){setState(()=>period=x);load();})).toList()),if(busy)const LinearProgressIndicator(),Wrap(spacing:8,runSpacing:8,children:[metric(c,'Завершено',report['completed_orders']??0,Icons.receipt),metric(c,'Выручка',cash(report['revenue_kzt']),Icons.payments),metric(c,'Комиссия парка',cash(report['commission_kzt']),Icons.account_balance_wallet)]),sec('SOS · реальное время'),...sos.map((x)=>Card(child:ListTile(leading:const Icon(Icons.sos,color:Colors.red),title:Text('Водитель '+x['driver_id'].toString()),subtitle:Text((x['message']??'SOS').toString()),trailing:x['status']=='new'?IconButton(onPressed:()=>resolve(x['id'].toString()),icon:const Icon(Icons.check)):const Text('Закрыт')))),sec('Камеры и знаки'),SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Слой камер и знаков'),value:showMap,onChanged:(v)=>setState(()=>showMap=v)),if(showMap)...[DropdownButtonFormField<String>(value:category,items:const [DropdownMenuItem(value:'speed_camera',child:Text('Камера «Сергек»')),DropdownMenuItem(value:'speed_limit_40',child:Text('Ограничение 40 км/ч')),DropdownMenuItem(value:'speed_limit_60',child:Text('Ограничение 60 км/ч')),DropdownMenuItem(value:'crosswalk',child:Text('Пешеходный переход')),DropdownMenuItem(value:'traffic_light',child:Text('Светофор')),DropdownMenuItem(value:'speed_bump',child:Text('Лежачий полицейский')),DropdownMenuItem(value:'police',child:Text('Пост ДПС')),DropdownMenuItem(value:'road_works',child:Text('Дорожные работы')),DropdownMenuItem(value:'no_turn',child:Text('Запрещённый поворот'))],onChanged:(v)=>setState(()=>category=v??category)),const Text('Нажмите карту для добавления, значок — для удаления.',style:TextStyle(color:muted)),SizedBox(height:330,child:OwnerMap(tap:(_,p)=>add(p),layers:[MarkerLayer(markers:markers)])),Text('Точек в базе: '+points.length.toString()),const SizedBox(height:12),const SmartTrafficPanel()]]));}}
 
 
 class ModerationPage extends StatefulWidget{const ModerationPage({super.key});@override State<ModerationPage>createState()=>_ModerationPage();}
