@@ -802,8 +802,10 @@ class _IntercityPageState extends State<IntercityPage> {
   }
 
   String _normalizeCity(String value) => value.toLowerCase().replaceAll('ё','е')
+      .replaceAll('ғ','г').replaceAll('қ','к').replaceAll('ң','н')
+      .replaceAll('ө','о').replaceAll('ұ','у').replaceAll('ү','у').replaceAll('і','и')
       .replaceAll(RegExp(r'^(?:городская\s+администрация|администрация|город|г\.)\s*'),'')
-      .replaceAll(RegExp(r'[^a-zа-яәіңғүұқөһ0-9]'),'');
+      .replaceAll(RegExp(r'[^a-zа-я0-9]'),'');
   bool _isUnsafeCity(String value) =>
       RegExp(r'^kz\d{2}-\d{2}$',caseSensitive:false).hasMatch(value.trim()) ||
       value.toLowerCase().contains('администрац') || value.toLowerCase().contains('акимат');
@@ -910,6 +912,7 @@ class _IntercityPageState extends State<IntercityPage> {
   void _onCityChanged(bool destination) {
     setState(() {
       if (destination) {
+        _selectedRouteToCity = null;
         _toPoint = null;
         _toAddress.clear();
         _toSuggestions = [];
@@ -1154,9 +1157,12 @@ class _IntercityPageState extends State<IntercityPage> {
   }
 
   Future<void> _placeOrder() async {
-    _matchRoute();
-    final originCity=_canonicalRouteCity(_fromCity.text)??_originCity;
+    final originCity=_originCity;
     final destinationCity=_selectedRouteToCity??_canonicalRouteCity(_toCity.text)??_cityMentionedIn(_toAddress.text);
+    if(destinationCity!=null){
+      setState(()=>{_selectedRouteToCity=destinationCity;_toCity.text=destinationCity;});
+    }
+    _matchRoute();
     if(destinationCity==null){
       setState(()=>_error='Выберите город из направлений или укажите его в адресе');
       return;
@@ -1249,10 +1255,9 @@ class _IntercityPageState extends State<IntercityPage> {
         params: {'p_order_id': id, 'p_status': 'cancelled'},
       );
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove('active_order_id');
+      if(prefs.getString('active_order_id')==id)await prefs.remove('active_order_id');
       await prefs.remove('bake_taxi_intercity_order_id');
       await prefs.remove(_intercityOrderCacheKey);
-      if(prefs.getString('active_order_id')==id)await prefs.remove('active_order_id');
       _statusTimer?.cancel();
       if (mounted) {
         setState(() {
@@ -1371,7 +1376,7 @@ class _IntercityPageState extends State<IntercityPage> {
       appBar: AppBar(
         title: const Text('Межгород', style: TextStyle(fontWeight: FontWeight.w900)),
         backgroundColor: Colors.white, foregroundColor: _ink, elevation: 0,
-        automaticallyImplyLeading: !waiting,
+        automaticallyImplyLeading: true,
       ),
       body: waiting
           ? Center(child: Padding(
@@ -1379,8 +1384,8 @@ class _IntercityPageState extends State<IntercityPage> {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 const Icon(Icons.route_rounded, size: 58, color: _gold),
                 const SizedBox(height: 16),
-                const Text('Ищем междугороднего водителя',
-                  style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: _ink),
+                Text(waitingStatus=='inProgress'?'Междугородняя поездка':'Ищем междугороднего водителя',
+                  style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: _ink),
                   textAlign: TextAlign.center),
                 const SizedBox(height: 8),
                 Text('${activeOrder?.pickup.address ?? _fromAddress.text} → ${activeOrder?.destination.address ?? _toAddress.text}',
