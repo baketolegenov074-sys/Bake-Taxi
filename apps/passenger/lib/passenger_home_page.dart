@@ -1361,201 +1361,228 @@ class _IntercityPageState extends State<IntercityPage> {
     return Scaffold(
       backgroundColor: _page,
       appBar: AppBar(
-        title: const Text('Межгород',
-            style: TextStyle(fontWeight: FontWeight.w900)),
-        backgroundColor: _surface,
-        foregroundColor: _ink,
-        elevation: 0,
+        title: const Text('Межгород', style: TextStyle(fontWeight: FontWeight.w900)),
+        backgroundColor: Colors.white, foregroundColor: _ink, elevation: 0,
         automaticallyImplyLeading: !waiting,
       ),
       body: waiting
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.route_rounded, size: 58, color: _gold),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Ищем междугороднего водителя',
-                      style: TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w900,
-                        color: _ink,
-                      ),
-                      textAlign: TextAlign.center,
+          ? Center(child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.route_rounded, size: 58, color: _gold),
+                const SizedBox(height: 16),
+                const Text('Ищем междугороднего водителя',
+                  style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: _ink),
+                  textAlign: TextAlign.center),
+                const SizedBox(height: 8),
+                Text('${_fromAddress.text} → ${_toAddress.text}',
+                  style: const TextStyle(fontSize: 14, color: _muted), textAlign: TextAlign.center),
+                const SizedBox(height: 8),
+                Text('Заказ: $_price ₸', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _ink)),
+                const SizedBox(height: 12),
+                Text(_waitingStatus == 'accepted' ? 'Водитель принял заказ'
+                  : _waitingStatus == 'driverArriving' ? 'Водитель едет к вам'
+                  : _waitingStatus == 'arrived' ? 'Водитель на месте'
+                  : _waitingStatus == 'inProgress' ? 'Поездка началась'
+                  : 'Ожидание предложений водителей', style: const TextStyle(color: _muted)),
+                const SizedBox(height: 20),
+                OutlinedButton(onPressed: _refreshOrderStatus, child: const Text('Обновить статус')),
+                TextButton(onPressed: _cancelWaiting, child: const Text('Отменить заказ')),
+              ]),
+            ))
+          : SafeArea(child: Column(children: [
+              Expanded(child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white, borderRadius: BorderRadius.circular(16),
+                      boxShadow: const [BoxShadow(color: Color(0x0D10243A), blurRadius: 12, offset: Offset(0, 3))],
                     ),
+                    child: Column(children: [
+                      _addressRow(destination: false, label: 'Точка посадки', hint: 'Выберите точку посадки'),
+                      const Divider(height: 1, indent: 48, endIndent: 14),
+                      _addressRow(destination: true, label: 'Пункт назначения', hint: 'Куда едем?'),
+                    ]),
+                  ),
+                  const SizedBox(height: 13),
+                  Row(children: [
+                    const Expanded(child: Text('Доступные направления',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: _ink))),
+                    if (_loading) const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2)),
+                  ]),
+                  const SizedBox(height: 7),
+                  SizedBox(height: 37, child: _destinationCities.isEmpty
+                    ? const Align(alignment: Alignment.centerLeft,
+                        child: Text('Направления загружаются…', style: TextStyle(fontSize: 11, color: _muted)))
+                    : ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _destinationCities.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 7),
+                        itemBuilder: (context, index) {
+                          final city = _destinationCities[index];
+                          final selected = _toCity.text.trim().toLowerCase() == city.toLowerCase();
+                          return ChoiceChip(
+                            label: Text(city, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            selected: selected, visualDensity: VisualDensity.compact,
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            onSelected: (_) async {
+                              _chooseCity(true, city);
+                              await _openAddressPicker(true);
+                            },
+                          );
+                        },
+                      )),
+                  const SizedBox(height: 13),
+                  Row(children: [
+                    _bookingCard(salon: false),
+                    const SizedBox(width: 10),
+                    _bookingCard(salon: true),
+                  ]),
+                  if (_error != null) ...[
                     const SizedBox(height: 8),
-                    Text(
-                      '${_fromAddress.text} → ${_toAddress.text}',
-                      style: const TextStyle(fontSize: 14, color: _muted),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 8),
-                    Text('Заказ: $_price ₸', style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                      color: _ink,
-                    )),
-                    const SizedBox(height: 12),
-                    Text(
-                      _waitingStatus == 'accepted'
-                          ? 'Водитель принял заказ'
-                          : _waitingStatus == 'driverArriving'
-                              ? 'Водитель едет к вам'
-                              : _waitingStatus == 'arrived'
-                                  ? 'Водитель на месте'
-                                  : _waitingStatus == 'inProgress'
-                                      ? 'Поездка началась'
-                                      : 'Ожидание предложений водителей',
-                      style: const TextStyle(color: _muted),
-                    ),
-                    const SizedBox(height: 20),
-                    OutlinedButton(
-                      onPressed: _refreshOrderStatus,
-                      child: const Text('Обновить статус'),
-                    ),
-                    TextButton(
-                      onPressed: _cancelWaiting,
-                      child: const Text('Отменить заказ'),
-                    ),
+                    Text(_error!, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: Colors.red)),
                   ],
+                  if (_route == null && _toCity.text.trim().isNotEmpty && !_loading) ...[
+                    const SizedBox(height: 6),
+                    const Text('Для этого направления тариф пока не задан.', style: TextStyle(fontSize: 11, color: _muted)),
+                  ],
+                ]),
+              )),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                child: SizedBox(width: double.infinity, height: 52,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _gold, foregroundColor: _ink,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: _sending || _loading || _route == null || _price <= 0 ? null : _placeOrder,
+                    child: _sending
+                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Text('Заказать межгород • $_price ₸',
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+                  ),
                 ),
               ),
-            )
-          : Column(
-              children: [
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.all(18),
-                    children: [
-                      const Text('Откуда', style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: _ink,
-                      )),
-                      const SizedBox(height: 8),
-                      _citySelector(false),
-                      const SizedBox(height: 10),
-                      _addressEditor(false),
-                      const SizedBox(height: 22),
-                      const Text('Куда', style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: _ink,
-                      )),
-                      const SizedBox(height: 8),
-                      _citySelector(true),
-                      const SizedBox(height: 10),
-                      _addressEditor(true),
-                      const SizedBox(height: 18),
-                      if (_loading) const LinearProgressIndicator(),
-                      if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Text(_error!,
-                              style: const TextStyle(color: Colors.red)),
-                        ),
-                      if (_route == null &&
-                          _fromCity.text.trim().isNotEmpty &&
-                          _toCity.text.trim().isNotEmpty)
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 10),
-                          child: Text(
-                            'Для этой пары городов тариф пока не задан. Выберите другое направление.',
-                            style: TextStyle(color: _muted, fontSize: 12),
-                          ),
-                        ),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: _bookingTile(
-                            'Весь салон',
-                            _route == null
-                                ? '—'
-                                : '${_route?['full_salon_price_kzt'] ?? '—'} ₸',
-                            'Машина выезжает сразу, только вы',
-                            _salon,
-                            () => setState(() => _salon = true),
-                          )),
-                          const SizedBox(width: 10),
-                          Expanded(child: _bookingTile(
-                            'По местам',
-                            _route == null
-                                ? '—'
-                                : '${_route?['seat_price_kzt'] ?? '—'} ₸/место',
-                            'Ожидание попутчиков',
-                            !_salon,
-                            () => setState(() => _salon = false),
-                          )),
-                        ],
-                      ),
-                      if (!_salon)
-                        Card(
-                          color: _surface,
-                          elevation: 0,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 5,
-                            ),
-                            child: Row(
-                              children: [
-                                const Expanded(child: Text(
-                                  'Количество мест',
-                                  style: TextStyle(fontWeight: FontWeight.w700),
-                                )),
-                                IconButton(
-                                  onPressed: _seats > 1
-                                      ? () => setState(() => _seats--)
-                                      : null,
-                                  icon: const Icon(Icons.remove_circle_outline),
-                                ),
-                                Text('$_seats', style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w900,
-                                )),
-                                IconButton(
-                                  onPressed: _seats < 4
-                                      ? () => setState(() => _seats++)
-                                      : null,
-                                  icon: const Icon(Icons.add_circle_outline),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                SafeArea(
-                  minimum: const EdgeInsets.fromLTRB(18, 8, 18, 14),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 56,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _gold,
-                        foregroundColor: _ink,
-                      ),
-                      onPressed: _sending || _loading || _route == null
-                          ? null
-                          : _placeOrder,
-                      child: _sending
-                          ? const CircularProgressIndicator()
-                          : Text(
-                              'Заказать межгород • $_price ₸',
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            ])),
     );
   }
+}
+
+class _IntercityAddressPickerPage extends StatefulWidget {
+  const _IntercityAddressPickerPage({
+    required this.city, required this.initialText, required this.search, required this.pickOnMap,
+  });
+  final String city;
+  final String initialText;
+  final Future<List<PlaceResult>> Function(String query) search;
+  final Future<PlaceResult?> Function() pickOnMap;
+  @override
+  State<_IntercityAddressPickerPage> createState() => _IntercityAddressPickerPageState();
+}
+
+class _IntercityAddressPickerPageState extends State<_IntercityAddressPickerPage> {
+  late final TextEditingController _controller;
+  Timer? _debounce;
+  List<PlaceResult> _results = [];
+  bool _searching = false;
+  int _requestId = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+    if (_controller.text.trim().length >= 3) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _search(_controller.text));
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _search(String value) {
+    _debounce?.cancel();
+    final request = ++_requestId;
+    if (value.trim().length < 3) {
+      setState(() { _results = []; _searching = false; });
+      return;
+    }
+    setState(() => _searching = true);
+    _debounce = Timer(const Duration(milliseconds: 400), () async {
+      final results = await widget.search(value);
+      if (!mounted || request != _requestId) return;
+      setState(() { _results = results; _searching = false; });
+    });
+  }
+
+  Future<void> _openMap() async {
+    final result = await widget.pickOnMap();
+    if (!mounted || result == null) return;
+    Navigator.of(context).pop(result);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: _page,
+    appBar: AppBar(
+      title: Text(widget.city, style: const TextStyle(fontWeight: FontWeight.w900)),
+      backgroundColor: Colors.white, foregroundColor: _ink, elevation: 0,
+    ),
+    body: SafeArea(child: Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+        child: Row(children: [
+          Expanded(child: TextField(
+            controller: _controller, autofocus: true, textInputAction: TextInputAction.search,
+            onChanged: _search,
+            decoration: InputDecoration(
+              hintText: 'Улица, дом или ориентир', filled: true, fillColor: Colors.white,
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: _controller.text.isEmpty ? null : IconButton(
+                tooltip: 'Очистить',
+                onPressed: () { _controller.clear(); _search(''); },
+                icon: const Icon(Icons.close_rounded),
+              ),
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: BorderSide.none),
+            ),
+          )),
+          const SizedBox(width: 8),
+          SizedBox(height: 50, child: FilledButton.tonalIcon(
+            onPressed: _openMap, icon: const Icon(Icons.map_outlined, size: 18), label: const Text('Карта'),
+          )),
+        ]),
+      ),
+      if (_searching) const LinearProgressIndicator(minHeight: 2),
+      Expanded(child: _results.isEmpty
+        ? Center(child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Text(
+              _controller.text.trim().length < 3
+                ? 'Введите улицу или дом в городе ${widget.city}'
+                : 'Подходящие адреса не найдены',
+              textAlign: TextAlign.center, style: const TextStyle(color: _muted),
+            ),
+          ))
+        : ListView.separated(
+            itemCount: _results.length,
+            separatorBuilder: (_, __) => const Divider(height: 1, indent: 58),
+            itemBuilder: (context, index) {
+              final place = _results[index];
+              return ListTile(
+                leading: const Icon(Icons.location_on_outlined, color: _ink),
+                title: Text(place.title, style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text(place.subtitle.isEmpty ? widget.city : place.subtitle),
+                onTap: () => Navigator.of(context).pop(place),
+              );
+            },
+          )),
+    ])),
+  );
 }
