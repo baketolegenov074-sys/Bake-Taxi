@@ -1077,9 +1077,11 @@ class _IntercityPageState extends State<IntercityPage> {
       final point = LatLng(position.latitude, position.longitude);
       final address = await _reverseGeocode(point);
       if (!mounted) return;
-      final detectedCity = address.split(',').last.trim();
+      final addressParts = address.split(',').map((part) => part.trim()).where((part) => part.isNotEmpty).toList();
+      final detectedCity = addressParts.length > 1 ? addressParts.last : '';
+      final streetAddress = addressParts.length > 1 ? addressParts.take(addressParts.length - 1).join(', ') : address;
       setState(() {
-        _fromAddress.text = address;
+        _fromAddress.text = streetAddress;
         _fromPoint = point;
         if (detectedCity.isNotEmpty &&
             !detectedCity.toLowerCase().contains('казахстан') &&
@@ -1315,7 +1317,7 @@ class _IntercityPageState extends State<IntercityPage> {
         onTap: () => setState(() => _salon = salon),
         borderRadius: BorderRadius.circular(14),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 112),
+          height: 112,
           padding: const EdgeInsets.fromLTRB(11, 10, 9, 8),
           decoration: BoxDecoration(
             color: selected ? const Color(0xFFFFF7E3) : Colors.white,
