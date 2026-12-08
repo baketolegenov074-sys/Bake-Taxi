@@ -1602,8 +1602,11 @@ class MainActivity : ComponentActivity(), LocationListener {
                 if (next) {
                     val info = repository.driverVerificationInfo()
                     verificationStatus = info.optString("verification_status", "draft")
+                    val hasThreePhotos = listOf(
+                        "driver_license_front_url", "car_reg_front_url", "car_photo_url"
+                    ).all { key -> info.optString(key).let { it.isNotBlank() && it != "null" } }
                     if (verificationStatus != "approved") {
-                        if (verificationStatus == "pending") {
+                        if (verificationStatus == "pending" && hasThreePhotos) {
                             Toast.makeText(this@MainActivity,
                                 "Документы на проверке. Ожидайте одобрения администратора Bake Taxi.",
                                 Toast.LENGTH_LONG).show()
