@@ -924,7 +924,11 @@ class _IntercityPageState extends State<IntercityPage> {
     } catch (error) {
       debugPrint('Intercity driver details load failed: $error');
     } finally {
-      _loadingDriverDetails = false;
+      if (mounted) {
+        setState(() => _loadingDriverDetails = false);
+      } else {
+        _loadingDriverDetails = false;
+      }
     }
   }
 
