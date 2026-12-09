@@ -50,7 +50,7 @@ Future<bool> ensurePassengerPhoneVerified(BuildContext context) async {
           Future<void> requestCode() async {
             final cleanName = name.text.trim();
             final normalized = _normalizeKzPhone(phone.text);
-            if (cleanName.isEmpty || normalized.length != 12 || !RegExp(r'^\+7[0-9]{10}.hasMatch(normalized)) {
+            if (cleanName.isEmpty || normalized.length != 12 || !RegExp(r'^\+7[0-9]{10}$').hasMatch(normalized)) {
               setSheetState(() => error = 'Введите имя и номер Казахстана в формате +7XXXXXXXXXX.');
               return;
             }
