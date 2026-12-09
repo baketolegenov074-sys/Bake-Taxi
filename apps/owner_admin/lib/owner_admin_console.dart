@@ -126,11 +126,13 @@ class _OwnerQuickTilesState extends State<OwnerQuickTiles>{
       db.rpc('taxi_owner_list_drivers'),
       db.rpc('taxi_owner_list_passengers'),
       db.from('taxi_orders').select('id').inFilter('status',['searching','accepted','driverArriving','inProgress']),
+      db.rpc('taxi_owner_list_vehicle_applications'),
     ]);
     if(mounted)setState(()=>counts={
       'docs':(r[0] as List).where((x)=>(x as Map)['verification_status']=='pending').length,
       'points':(r[1] as List).length,'drivers':(r[2] as List).length,
       'passengers':(r[3] as List).length,'orders':(r[4] as List).length,
+      'vehicles':(r[5] as List).where((x)=>(x as Map)['status']=='pending').length,
     });
   }catch(_){ }finally{if(mounted)setState(()=>loading=false);}}
   void open(BuildContext c,String title,Widget page)=>Navigator.of(c).push(MaterialPageRoute(builder:(_)=>OwnerSectionScaffold(title:title,child:page)));
@@ -138,6 +140,7 @@ class _OwnerQuickTilesState extends State<OwnerQuickTiles>{
     final items=<({String title,String key,IconData icon,Color color,Widget page})>[
       (title:'Водители',key:'drivers',icon:Icons.local_taxi,color:Colors.blue,page:const DriversPage()),
       (title:'Документы (новые)',key:'docs',icon:Icons.fact_check,color:Colors.deepOrange,page:const DriverDocumentsPage()),
+      (title:'Автомобили на проверке',key:'vehicles',icon:Icons.directions_car_filled,color:Colors.indigo,page:const VehicleApplicationsPage()),
       (title:'Пассажиры',key:'passengers',icon:Icons.people_alt,color:Colors.teal,page:const PassengersPage()),
       (title:'Заказы',key:'orders',icon:Icons.receipt_long,color:Colors.indigo,page:const OrdersPage()),
       (title:'Тарифы',key:'',icon:Icons.price_change,color:Colors.purple,page:const TariffsPage()),
@@ -342,6 +345,179 @@ Widget orderCard(Map o){
     if(busy)const LinearProgressIndicator(),...l.map(orderCard)
   ]));
 }}
+
+class VehicleApplicationsPage extends StatefulWidget {
+  const VehicleApplicationsPage({super.key});
+  @override State<VehicleApplicationsPage> createState()=>_VehicleApplicationsPageState();
+}
+
+class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
+  List<Map<String,dynamic>> rows=[];
+  bool loading=true;
+  String filter='На проверке';
+
+  @override void initState(){super.initState();load();}
+  Future<void> load() async {
+    try {
+      final result=await db.rpc('taxi_owner_list_vehicle_applications');
+      if(mounted)setState(()=>rows=(result as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());
+    } catch(e) {
+      if(mounted)sayOwnerError(context,e,action:'Заявки автомобилей');
+    } finally {if(mounted)setState(()=>loading=false);}
+  }
+
+  Future<String?> signedPhoto(String path) async {
+    if(path.isEmpty)return null;
+    return db.storage.from('driver-docs').createSignedUrl(path,3600);
+  }
+
+  Widget photo(String label,String path) {
+    if(path.isEmpty)return const SizedBox.shrink();
+    return FutureBuilder<String>(
+      future:signedPhoto(path),
+      builder:(context,snapshot)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(label,style:const TextStyle(fontWeight:FontWeight.w700)),
+        const SizedBox(height:6),
+        if(snapshot.hasError)const Text('Фото не удалось открыть')
+        else if(!snapshot.hasData)const SizedBox(height:80,child:Center(child:CircularProgressIndicator()))
+        else ClipRRect(borderRadius:BorderRadius.circular(12),child:Image.network(snapshot.data!,height:170,width:double.infinity,fit:BoxFit.contain,
+          errorBuilder:(_,__,___)=>const SizedBox(height:70,child:Center(child:Text('Фото недоступно'))))),
+        const SizedBox(height:12),
+      ]),
+    );
+  }
+
+  Future<void> reject(Map<String,dynamic> app) async {
+    final pin=await askOwnerPin(context);if(pin==null)return;
+    final reason=await askAdminReason(context,title:'Причина отклонения автомобиля');
+    if(reason==null)return;
+    try {
+      await db.rpc('taxi_owner_reject_vehicle_application',params:{
+        'p_application_id':app['id'],'p_reason':reason,
+      });
+      await load();
+      if(mounted)say(context,'Заявка отклонена. Действующий автомобиль не изменён.');
+    } catch(e) {if(mounted)sayOwnerError(context,e,action:'Отклонение автомобиля');}
+  }
+
+  Future<void> approve(Map<String,dynamic> app) async {
+    final pin=await askOwnerPin(context);if(pin==null)return;
+    final year=(app['vehicle_year'] as num?)?.toInt()??0;
+    List<Map<String,dynamic>> tariffs=[];
+    try {
+      final result=await db.from('taxi_service_tariffs')
+        .select('id,title,service,min_vehicle_year,is_enabled')
+        .eq('is_enabled',true).lte('min_vehicle_year',year).order('sort_order');
+      tariffs=(result as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+    } catch(e) {if(mounted)sayOwnerError(context,e,action:'Загрузка тарифов');return;}
+
+    String category=(app['vehicle_category']??'passenger').toString();
+    final selected=<String>{
+      ...tariffs.where((t)=>t['id']!='tow_truck').map((t)=>(t['id']??'').toString()),
+    };
+    final confirmed=await showDialog<bool>(context:context,builder:(dialogContext)=>StatefulBuilder(
+      builder:(dialogContext,setDialogState)=>AlertDialog(
+        title:const Text('Одобрение автомобиля'),
+        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('\${app['vehicle_make']} · \${app['vehicle_year']} г. · \${app['vehicle_plate']}'),
+          const SizedBox(height:12),
+          DropdownButtonFormField<String>(
+            value:category,
+            decoration:const InputDecoration(labelText:'Категория'),
+            items:const [
+              DropdownMenuItem(value:'passenger',child:Text('Легковой автомобиль')),
+              DropdownMenuItem(value:'tow_truck',child:Text('Эвакуатор')),
+            ],
+            onChanged:(value)=>setDialogState((){
+              category=value??'passenger';
+              selected.remove('tow_truck');
+              if(category=='tow_truck') {
+                selected.clear();
+                if(tariffs.any((t)=>t['id']=='tow_truck'))selected.add('tow_truck');
+              } else if(selected.isEmpty) {
+                selected.addAll(tariffs.where((t)=>t['id']!='tow_truck').map((t)=>(t['id']??'').toString()));
+              }
+            }),
+          ),
+          const SizedBox(height:12),
+          const Text('Разрешённые тарифы',style:TextStyle(fontWeight:FontWeight.w800)),
+          if(tariffs.isEmpty)const Padding(padding:EdgeInsets.all(8),child:Text('Нет включённых тарифов, подходящих по году выпуска.')),
+          ...tariffs.where((t)=>category=='tow_truck'?t['id']=='tow_truck':t['id']!='tow_truck').map((t){
+            final id=(t['id']??'').toString();
+            return CheckboxListTile(
+              dense:true,contentPadding:EdgeInsets.zero,
+              title:Text((t['title']??id).toString()),
+              subtitle:Text('Минимальный год: \${t['min_vehicle_year']}'),
+              value:selected.contains(id),
+              onChanged:(checked)=>setDialogState((){
+                if(checked==true)selected.add(id);else selected.remove(id);
+              }),
+            );
+          }),
+          if(category=='tow_truck'&&!tariffs.any((t)=>t['id']=='tow_truck'))
+            const Text('Тариф эвакуатора выключен. Сначала включите его в разделе «Тарифы».',style:TextStyle(color:Colors.red)),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:const Text('Отмена')),
+          FilledButton(onPressed:selected.isEmpty?null:()=>Navigator.pop(dialogContext,true),child:const Text('Одобрить')),
+        ],
+      ),
+    ));
+    if(confirmed!=true)return;
+    try {
+      await db.rpc('taxi_owner_approve_vehicle_application',params:{
+        'p_application_id':app['id'],
+        'p_vehicle_category':category,
+        'p_allowed_tariffs':selected.toList(),
+      });
+      await load();
+      if(mounted)say(context,'Автомобиль одобрен. Назначенные тарифы закреплены за водителем.');
+    } catch(e) {if(mounted)sayOwnerError(context,e,action:'Одобрение автомобиля');}
+  }
+
+  Widget applicationCard(Map<String,dynamic> app) {
+    final pending=app['status']=='pending';
+    final current='\${app['current_vehicle_make']??'—'} \${app['current_vehicle_year']??''} · \${app['current_vehicle_plate']??'—'}';
+    return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
+      crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[
+          Expanded(child:Text((app['driver_name']??'Водитель').toString(),style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900))),
+          Chip(label:Text(pending?'На проверке':app['status']=='approved'?'Одобрено':'Отклонено')),
+        ]),
+        Text((app['driver_phone']??'Телефон не указан').toString()),
+        const Divider(height:20),
+        Text('Заявленный автомобиль',style:const TextStyle(fontWeight:FontWeight.w800)),
+        Text('\${app['vehicle_make']} · \${app['vehicle_color']} · \${app['vehicle_plate']}'),
+        Text('Год: \${app['vehicle_year']} · Категория: \${app['vehicle_category']=='tow_truck'?'Эвакуатор':'Легковой'}'),
+        if((app['current_vehicle_make']??'').toString().isNotEmpty)
+          Padding(padding:const EdgeInsets.only(top:6),child:Text('Сейчас активен: $current',style:const TextStyle(color:muted))),
+        if((app['rejection_reason']??'').toString().isNotEmpty)
+          Padding(padding:const EdgeInsets.only(top:6),child:Text('Причина: \${app['rejection_reason']}',style:const TextStyle(color:Colors.red))),
+        const SizedBox(height:12),
+        photo('Водительское удостоверение',(app['driver_license_front_url']??'').toString()),
+        photo('Техпаспорт автомобиля',(app['car_reg_front_url']??'').toString()),
+        photo('Автомобиль с госномером',(app['car_photo_url']??'').toString()),
+        if(pending)Wrap(spacing:8,children:[
+          FilledButton.icon(onPressed:()=>approve(app),icon:const Icon(Icons.check),label:const Text('Одобрить')),
+          OutlinedButton.icon(onPressed:()=>reject(app),icon:const Icon(Icons.close),label:const Text('Отклонить')),
+        ]),
+      ],
+    )));
+  }
+
+  @override Widget build(BuildContext context) {
+    final visible=rows.where((x)=>filter=='Все'||(filter=='На проверке'&&x['status']=='pending')||(filter=='Одобрено'&&x['status']=='approved')||(filter=='Отклонено'&&x['status']=='rejected')).toList();
+    return RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
+      head('Контроль автомобилей','Каждая новая машина проходит вашу проверку до допуска к тарифам.'),
+      Wrap(spacing:6,children:['На проверке','Все','Одобрено','Отклонено'].map((x)=>ChoiceChip(
+        label:Text('$x${x=='На проверке'?' · \${rows.where((r)=>r['status']=='pending').length}':''}'),
+        selected:filter==x,onSelected:(_)=>setState(()=>filter=x))).toList()),
+      if(loading)const LinearProgressIndicator(),
+      if(visible.isEmpty&&!loading)const Padding(padding:EdgeInsets.all(24),child:Center(child:Text('Заявок в этом разделе нет.'))),
+      ...visible.map(applicationCard),
+    ]));
+  }
+}
 
 class TariffsPage extends StatefulWidget{const TariffsPage({super.key});@override State<TariffsPage>createState()=>_Tariffs();}
 class _Tariffs extends State<TariffsPage>{
