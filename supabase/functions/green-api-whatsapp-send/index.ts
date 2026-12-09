@@ -20,9 +20,8 @@ Deno.serve(async (req: Request) => {
   const hookSecret = req.headers.get("x-bake-hook-secret") ?? "";
   const url = Deno.env.get("SUPABASE_URL");
   const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS");
-  const serviceKey = secretKeysRaw
-    ? JSON.parse(secretKeysRaw).default
-    : Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const serviceKey = (secretKeysRaw ? JSON.parse(secretKeysRaw).default : null) ??
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !serviceKey) return json({ error: "server_configuration_error" }, 500);
 
   const admin = createClient(url, serviceKey, {
@@ -86,15 +85,25 @@ Deno.serve(async (req: Request) => {
     }
 
     const endpoint = `${cfg.api_url.replace(/\/$/, "")}/waInstance${cfg.instance_id}/sendMessage/${cfg.instance_token}`;
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chatId: `${normalized}@c.us`,
-        message: String(row.message_text),
-      }),
-      signal: AbortSignal.timeout(20000),
-    });
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chatId: `${normalized}@c.us`,
+          message: String(row.message_text),
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+    } catch (sendError) {
+      await admin.from("whatsapp_outbox").update({
+        status: "failed",
+        last_error: String(sendError).slice(0, 1000),
+        processed_at: new Date().toISOString(),
+      }).eq("id", outboxId);
+      return json({ error: "green_api_network_error" }, 502);
+    }
     const responseText = await response.text();
     if (!response.ok) {
       const safeError = `GREEN-API HTTP ${response.status}: ${responseText}`.slice(0, 1000);
