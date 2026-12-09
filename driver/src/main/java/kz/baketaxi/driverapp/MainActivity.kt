@@ -133,6 +133,41 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var locationManager: LocationManager? = null
     private val permissionCode = 701
     private val prefs: SharedPreferences by lazy { getSharedPreferences("bake_driver_native", MODE_PRIVATE) }
+    private val uiLanguage: String
+        get() = prefs.getString("ui_language", "ru") ?: "ru"
+
+    private fun uiText(value: String): String = if (uiLanguage == "kk") kazakhUiText[value] ?: value else value
+
+    private val kazakhUiText = mapOf(
+        "Профиль водителя" to "Жүргізуші профилі", "СТАТУС" to "КҮЙІ",
+        "На линии" to "Желіде", "Не на линии" to "Желіде емес",
+        "Ожидание координат" to "Координаттар күтілуде",
+        "УСЛУГИ И ТАРИФЫ" to "ҚЫЗМЕТТЕР МЕН ТАРИФТЕР", "Не выбраны" to "Таңдалмаған",
+        "НАВИГАТОР" to "НАВИГАТОР", "ФОТОКОНТРОЛЬ И ДОПУСК" to "ФОТОБАҚЫЛАУ ЖӘНЕ РҰҚСАТ",
+        "Фотографии одобрены" to "Фотосуреттер мақұлданды",
+        "Фотографии отправлены / ожидают проверки" to "Фотосуреттер жіберілді / тексерілуде",
+        "Отклонено · требуется повторная подача" to "Қабылданбады · қайта жіберу қажет",
+        "Загрузите три обязательные фотографии" to "Міндетті үш фотосуретті жүктеңіз",
+        "Водительское удостоверение" to "Жүргізуші куәлігі",
+        "Техпаспорт автомобиля" to "Көлік құралының техпаспорті",
+        "Автомобиль с государственным номером" to "Мемлекеттік нөмірі бар көлік",
+        "ОТПРАВИТЬ 3 ФОТО НА ПРОВЕРКУ" to "3 ФОТОНЫ ТЕКСЕРУГЕ ЖІБЕРУ",
+        "ID УЧЁТНОЙ ЗАПИСИ" to "ТІРКЕЛГІ ID",
+        "Подключение к Supabase ещё не выполнено" to "Supabase жүйесіне қосылмаған",
+        "Профиль" to "Профиль", "УСЛУГИ" to "ҚЫЗМЕТТЕР", "ЗАКРЫТЬ" to "ЖАБУ",
+        "Русский" to "Орысша", "Қазақша" to "Қазақша",
+        "Язык приложения" to "Қолданба тілі", "Выберите язык интерфейса" to "Интерфейс тілін таңдаңыз",
+        "Комфорт" to "Комфорт", "Трезвый водитель" to "Жеке жүргізуші",
+        "Курьер (Мопед)" to "Курьер (мопед)", "Доставка" to "Жеткізу",
+        "Грузовой" to "Жүк көлігі", "Межгород" to "Қалааралық",
+        "Эвакуатор" to "Эвакуатор", "Шиномонтаж" to "Шиномонтаж",
+        "ПРИНЯТЬ" to "ҚАБЫЛДАУ", "ПОЕХАТЬ" to "ЖОЛҒА ШЫҒУ",
+        "ЗАВЕРШИТЬ" to "АЯҚТАУ", "ОТМЕНА" to "БАС ТАРТУ",
+        "СОХРАНИТЬ" to "САҚТАУ", "НАЙТИ" to "ТАБУ",
+        "Введите адрес" to "Мекенжайды енгізіңіз", "Адрес не найден" to "Мекенжай табылмады",
+        "Ошибка загрузки заказов" to "Тапсырыстарды жүктеу қатесі"
+    )
+
     private var online = false
     private var presenceSynced = false
     private var verificationStatus = "draft"
@@ -2421,7 +2456,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
     }
 
-    private fun orderTariffLabel(order: JSONObject): String = when (orderTariffKey(order)) {
+    private fun orderTariffLabel(order: JSONObject): String = uiText(when (orderTariffKey(order)) {
         "economy" -> "Эконом"
         "comfort" -> "Комфорт"
         "comfort_plus" -> "Комфорт+"
@@ -2431,7 +2466,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         "tow" -> "Эвакуатор"
         "tire" -> "Шиномонтаж"
         else -> serviceLabel(order.optString("service"))
-    }
+    })
 
     private fun requestNearbyTripDistance(orderId: String, order: JSONObject) {
         if (nearbyTripDistanceCache.containsKey(orderId) ||
@@ -4329,7 +4364,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         for ((key, label) in documentSlots) {
             val hasPhoto = !documentPaths[key].isNullOrBlank() ||
                 !prefs.getString("driver_doc_" + key, null).isNullOrBlank()
-            profileDocumentButtons[key]?.text = (if (hasPhoto) "✓ " else "＋ ") + label
+            profileDocumentButtons[key]?.text = (if (hasPhoto) "✓ " else "＋ ") + uiText(label)
         }
         profileDocumentSubmitButton?.isEnabled = documentSlots.keys.all { key ->
             !documentPaths[key].isNullOrBlank() ||
@@ -4529,6 +4564,22 @@ class MainActivity : ComponentActivity(), LocationListener {
             setPadding(dp(20), dp(12), dp(20), dp(8))
         }
         root.addView(text("BAKE TAXI", 21f, navy, true))
+        root.addView(Button(this).apply {
+            text = "${uiText("Язык приложения")}: ${if (uiLanguage == "kk") "Қазақша" else "Русский"}"
+            isAllCaps = false
+            setOnClickListener {
+                val choices = arrayOf("Русский", "Қазақша")
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(uiText("Выберите язык интерфейса"))
+                    .setSingleChoiceItems(choices, if (uiLanguage == "kk") 1 else 0) { dialog, which ->
+                        prefs.edit().putString("ui_language", if (which == 1) "kk" else "ru").apply()
+                        dialog.dismiss()
+                        recreate()
+                    }
+                    .setNegativeButton(uiText("ОТМЕНА"), null)
+                    .show()
+            }
+        })
         root.addView(text("Профиль водителя", 14f, muted, false).apply {
             setPadding(0, dp(3), 0, dp(14))
         })
@@ -4538,7 +4589,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         section("СТАТУС", if (online) "На линии" else "Не на линии")
         section("GPS", lastGpsLocation?.let { "Получен · точность %.0f м".format(it.accuracy) } ?: "Ожидание координат")
-        section("УСЛУГИ И ТАРИФЫ", activeServices.mapNotNull { serviceLabels[it] }.ifEmpty { listOf("Не выбраны") }.joinToString(", "))
+        section("УСЛУГИ И ТАРИФЫ", activeServices.mapNotNull { serviceLabels[it]?.let(::uiText) }.ifEmpty { listOf("Не выбраны") }.joinToString(", "))
         section("НАВИГАТОР", when (navigator) {
             "2gis" -> "2ГИС"
             "yandex" -> "Яндекс Навигатор"
@@ -4799,7 +4850,7 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     private fun text(value: String, size: Float, color: Int, bold: Boolean) =
         TextView(this).apply {
-            text = value
+            text = uiText(value)
             textSize = size
             setTextColor(color)
             if (bold) setTypeface(typeface, Typeface.BOLD)
