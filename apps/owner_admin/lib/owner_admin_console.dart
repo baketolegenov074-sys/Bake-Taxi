@@ -421,14 +421,15 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
     } catch(e) {if(mounted)sayOwnerError(context,e,action:'Загрузка тарифов');return;}
 
     String category=(app['vehicle_category']??'passenger').toString();
-    final selected=<String>{
-      if(tariffs.any((t)=>t['id']=='econom')) 'econom',
+    final preferredTariff=switch(category) {
+      'tow_truck'=>'tow_truck',
+      'cargo'=>'freight',
+      'moped'=>'moped_courier',
+      _=>'econom',
     };
-    if(category=='tow_truck'&&tariffs.any((t)=>t['id']=='tow_truck')) {
-      selected
-        ..clear()
-        ..add('tow_truck');
-    }
+    final selected=<String>{
+      if(tariffs.any((t)=>t['id']==preferredTariff)) preferredTariff,
+    };
     final confirmed=await showDialog<bool>(context:context,builder:(dialogContext)=>StatefulBuilder(
       builder:(dialogContext,setDialogState)=>AlertDialog(
         title:const Text('Одобрение автомобиля'),
@@ -440,17 +441,20 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
             decoration:const InputDecoration(labelText:'Категория'),
             items:const [
               DropdownMenuItem(value:'passenger',child:Text('Легковой автомобиль')),
+              DropdownMenuItem(value:'cargo',child:Text('Грузовой автомобиль')),
+              DropdownMenuItem(value:'moped',child:Text('Мопед / мотоцикл')),
               DropdownMenuItem(value:'tow_truck',child:Text('Эвакуатор')),
             ],
             onChanged:(value)=>setDialogState((){
               category=value??'passenger';
-              selected.remove('tow_truck');
-              if(category=='tow_truck') {
-                selected.clear();
-                if(tariffs.any((t)=>t['id']=='tow_truck'))selected.add('tow_truck');
-              } else if(selected.isEmpty && tariffs.any((t)=>t['id']=='econom')) {
-                selected.add('econom');
-              }
+              selected.clear();
+              final preferred=switch(category) {
+                'tow_truck'=>'tow_truck',
+                'cargo'=>'freight',
+                'moped'=>'moped_courier',
+                _=>'econom',
+              };
+              if(tariffs.any((t)=>t['id']==preferred))selected.add(preferred);
             }),
           ),
           const SizedBox(height:12),
@@ -522,7 +526,14 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
             ],
             onChanged:(value)=>setDialogState((){
               category=value??'passenger';
-              selected.removeWhere((id)=>category=='tow_truck'?id!='tow_truck':id=='tow_truck');
+              selected.clear();
+              final preferred=switch(category) {
+                'tow_truck'=>'tow_truck',
+                'cargo'=>'freight',
+                'moped'=>'moped_courier',
+                _=>'econom',
+              };
+              if(tariffs.any((t)=>t['id']==preferred))selected.add(preferred);
             }),
           ),
           const SizedBox(height:10),
@@ -564,7 +575,7 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
     final tariffs=driver['allowed_tariffs'] is List
       ? (driver['allowed_tariffs'] as List).join(', ')
       : 'не назначены';
-    final approved=driver['approval_status']=='approved'&&driver['verification_status']=='approved'&&year!=null&&tariffs!='';
+    final approved=driver['approval_status']=='approved'&&driver['verification_status']=='approved'&&driver['is_blocked']!=true;
     return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
@@ -573,7 +584,7 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
         ]),
         Text((driver['driver_phone']??'Телефон не указан').toString()),
         Text(make.isEmpty?'Автомобиль не зарегистрирован':'$make · ${driver['vehicle_color']??''} · ${driver['vehicle_plate']??'—'}'),
-        Text('Год: ${year??'не указан'} · Категория: ${driver['vehicle_category']=='tow_truck'?'Эвакуатор':'Легковой'}'),
+        Text('Год: ${year??'не указан'} · Категория: ${vehicleCategoryLabel(driver['vehicle_category'])}'),
         Text('Разрешённые тарифы: $tariffs'),
         Text('Статус: ${driver['is_online']==true?'На линии':'Не на линии'} · ${driver['is_blocked']==true?'Заблокирован':'Не заблокирован'}'),
         if(year==null)const Padding(padding:EdgeInsets.only(top:6),child:Text('Нет года выпуска. Требуется заявка с документами; выход на линию закрыт.',style:TextStyle(color:Colors.red))),
@@ -584,6 +595,13 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
       ],
     )));
   }
+
+  String vehicleCategoryLabel(dynamic raw) => const {
+    'passenger':'Легковой автомобиль',
+    'cargo':'Грузовой автомобиль',
+    'moped':'Мопед / мотоцикл',
+    'tow_truck':'Эвакуатор',
+  }[(raw??'passenger').toString()] ?? 'Легковой автомобиль';
 
   Widget applicationCard(Map<String,dynamic> app) {
     final pending=app['status']=='pending';
@@ -598,7 +616,7 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
         const Divider(height:20),
         Text('Заявленный автомобиль',style:const TextStyle(fontWeight:FontWeight.w800)),
         Text('${app['vehicle_make']} · ${app['vehicle_color']} · ${app['vehicle_plate']}'),
-        Text('Год: ${app['vehicle_year']} · Категория: ${app['vehicle_category']=='tow_truck'?'Эвакуатор':'Легковой'}'),
+        Text('Год: ${app['vehicle_year']} · Категория: ${vehicleCategoryLabel(app['vehicle_category'])}'),
         if((app['current_vehicle_make']??'').toString().isNotEmpty)
           Padding(padding:const EdgeInsets.only(top:6),child:Text('Сейчас активен: $current',style:const TextStyle(color:muted))),
         if((app['rejection_reason']??'').toString().isNotEmpty)
