@@ -4664,7 +4664,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
             val categoryNotice = text(
                 if (value("requested_vehicle_category").isNotBlank() && value("requested_vehicle_category") != value("vehicle_category"))
-                    "Выбранный тип ожидает подтверждения владельцем. До подтверждения тарифы не активируются."
+                    "Тип выбран на этом устройстве. Серверную категорию и тарифы назначает владелец."
                 else "Категорию транспорта и разрешённые тарифы подтверждает владелец.", 11f, muted, false)
             val content = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -4724,7 +4724,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                             if (yearWarning) {
                                 Toast.makeText(this@MainActivity, "Автомобиль не подходит по году для части тарифов. Минимальный год: $minRequired.", Toast.LENGTH_LONG).show()
                             } else if (requestedCategory != approvedVehicleCategory) {
-                                Toast.makeText(this@MainActivity, "Тип транспорта сохранён как запрос и ожидает подтверждения владельцем.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(this@MainActivity, "Тип транспорта сохранён локально. Серверную категорию должен подтвердить владелец.", Toast.LENGTH_LONG).show()
                             } else {
                                 Toast.makeText(this@MainActivity, "Профиль и год выпуска сохранены.", Toast.LENGTH_SHORT).show()
                             }
