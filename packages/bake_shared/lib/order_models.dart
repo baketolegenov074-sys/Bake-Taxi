@@ -4,6 +4,7 @@ enum BakeServiceType { cityTaxi, intercity, parcel, freight, towTruck, mobileTir
 enum BakeOrderStatus {
   draft,
   searching,
+  reserved,
   accepted,
   driverArriving,
   arrived,
