@@ -671,7 +671,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         fun tab(icon: String, label: String, id: String) = Button(this).apply {
             text = "$icon  $label"
-            textSize = if (id == "intercity") 10f else 12f
+            textSize = 10.5f
             isAllCaps = false
             isSingleLine = true
             maxLines = 1
@@ -2145,7 +2145,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     val person=people.optJSONObject(j) ?: continue
                     val phone=person.optString("phone",person.optString("passenger_phone"))
                     card.addView(Button(this).apply {
-                        text="Позвонить"; textSize=11f; isAllCaps=false; isEnabled=phone.isNotBlank()
+                        text="Звонить"; textSize=11f; isAllCaps=false; isEnabled=phone.isNotBlank()
                         setOnClickListener { if(phone.isNotBlank()) startActivity(Intent(Intent.ACTION_DIAL,android.net.Uri.parse("tel:"+phone))) }
                     },LinearLayout.LayoutParams(-1,dp(38)))
                 }
