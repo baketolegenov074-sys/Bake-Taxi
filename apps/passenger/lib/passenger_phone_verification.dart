@@ -148,7 +148,11 @@ Future<bool> deletePassengerAccountWithConfirmation(BuildContext context) async 
     if (response.status < 200 || response.status >= 300) {
       throw Exception('Сервер отклонил удаление (HTTP ${response.status}).');
     }
-    await client.auth.signOut(scope: SignOutScope.local);
+    try {
+      await client.auth.signOut(scope: SignOutScope.local);
+    } catch (_) {
+      // The server has already deleted this auth user; local sign-out still clears the device session.
+    }
     final prefs = await SharedPreferences.getInstance();
     for (final key in prefs.getKeys().toList()) {
       final lower = key.toLowerCase();
