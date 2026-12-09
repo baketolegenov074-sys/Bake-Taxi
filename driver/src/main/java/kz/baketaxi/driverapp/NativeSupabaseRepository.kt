@@ -72,7 +72,7 @@ class NativeSupabaseRepository(private val context: Context) {
         activeTariffs: Set<String> = services
     ) = withContext(Dispatchers.IO) {
         val id = ensureAnonymousSession()
-        val query = "/rest/v1/taxi_drivers?user_id=eq.$id&select=user_id,approval_status,verification_status,is_blocked"
+        val query = "/rest/v1/taxi_drivers?user_id=eq.$id&select=user_id,approval_status,verification_status,is_blocked,vehicle_category,vehicle_year,allowed_tariffs"
         val existing = JSONArray(execute(authRequest(query).get().build()))
         val serviceArray = JSONArray(services.toList())
         val tariffArray = JSONArray(activeTariffs.toList())
@@ -81,6 +81,28 @@ class NativeSupabaseRepository(private val context: Context) {
             if (driver == null || driver.optString("verification_status") != "approved" ||
                 driver.optString("approval_status") != "approved" || driver.optBoolean("is_blocked", false)) {
                 throw IOException("Документы не одобрены. Загрузите комплект документов и дождитесь проверки владельца Bake Taxi.")
+            }
+            val category = driver.optString("vehicle_category", "passenger")
+            val year = if (driver.isNull("vehicle_year")) null else driver.optInt("vehicle_year")
+            val allowedJson = driver.optJSONArray("allowed_tariffs") ?: JSONArray().put("economy")
+            val allowed = (0 until allowedJson.length()).map { allowedJson.optString(it) }.toSet()
+            val requested = activeTariffs.map { if (it == "econom") "economy" else it }.toSet()
+            if (requested.isEmpty() || !allowed.containsAll(requested)) throw IOException("Выбранные тарифы не одобрены владельцем.")
+            if (category == "tow_truck" && requested.any { it != "tow_truck" }) throw IOException("Эвакуатору разрешён только тариф «Эвакуатор».")
+            if (category == "passenger" && "tow_truck" in requested) throw IOException("Легковому автомобилю недоступен тариф «Эвакуатор».")
+            val settings = driverTariffSettings()
+            for (tariff in requested) {
+                val rowId = if (tariff == "economy") "econom" else tariff
+                var minYear = 2005
+                for (index in 0 until settings.length()) {
+                    val row = settings.optJSONObject(index) ?: continue
+                    if (row.optString("id") == rowId) { minYear = row.optInt("min_vehicle_year", 2005); break }
+                }
+                val legacyEconomyWithoutYear = category == "passenger" && tariff == "economy" && year == null
+                if (!legacyEconomyWithoutYear && (year == null || year < minYear)) {
+                    val label = if (tariff == "economy") "Эконом" else tariff
+                    throw IOException("Автомобиль не подходит по году выпуска для тарифа $label. Минимальный год: $minYear.")
+                }
             }
         }
 
@@ -132,13 +154,17 @@ class NativeSupabaseRepository(private val context: Context) {
         .put("vehicle_make", profilePrefs.getString("vehicle_make", "").orEmpty())
         .put("vehicle_color", profilePrefs.getString("vehicle_color", "").orEmpty())
         .put("vehicle_plate", profilePrefs.getString("vehicle_plate", "").orEmpty())
+        .put("vehicle_year", profilePrefs.getString("vehicle_year", "").orEmpty())
+        .put("requested_vehicle_category", profilePrefs.getString("requested_vehicle_category", "").orEmpty())
 
     fun saveLocalDriverProfile(
         name: String,
         phone: String,
         vehicleMake: String,
         vehicleColor: String,
-        vehiclePlate: String
+        vehiclePlate: String,
+        vehicleYear: Int?,
+        requestedVehicleCategory: String
     ) {
         profilePrefs.edit()
             .putString("driver_name", name.trim())
@@ -146,6 +172,8 @@ class NativeSupabaseRepository(private val context: Context) {
             .putString("vehicle_make", vehicleMake.trim())
             .putString("vehicle_color", vehicleColor.trim())
             .putString("vehicle_plate", vehiclePlate.trim())
+            .putString("vehicle_year", vehicleYear?.toString().orEmpty())
+            .putString("requested_vehicle_category", requestedVehicleCategory)
             .apply()
     }
 
@@ -158,15 +186,22 @@ class NativeSupabaseRepository(private val context: Context) {
     suspend fun driverProfile(): JSONObject = withContext(Dispatchers.IO) {
         val local = localDriverProfile()
         val id = ensureAnonymousSession()
-        val path = "/rest/v1/taxi_drivers?user_id=eq.$id&select=driver_name,driver_phone,vehicle_make,vehicle_color,vehicle_plate&limit=1"
+        val path = "/rest/v1/taxi_drivers?user_id=eq.$id&select=driver_name,driver_phone,vehicle_make,vehicle_color,vehicle_plate,vehicle_category,vehicle_year,allowed_tariffs&limit=1"
         val rows = JSONArray(execute(authRequest(path).get().build()))
         val remote = if (rows.length() == 0) null else rows.getJSONObject(0)
+        val remoteYear = remote?.opt("vehicle_year")
+        val localYear = profileValue(local, "vehicle_year")
+        val allowed = remote?.optJSONArray("allowed_tariffs") ?: JSONArray().put("economy")
         JSONObject()
             .put("driver_name", profileValue(remote, "driver_name").ifBlank { profileValue(local, "driver_name") })
             .put("driver_phone", profileValue(remote, "driver_phone").ifBlank { profileValue(local, "driver_phone") })
             .put("vehicle_make", profileValue(remote, "vehicle_make").ifBlank { profileValue(local, "vehicle_make") })
             .put("vehicle_color", profileValue(remote, "vehicle_color").ifBlank { profileValue(local, "vehicle_color") })
             .put("vehicle_plate", profileValue(remote, "vehicle_plate").ifBlank { profileValue(local, "vehicle_plate") })
+            .put("vehicle_category", profileValue(remote, "vehicle_category").ifBlank { "passenger" })
+            .put("vehicle_year", if (remoteYear == null || remoteYear == JSONObject.NULL) localYear else remoteYear)
+            .put("requested_vehicle_category", profileValue(local, "requested_vehicle_category"))
+            .put("allowed_tariffs", allowed)
     }
 
     suspend fun saveDriverProfile(
@@ -174,9 +209,11 @@ class NativeSupabaseRepository(private val context: Context) {
         phone: String,
         vehicleMake: String,
         vehicleColor: String,
-        vehiclePlate: String
+        vehiclePlate: String,
+        vehicleYear: Int?,
+        requestedVehicleCategory: String
     ) = withContext(Dispatchers.IO) {
-        saveLocalDriverProfile(name, phone, vehicleMake, vehicleColor, vehiclePlate)
+        saveLocalDriverProfile(name, phone, vehicleMake, vehicleColor, vehiclePlate, vehicleYear, requestedVehicleCategory)
         val id = ensureAnonymousSession()
         val query = "/rest/v1/taxi_drivers?user_id=eq.$id"
         val existing = JSONArray(execute(authRequest(query + "&select=user_id").get().build()))
@@ -186,12 +223,14 @@ class NativeSupabaseRepository(private val context: Context) {
             .put("vehicle_make", vehicleMake.trim())
             .put("vehicle_color", vehicleColor.trim())
             .put("vehicle_plate", vehiclePlate.trim())
+            .put("vehicle_year", vehicleYear ?: JSONObject.NULL)
             .put("updated_at", java.time.Instant.now().toString())
         if (existing.length() == 0) {
             payload.put("user_id", id)
                 .put("approval_status", "approved")
                 .put("is_online", false)
                 .put("services", JSONArray())
+                .put("vehicle_year", vehicleYear ?: JSONObject.NULL)
             execute(authRequest("/rest/v1/taxi_drivers")
                 .header("Prefer", "return=minimal")
                 .post(payload.toString().toRequestBody(JSON)).build())
@@ -200,6 +239,12 @@ class NativeSupabaseRepository(private val context: Context) {
                 .header("Prefer", "return=minimal")
                 .patch(payload.toString().toRequestBody(JSON)).build())
         }
+    }
+
+    suspend fun driverTariffSettings(): JSONArray = withContext(Dispatchers.IO) {
+        ensureAnonymousSession()
+        val path = "/rest/v1/taxi_service_tariffs?is_enabled=eq.true&select=id,min_vehicle_year,is_enabled,title,service,vehicle_class&order=id.asc"
+        JSONArray(execute(authRequest(path).get().build()))
     }
 
     suspend fun driverVerificationInfo(): JSONObject = withContext(Dispatchers.IO) {
@@ -242,8 +287,10 @@ class NativeSupabaseRepository(private val context: Context) {
         val local = localDriverProfile()
         val values = listOf("driver_name", "driver_phone", "vehicle_make", "vehicle_color", "vehicle_plate")
             .map { profileValue(local, it) }
+        val year = profileValue(local, "vehicle_year").toIntOrNull()
+        val category = profileValue(local, "requested_vehicle_category").ifBlank { "passenger" }
         if (values.any { it.isNotBlank() }) {
-            saveDriverProfile(values[0], values[1], values[2], values[3], values[4])
+            saveDriverProfile(values[0], values[1], values[2], values[3], values[4], year, category)
         }
     }
 
