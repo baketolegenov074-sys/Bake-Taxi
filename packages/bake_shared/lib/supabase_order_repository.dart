@@ -100,7 +100,7 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
           .from('taxi_orders')
           .select()
           .eq('driver_id', userId)
-          .inFilter('status', ['accepted', 'driverArriving', 'arrived', 'inProgress'])
+          .inFilter('status', ['reserved', 'accepted', 'driverArriving', 'arrived', 'inProgress'])
           .maybeSingle();
       return row == null ? null : _fromRow(row);
     } on PostgrestException catch (error) {
@@ -165,6 +165,24 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
     try {
       final row = await _client.rpc(
         'taxi_accept_order',
+        params: {'p_order_id': orderId},
+      );
+      return _fromRow(Map<String, dynamic>.from(row as Map));
+    } on PostgrestException catch (error) {
+      throw BakeApiException(error.message);
+    }
+  }
+
+  @override
+  Future<BakeOrderRequest> cancelDriverOrder({
+    required String orderId,
+    required bool intercityReservation,
+  }) async {
+    try {
+      final row = await _client.rpc(
+        intercityReservation
+            ? 'taxi_driver_cancel_intercity_reservation'
+            : 'taxi_driver_cancel_order',
         params: {'p_order_id': orderId},
       );
       return _fromRow(Map<String, dynamic>.from(row as Map));
