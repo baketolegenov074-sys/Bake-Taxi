@@ -564,7 +564,7 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
     final tariffs=driver['allowed_tariffs'] is List
       ? (driver['allowed_tariffs'] as List).join(', ')
       : 'не назначены';
-    final approved=driver['approval_status']=='approved'&&driver['verification_status']=='approved';
+    final approved=driver['approval_status']=='approved'&&driver['verification_status']=='approved'&&year!=null&&tariffs!='';
     return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
