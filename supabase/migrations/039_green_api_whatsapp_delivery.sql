@@ -117,7 +117,7 @@ begin
     v_phone := '+7' || v_phone;
   end if;
 
-  if v_phone !~ '^\\+[1-9][0-9]{7,14}$' or coalesce(p_code, '') !~ '^[0-9]{4}$' then
+  if pg_catalog.left(v_phone, 1) <> '+' or pg_catalog.substring(v_phone from 2) !~ '^[1-9][0-9]{7,14}$' or coalesce(p_code, '') !~ '^[0-9]{4}$' then
     return pg_catalog.jsonb_build_object('success', false, 'error', 'invalid_input');
   end if;
 
@@ -232,7 +232,7 @@ begin
     v_phone := '+7' || v_phone;
   end if;
 
-  if v_phone !~ '^\\+[1-9][0-9]{7,14}$' then
+  if pg_catalog.left(v_phone, 1) <> '+' or pg_catalog.substring(v_phone from 2) !~ '^[1-9][0-9]{7,14}$' then
     return pg_catalog.jsonb_build_object('success', false, 'error', 'invalid_phone');
   end if;
 
