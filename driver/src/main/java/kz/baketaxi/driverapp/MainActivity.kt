@@ -382,6 +382,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
         }, onReady = {
             map = mapEngine.map
+            updateOrderCardCameraPadding()
             map?.uiSettings?.isCompassEnabled = false
             map?.uiSettings?.isAttributionEnabled = true
             setupRoadWarningLayers()
@@ -839,6 +840,9 @@ class MainActivity : ComponentActivity(), LocationListener {
         })
 
         setContentView(root)
+        activeOrderPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateOrderCardCameraPadding()
+        }
         mapSearchRow?.elevation = dp(23).toFloat()
         mapSearchRow?.translationZ = dp(23).toFloat()
         routePreviewPanel.elevation = dp(30).toFloat()
@@ -1430,6 +1434,24 @@ class MainActivity : ComponentActivity(), LocationListener {
         onlineButton.compoundDrawablePadding = dp(7)
         onlineLabel.text = if (active) "На линии" else "Выйти на линию"
         onlineLabel.setTextColor(if (active) Color.rgb(28, 145, 78) else muted)
+    }
+
+    private fun updateOrderCardCameraPadding() {
+        val panel = activeOrderPanel
+        val visible = panel.visibility == View.VISIBLE && panel.height > 0
+        val layoutParams = panel.layoutParams as? FrameLayout.LayoutParams
+        val bottomPadding = if (visible) {
+            panel.height + (layoutParams?.bottomMargin ?: dp(8)) + dp(14)
+        } else 0
+        map?.setPadding(0, 0, 0, bottomPadding)
+        if (visible && followGps && (online || isGuidanceActive || currentOrderId.isNotBlank())) {
+            lastGpsLocation?.let { location ->
+                val snapped = lastRoadSnappedLocation?.takeIf {
+                    System.currentTimeMillis() - it.time in 0..2_000L
+                }?.let { LatLng(it.latitude, it.longitude) }
+                mapEngine.updateCourseUp(location, true, snapped)
+            }
+        }
     }
 
     private fun updateTripChrome() {
@@ -5047,16 +5069,28 @@ class MainActivity : ComponentActivity(), LocationListener {
                                 hasCenteredOnGps = true
                             }
                         } else {
-                            // Do not publish raw GPS as road-snapped data.
-                            lastRoadSnappedLocation = null
-                            mapEngine.updateRealLocation(fix)
-                            if (!hasCenteredOnGps && followGps) {
-                                if (online || isGuidanceActive || currentOrderId.isNotBlank()) {
-                                    mapEngine.updateCourseUp(fix, true)
-                                } else {
-                                    mapEngine.centerOnGps(LatLng(fix.latitude, fix.longitude))
+                            // Keep the last road-correlated point briefly if Valhalla misses one fix.
+                            // This prevents a single locate miss from pulling the vehicle arrow off-road.
+                            val recentRoadSnap = lastRoadSnappedLocation?.takeIf {
+                                System.currentTimeMillis() - it.time in 0..2_500L
+                            }
+                            if (recentRoadSnap != null) {
+                                mapEngine.updateCourseUp(
+                                    fix,
+                                    followGps,
+                                    LatLng(recentRoadSnap.latitude, recentRoadSnap.longitude)
+                                )
+                            } else {
+                                lastRoadSnappedLocation = null
+                                mapEngine.updateRealLocation(fix)
+                                if (!hasCenteredOnGps && followGps) {
+                                    if (online || isGuidanceActive || currentOrderId.isNotBlank()) {
+                                        mapEngine.updateCourseUp(fix, true)
+                                    } else {
+                                        mapEngine.centerOnGps(LatLng(fix.latitude, fix.longitude))
+                                    }
+                                    hasCenteredOnGps = true
                                 }
-                                hasCenteredOnGps = true
                             }
                         }
                     }
