@@ -2115,6 +2115,23 @@ class MainActivity : ComponentActivity(), LocationListener {
         screenScope.launch {
             try {
                 myIntercityOrders=repository.myIntercityOrders()
+                for (i in 0 until myIntercityOrders.length()) {
+                    val order = myIntercityOrders.optJSONObject(i) ?: continue
+                    val orderId = order.optString("id")
+                    if (order.optString("booking_mode") == "salon") {
+                        val passenger = JSONObject()
+                            .put("name", order.optString("passenger_name"))
+                            .put("phone", order.optString("passenger_phone"))
+                            .put("passenger_id", order.optString("passenger_id"))
+                        order.put("joined_passengers", JSONArray().put(passenger))
+                    } else {
+                        runCatching {
+                            order.put("joined_passengers", repository.intercityCarpoolPassengers(orderId))
+                        }.onFailure {
+                            android.util.Log.w("BAKE_INTERCITY", "Passenger contacts unavailable for $orderId", it)
+                        }
+                    }
+                }
                 checkIntercityDepartureReminder(myIntercityOrders)
                 if(selectedDriverTab=="intercity" && intercitySubtab=="mine") renderIntercityFeed()
             } catch(_:Exception) { }
@@ -2141,14 +2158,22 @@ class MainActivity : ComponentActivity(), LocationListener {
                 sharedRouteStops(order).forEach { stop ->
                     card.addView(text(stop.title+": "+stop.address+" · "+stop.distanceLabel+" · "+stop.timeLabel,11f,ink,false).apply { setPadding(0,dp(4),0,0) })
                 }
-                for(j in 0 until people.length()) {
-                    val person=people.optJSONObject(j) ?: continue
-                    val phone=person.optString("phone",person.optString("passenger_phone"))
-                    card.addView(Button(this).apply {
-                        text="Звонить"; textSize=11f; isAllCaps=false; isEnabled=phone.isNotBlank()
-                        setOnClickListener { if(phone.isNotBlank()) startActivity(Intent(Intent.ACTION_DIAL,android.net.Uri.parse("tel:"+phone))) }
-                    },LinearLayout.LayoutParams(-1,dp(38)))
+            }
+            val passengers = sharedPassengers(order)
+            for(j in 0 until passengers.length()) {
+                val person=passengers.optJSONObject(j) ?: continue
+                val phone=person.optString("phone").ifBlank { person.optString("passenger_phone") }
+                val passengerName=person.optString("name").ifBlank { person.optString("passenger_name") }.ifBlank { "Пассажир ${j+1}" }
+                val callButton=Button(this).apply {
+                    text="Позвонить пассажиру · $passengerName"
+                    textSize=12f; isAllCaps=false; isEnabled=phone.isNotBlank()
+                    setTextColor(Color.WHITE)
+                    background=panel(Color.rgb(27,145,83),12)
+                    setOnClickListener {
+                        if(phone.isNotBlank()) startActivity(Intent(Intent.ACTION_DIAL,android.net.Uri.parse("tel:"+phone)))
+                    }
                 }
+                card.addView(callButton,LinearLayout.LayoutParams(-1,dp(46)).apply { topMargin=dp(6) })
             }
             if(status=="reserved") card.addView(Button(this).apply {
                 text="Начать поездку / Выехать к пассажиру"; textSize=12f; isAllCaps=false
