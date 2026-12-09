@@ -976,6 +976,22 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
               ),
             ),
           ),
+          if (_canCancelDriverOrder(order)) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => _cancelDriverOrder(order),
+                icon: const Icon(Icons.cancel_outlined),
+                label: const Text('Отменить заказ'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFB3261E),
+                  side: const BorderSide(color: Color(0xFFB3261E)),
+                  minimumSize: const Size.fromHeight(48),
+                ),
+              ),
+            ),
+          ],
           if (next != null) ...[
             const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: FilledButton(
@@ -986,6 +1002,61 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         ]),
       ),
     );
+  }
+
+  bool _canCancelDriverOrder(BakeOrderRequest order) {
+    if (order.service == BakeServiceType.intercity &&
+        order.status == BakeOrderStatus.reserved) return true;
+    return order.status == BakeOrderStatus.accepted ||
+        order.status == BakeOrderStatus.driverArriving ||
+        order.status == BakeOrderStatus.arrived;
+  }
+
+  Future<void> _cancelDriverOrder(BakeOrderRequest order) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Отменить заказ?'),
+        content: const Text(
+          'Заказ вернётся в общую ленту, и его сможет принять другой водитель.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Назад'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB3261E)),
+            child: const Text('Отменить заказ'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final repository = SupabaseBakeOrderRepository();
+    try {
+      final updated = await repository.cancelDriverOrder(
+        orderId: order.id,
+        intercityReservation: order.service == BakeServiceType.intercity &&
+            order.status == BakeOrderStatus.reserved,
+      );
+      if (!mounted) return;
+      setState(() {
+        _activeOrder = null;
+        _orders.removeWhere((item) => item.id == order.id);
+      });
+      _driverLocationTimer?.cancel();
+      _notice('Заказ возвращён в общую ленту');
+      if (_online) await _refreshOrders();
+    } on BakeApiException catch (error) {
+      _notice('Не удалось отменить заказ: ${error.message}');
+    } catch (_) {
+      _notice('Нет связи с сервером. Заказ не отменён.');
+    } finally {
+      repository.close();
+    }
   }
 
   Future<void> _advanceOrder(BakeOrderRequest order, BakeOrderStatus status) async {
