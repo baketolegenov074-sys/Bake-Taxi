@@ -3780,7 +3780,6 @@ out center tags;
                         ]),
                       ],
                     ),
-              ),
             ),
           ],
           const SizedBox(height: 12),
