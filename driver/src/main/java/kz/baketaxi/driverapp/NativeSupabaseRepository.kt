@@ -439,11 +439,10 @@ class NativeSupabaseRepository(private val context: Context) {
         rpc("taxi_driver_join_intercity_carpool", JSONObject().put("p_order_id", orderId))
 
     suspend fun intercityCarpoolPassengers(orderId: String): JSONArray = withContext(Dispatchers.IO) {
-        val response = rpc("taxi_intercity_carpool_passengers", JSONObject().put("p_order_id", orderId))
-        when (response) {
-            is JSONArray -> response
-            else -> JSONArray()
-        }
+        ensureAnonymousSession()
+        val payload = JSONObject().put("p_order_id", orderId)
+        JSONArray(execute(authRequest("/rest/v1/rpc/taxi_intercity_carpool_passengers")
+            .post(payload.toString().toRequestBody(JSON)).build()))
     }
     suspend fun skipExclusiveOrder(orderId: String) {
         rpc("taxi_driver_skip_exclusive_order", JSONObject().put("p_order_id", orderId))
