@@ -382,6 +382,11 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
         }, onReady = {
             map = mapEngine.map
+            map?.getStyle { style ->
+                if (style.getLayer("traffic-yellow-lines") != null) {
+                    style.removeLayer("traffic-yellow-lines")
+                }
+            }
             updateOrderCardCameraPadding()
             map?.uiSettings?.isCompassEnabled = false
             map?.uiSettings?.isAttributionEnabled = true
@@ -2909,24 +2914,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun toggleOrderAlertMelody() {
         val nextMelody = if (selectedOrderAlertMelody() == "Outer Bell") "Space Bell" else "Outer Bell"
         prefs.edit().putString("order_alert_melody", nextMelody).apply()
-        Toast.makeText(this, "Звук: $nextMelody", Toast.LENGTH_SHORT).show()
-        stopIncomingOrderSound()
-        screenScope.launch {
-            val preview = createOrderAlertRingtone(nextMelody)
-            if (preview != null) {
-                incomingOrderRingtone = preview
-                runCatching { preview.play() }
-                try {
-                    while (isActive && preview.isPlaying) delay(100L)
-                } finally {
-                    runCatching { preview.stop() }
-                    if (incomingOrderRingtone === preview) incomingOrderRingtone = null
-                }
-            }
-            if (incomingOrderId.isNotBlank() && incomingOrderCard != null && orderAlertEnabled) {
-                startIncomingOrderSound(incomingOrderId)
-            }
-        }
+        Toast.makeText(this, "Мелодия следующего заказа: $nextMelody", Toast.LENGTH_SHORT).show()
     }
 
     private fun startIncomingOrderSound(orderId: String) {
@@ -2978,24 +2966,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         orderAlertEnabled = !orderAlertEnabled
         prefs.edit().putBoolean("order_alert_enabled", orderAlertEnabled).apply()
         updateOrderAlertToggle()
-        if (orderAlertEnabled) {
-            screenScope.launch {
-                val testRingtone = createOrderAlertRingtone()
-                if (testRingtone != null) {
-                    incomingOrderRingtone = testRingtone
-                    runCatching { testRingtone.play() }
-                    try {
-                        while (isActive && testRingtone.isPlaying) delay(100L)
-                    } finally {
-                        runCatching { testRingtone.stop() }
-                        if (incomingOrderRingtone === testRingtone) incomingOrderRingtone = null
-                    }
-                }
-                if (incomingOrderId.isNotBlank() && incomingOrderCard != null) {
-                    startIncomingOrderSound(incomingOrderId)
-                }
-            }
-        } else {
+        if (!orderAlertEnabled) {
             stopIncomingOrderSound()
         }
     }
