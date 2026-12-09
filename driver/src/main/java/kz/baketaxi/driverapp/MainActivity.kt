@@ -1486,10 +1486,16 @@ class MainActivity : ComponentActivity(), LocationListener {
         followControl?.text = "◎"
         followControl?.contentDescription = "Моё местоположение GPS"
         val location = lastGpsLocation ?: return
+        // Explicitly recenter first: this also restores the GPS arrow after manual
+        // map movement or a whole-route overview.
+        mapEngine.centerOnGps(LatLng(location.latitude, location.longitude))
         if (online || isGuidanceActive || currentOrderId.isNotBlank()) {
-            mapEngine.updateCourseUp(location, true, lastRoadSnappedLocation?.takeIf { System.currentTimeMillis() - it.time <= 2_000L }?.let { LatLng(it.latitude, it.longitude) })
-        } else {
-            mapEngine.centerOnGps(LatLng(location.latitude, location.longitude))
+            mapEngine.updateCourseUp(
+                location,
+                true,
+                lastRoadSnappedLocation?.takeIf { System.currentTimeMillis() - it.time <= 2_000L }
+                    ?.let { LatLng(it.latitude, it.longitude) }
+            )
         }
     }
 
@@ -5009,8 +5015,16 @@ class MainActivity : ComponentActivity(), LocationListener {
         points.forEach { bounds.include(LatLng(it.latitude(), it.longitude())) }
         followGps = false
         mapEngine.setManualCameraMode()
-        map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds.build(), dp(90)), 650)
-        scheduleCameraFollowReturn()
+        cameraFollowReturnJob?.cancel()
+        map?.animateCamera(
+            org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds.build(), dp(90)),
+            650
+        )
+        // Show the complete route briefly, then restore the normal GPS-follow view.
+        cameraFollowReturnJob = screenScope.launch {
+            delay(6_000L)
+            if (!isFinishing && !isDestroyed && lastGpsLocation != null) resumeCourseUp()
+        }
     }
 
     private fun showRoadWarning(event: RoadWarningEvent) {
