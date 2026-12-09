@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'passenger_app_settings.dart';
 import 'passenger_chat_page.dart';
 import 'passenger_home_page.dart';
+import 'passenger_phone_verification.dart';
 import 'widgets/bake_taxi_splash.dart';
 import 'admin_notices_gate.dart';
 
@@ -2279,6 +2280,7 @@ out center tags;
       return;
     }
     if (!await _ensurePassengerContact()) return;
+    if (!await ensurePassengerPhoneVerified(context)) return;
     setState(() => _sending = true);
     final repository = SupabaseBakeOrderRepository();
     try {
@@ -2996,6 +2998,7 @@ out center tags;
   }
 
   Future<void> _openPassengerMenu() async {
+    if (!await ensurePassengerPhoneVerified(context)) return;
     final prefs = await SharedPreferences.getInstance();
     final nameController = TextEditingController(text: prefs.getString('bake_passenger_name') ?? '');
     final phoneController = TextEditingController(text: prefs.getString('bake_passenger_phone') ?? '');
@@ -3095,6 +3098,28 @@ out center tags;
                 }).toList(growable: false),
               ),
               const SizedBox(height: 6),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.privacy_tip_outlined),
+                title: const Text('Политика конфиденциальности'),
+                onTap: () => launchUrl(Uri.parse('https://baketolegenov074-sys.github.io/Bake/privacy.html'), mode: LaunchMode.externalApplication),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.description_outlined),
+                title: const Text('Пользовательское соглашение'),
+                onTap: () => launchUrl(Uri.parse('https://baketolegenov074-sys.github.io/Bake/terms.html'), mode: LaunchMode.externalApplication),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.delete_forever_outlined, color: Colors.red),
+                title: const Text('Удалить аккаунт и данные', style: TextStyle(color: Colors.red)),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  final deleted = await deletePassengerAccountWithConfirmation(context);
+                  if (deleted && mounted) setState(() { _activeOrder = null; });
+                },
+              ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.support_agent_rounded),
