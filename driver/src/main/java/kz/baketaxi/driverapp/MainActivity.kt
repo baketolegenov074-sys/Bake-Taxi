@@ -361,7 +361,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         "К оплате:" to "Төлемге:",
         "Не удалось сохранить:" to "Сақтау мүмкін болмады:",
         "Установлена версия" to "Орнатылған нұсқа",
-        "Минимальная версия приложения:" to "Қолданбаның ең төменгі нұсқасы:"
+        "Минимальная версия приложения:" to "Қолданбаның ең төменгі нұсқасы:",
         "РАБОЧИЙ ЭКРАН" to "ЖҰМЫС ЭКРАНЫ",
         "Заказы рядом" to "Жақын маңдағы тапсырыстар",
         "Текущий заказ" to "Ағымдағы тапсырыс",
@@ -402,6 +402,19 @@ class MainActivity : ComponentActivity(), LocationListener {
         "Прибытие" to "Келу",
         "Отменить заказ" to "Тапсырыстан бас тарту",
         "Выбран: " to "Таңдалды: ",
+        "Открыть технические данные" to "Техникалық деректерді ашу",
+        "Выйти на линию" to "Желіге шығу",
+        "Эконом" to "Эконом",
+        "Комфорт" to "Комфорт",
+        "Комфорт+" to "Комфорт+",
+        "Минивэн" to "Шағын автобус",
+        "Трезвый водитель" to "Сау жүргізуші",
+        "Курьер (Мопед)" to "Курьер (мопед)",
+        "Доставка" to "Жеткізу",
+        "Грузовой" to "Жүк көлігі",
+        "Межгород" to "Қалааралық",
+        "Эвакуатор" to "Эвакуатор",
+        "Шиномонтаж" to "Шина жөндеу",
     )
 
     private var online = false
@@ -1300,7 +1313,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             "profile" -> {
                 heading("АККАУНТ ВОДИТЕЛЯ", "Профиль", "Настройки работы в BAKE Taxi")
                 card("Статус водителя", if (online) "На линии · принимаете заказы" else "Не на линии")
-                card("Услуги и тарифы", activeTariffs.mapNotNull { serviceLabels[it] }
+                card("Услуги и тарифы", activeTariffs.mapNotNull { serviceLabels[it]?.let(::uiText) }
                     .ifEmpty { listOf("Тарифы не выбраны") }.joinToString(" · ")) { showServicesDialog() }
                 card("Автомобиль · сменить или зарегистрировать", "Новая машина поступит владельцу на проверку; старая останется активной до решения") { editDriverProfile() }
                 card("Навигация", "Выбран: " + when (navigator) {
@@ -1714,7 +1727,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
     private fun updateOnlineButton() {
         val active = online
-        onlineButton.text = if (active) "На линии" else "Выйти на линию"
+        onlineButton.text = uiText(if (active) "На линии" else "Выйти на линию")
         onlineButton.setTextColor(if (active) Color.rgb(28, 145, 78) else Color.rgb(105, 116, 128))
         onlineButton.background = panel(Color.rgb(246, 248, 250), 15)
         val indicator = GradientDrawable().apply {
