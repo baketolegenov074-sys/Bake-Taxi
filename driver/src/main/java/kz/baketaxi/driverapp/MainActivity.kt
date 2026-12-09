@@ -2151,9 +2151,11 @@ class MainActivity : ComponentActivity(), LocationListener {
             card.addView(text(if(status=="reserved") "ЗАБРОНИРОВАНО · ОЖИДАЕТ ВЫЕЗДА" else "АКТИВНЫЙ РЕЙС",11f,Color.rgb(25,130,80),true))
             if(order.optString("booking_mode")!="salon") {
                 val people=sharedPassengers(order)
-                val bookedSeats=(0 until people.length()).sumOf { index ->
+                val seatsFromPassengers=(0 until people.length()).sumOf { index ->
                     (people.optJSONObject(index)?.optInt("seats_count",1) ?: 1).coerceAtLeast(1)
-                }.coerceAtMost(4)
+                }
+                // The original order can reserve multiple seats even when it is one passenger row.
+                val bookedSeats=maxOf(order.optInt("seats_count",1).coerceAtLeast(1),seatsFromPassengers).coerceAtMost(4)
                 card.addView(text("МЕСТА: $bookedSeats / 4",14f,navy,true).apply { setPadding(0,dp(7),0,dp(3)) })
                 val started=prefs.getLong("shared_wait_started_"+id,0L).takeIf { it>0L } ?: System.currentTimeMillis().also { prefs.edit().putLong("shared_wait_started_"+id,it).apply() }
                 val elapsed=((System.currentTimeMillis()-started).coerceAtLeast(0L)/1000L)
@@ -2179,8 +2181,8 @@ class MainActivity : ComponentActivity(), LocationListener {
                 card.addView(callButton,LinearLayout.LayoutParams(-1,dp(46)).apply { topMargin=dp(6) })
             }
             if(status=="reserved") card.addView(Button(this).apply {
-                text="Отменить бронь и вернуть заказ в ленту"; textSize=12f; isAllCaps=false
-                setTextColor(Color.rgb(170,45,45)); background=panel(Color.rgb(255,235,235),12)
+                text="Отменить бронь · вернуть в ленту"; textSize=13f; isAllCaps=false
+                setTextColor(Color.rgb(170,35,35)); background=panel(Color.rgb(255,226,226),12)
                 setOnClickListener {
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Отменить бронь?")
@@ -2201,7 +2203,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                             }
                         }.show()
                 }
-            },LinearLayout.LayoutParams(-1,dp(46)).apply { topMargin=dp(7) })
+            },LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(7) })
             if(status=="reserved") card.addView(Button(this).apply {
                 text="Начать поездку / Выехать к пассажиру"; textSize=12f; isAllCaps=false
                 setTextColor(Color.WHITE); background=panel(Color.rgb(25,105,190),12)
