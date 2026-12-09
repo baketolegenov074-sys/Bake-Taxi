@@ -259,6 +259,21 @@ class MainActivity : ComponentActivity(), LocationListener {
         "Нет разрешения на GPS" to "GPS рұқсаты жоқ",
         "Добавить точку" to "Нүкте қосу",
         "Удалить ручную точку" to "Қолмен қосылған нүктені жою",
+        "Вернуться к стрелке и ведению по ходу движения" to "Бағыт көрсеткіші мен қозғалысты бақылауға оралу",
+        "Моё местоположение GPS" to "Менің GPS орналасқан жерім",
+        "ВЫЙТИ" to "ШЫҒУ",
+        "ПОНЯТНО" to "ТҮСІНІКТІ",
+        "Закрыть" to "ЖАБУ",
+        "Отмена" to "БАС ТАРТУ",
+        "Отправить" to "ЖІБЕРУ",
+        "Все направления" to "Барлық бағыттар",
+        "Сохранить" to "САҚТАУ",
+        "НЕТ" to "ЖОҚ",
+        "ДА, ОТМЕНИТЬ" to "ИӘ, БАС ТАРТУ",
+        "Обновить сейчас" to "Қазір жаңарту",
+        "Позже" to "КЕЙІН",
+        "Отправить на проверку" to "ТЕКСЕРУГЕ ЖІБЕРУ",
+        "СОХРАНИТЬ И ПЕРЕДАТЬ НА ПРОВЕРКУ" to "САҚТАУ ЖӘНЕ ТЕКСЕРУГЕ ЖІБЕРУ",
         "Удерживайте нужное место на карте" to "Картадағы қажетті орынды басып тұрыңыз",
         "Телефон пассажира не указан" to "Жолаушының телефон нөмірі көрсетілмеген",
         "Чат появится после подключения активного заказа" to "Чат белсенді тапсырыс қосылғаннан кейін ашылады",
@@ -605,7 +620,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     followGps = false
                     mapEngine.onUserGesture()
                     followControl?.text = uiText("➤")
-                    followControl?.contentDescription = "Вернуться к стрелке и ведению по ходу движения"
+                    followControl?.contentDescription = uiText("Вернуться к стрелке и ведению по ходу движения")
                     scheduleCameraFollowReturn()
                 }
             }
@@ -658,7 +673,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         speedAndLimit.addView(speedLimitLabel, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(4) })
         orderAlertToggle = text("🔊", 21f, navy, true).apply {
             gravity = Gravity.CENTER
-            contentDescription = "Звук новых заказов включён"
+            contentDescription = uiText("Звук новых заказов включён")
             isClickable = true
             isFocusable = true
             setPadding(dp(7), 0, dp(3), 0)
@@ -725,7 +740,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             text = uiText("🎤")
             textSize = 20f
             gravity = Gravity.CENTER
-            contentDescription = "Голосовой поиск адреса"
+            contentDescription = uiText("Голосовой поиск адреса")
             setOnClickListener { startVoiceSearch() }
         }
         mapSearchRow.addView(microphoneButton, LinearLayout.LayoutParams(dp(40), dp(44)))
@@ -735,7 +750,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             textSize = 19f
             gravity = Gravity.CENTER
             setTextColor(Color.rgb(125, 132, 140))
-            contentDescription = "Очистить адрес"
+            contentDescription = uiText("Очистить адрес")
             visibility = View.GONE
             setOnClickListener { clearSearchInput() }
         }
@@ -857,7 +872,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             showSearchSettings()
         }.apply {
             textSize = 22f
-            contentDescription = "Открыть настройки поиска"
+            contentDescription = uiText("Открыть настройки поиска")
         }
         root.addView(searchSettingsButton, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.TOP).apply {
             topMargin = dp(136)
@@ -1346,8 +1361,8 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     private fun confirmSignOut() {
         AlertDialog.Builder(this).setTitle(uiText("Выйти из аккаунта?"))
-            .setNegativeButton("ОТМЕНА", null)
-            .setPositiveButton("ВЫЙТИ") { _, _ ->
+            .setNegativeButton(uiText("ОТМЕНА"), null)
+            .setPositiveButton(uiText("ВЫЙТИ")) { _, _ ->
                 screenScope.launch {
                     runCatching { repository.setPresence(false, emptySet(), null) }
                     online = false
@@ -1362,7 +1377,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun confirmAccountDeletion() {
         AlertDialog.Builder(this).setTitle(uiText("Удалить аккаунт?"))
             .setMessage(uiText("Функция удаления аккаунта ещё не подключена."))
-            .setPositiveButton("ПОНЯТНО", null).show()
+            .setPositiveButton(uiText("ПОНЯТНО"), null).show()
     }
 
     private fun showSearchFeedback(message: String, force: Boolean = false) {
@@ -1731,7 +1746,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         cameraFollowReturnJob = null
         followGps = true
         followControl?.text = uiText("◎")
-        followControl?.contentDescription = "Моё местоположение GPS"
+        followControl?.contentDescription = uiText("Моё местоположение GPS")
         val location = lastGpsLocation ?: return
         if (online || isGuidanceActive || currentOrderId.isNotBlank()) {
             mapEngine.updateCourseUp(location, true, lastRoadSnappedLocation?.takeIf { System.currentTimeMillis() - it.time <= 2_000L }?.let { LatLng(it.latitude, it.longitude) })
@@ -1851,7 +1866,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 if (!accepted) Toast.makeText(this, uiText("Язык не поддерживается установленным голосом Android"), Toast.LENGTH_LONG).show()
                 else { navigationLanguage = code; prefs.edit().putString("navigation_voice_language", code).apply(); button.text = if (code == "kk") "ЯЗЫК ГОЛОСА: ҚАЗАҚША" else "ЯЗЫК ГОЛОСА: РУССКИЙ" }
                 dialog.dismiss()
-            }.setNegativeButton("Закрыть", null).show()
+            }.setNegativeButton(uiText("Закрыть"), null).show()
     }
 
     private fun showDriverSupportDialog() {
@@ -1864,8 +1879,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         AlertDialog.Builder(this)
             .setTitle(uiText("Поддержка / Помощь"))
             .setView(message)
-            .setNegativeButton("Отмена", null)
-            .setPositiveButton("Отправить", null)
+            .setNegativeButton(uiText("Отмена"), null)
+            .setPositiveButton(uiText("Отправить"), null)
             .create().also { dialog ->
                 dialog.setOnShowListener {
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -2049,7 +2064,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             .setTitle(uiText("Фотоконтроль"))
         if (hasThreePhotos && !rejected) {
             dialog.setMessage(uiText("Чтобы принимать заказы: Фотоконтроль в процессе"))
-                .setNegativeButton("Закрыть", null)
+                .setNegativeButton(uiText("Закрыть"), null)
         } else {
             val message = if (rejected) {
                 "Фотоконтроль не пройден. Обновите фотографии." +
@@ -2061,7 +2076,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 .setPositiveButton(if (rejected) "Обновить фото" else "Пройти фотоконтроль") { _, _ ->
                     showDriverDocumentsDialog()
                 }
-                .setNegativeButton("Закрыть", null)
+                .setNegativeButton(uiText("Закрыть"), null)
         }
         dialog.show()
     }
@@ -2252,9 +2267,9 @@ class MainActivity : ComponentActivity(), LocationListener {
                 .setMultiChoiceItems(values.toTypedArray(), checked) { _, which, isChecked ->
                     if (isChecked) selected.add(values[which]) else selected.remove(values[which])
                 }
-                .setNeutralButton("Все направления") { _, _ -> selected.clear(); prefs.edit().remove(prefKey).apply(); refreshIntercityFeed(false) }
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton("Сохранить") { _, _ ->
+                .setNeutralButton(uiText("Все направления")) { _, _ -> selected.clear(); prefs.edit().remove(prefKey).apply(); refreshIntercityFeed(false) }
+                .setNegativeButton(uiText("Отмена"), null)
+                .setPositiveButton(uiText("Сохранить")) { _, _ ->
                     prefs.edit().putStringSet(prefKey, selected.toSet()).apply()
                     refreshIntercityFeed(false)
                 }.show()
@@ -3403,8 +3418,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         if (orderId.isBlank()) return
         AlertDialog.Builder(this).setTitle(uiText("Отменить заказ?"))
             .setMessage(uiText("Подтвердите отмену заказа со стороны водителя."))
-            .setNegativeButton("НЕТ", null)
-            .setPositiveButton("ДА, ОТМЕНИТЬ") { _, _ ->
+            .setNegativeButton(uiText("НЕТ"), null)
+            .setPositiveButton(uiText("ДА, ОТМЕНИТЬ")) { _, _ ->
                 screenScope.launch {
                     try {
                         val released = repository.cancelOrder(orderId)
@@ -3456,7 +3471,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             AlertDialog.Builder(this)
                 .setTitle(uiText("Заказ отменён"))
                 .setMessage(uiText("Пассажир отменил заказ."))
-                .setPositiveButton("ПОНЯТНО", null)
+                .setPositiveButton(uiText("ПОНЯТНО"), null)
                 .show()
         }
         if (online) refreshOrders(false)
@@ -3778,11 +3793,11 @@ class MainActivity : ComponentActivity(), LocationListener {
             val builder = AlertDialog.Builder(this@MainActivity)
                 .setTitle(uiText("Доступна новая версия Bake Taxi"))
                 .setMessage(uiText("Установлена версия $current. Минимальная версия приложения: $minimum."))
-                .setPositiveButton("Обновить сейчас") { _, _ ->
+                .setPositiveButton(uiText("Обновить сейчас")) { _, _ ->
                     if (updateUrl != null) runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updateUrl))) }
                     else Toast.makeText(this@MainActivity, uiText("Ссылка обновления пока не настроена"), Toast.LENGTH_LONG).show()
                 }
-            if (!force) builder.setNegativeButton("Позже", null)
+            if (!force) builder.setNegativeButton(uiText("Позже"), null)
             builder.create().also { dialog ->
                 dialog.setCancelable(!force)
                 dialog.setCanceledOnTouchOutside(!force)
@@ -3958,14 +3973,14 @@ class MainActivity : ComponentActivity(), LocationListener {
             .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
                 if (isChecked) activeTariffs.add(keys[which]) else activeTariffs.remove(keys[which])
             }
-            .setPositiveButton("СОХРАНИТЬ") { _, _ ->
+            .setPositiveButton(uiText("СОХРАНИТЬ")) { _, _ ->
                 activeServices.clear()
                 activeServices.addAll(activeTariffs.mapNotNull { legacyServiceByTariff[it] }.toSet())
                 prefs.edit().putStringSet("active_tariffs", activeTariffs.toSet())
                     .putStringSet("services", activeServices.toSet()).apply()
                 if (online) updatePresence(true)
             }
-            .setNegativeButton("ОТМЕНА", null)
+            .setNegativeButton(uiText("ОТМЕНА"), null)
             .show()
     }
 
@@ -3983,8 +3998,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         AlertDialog.Builder(this)
             .setTitle(title)
             .setView(addressInput)
-            .setNegativeButton("ОТМЕНА", null)
-            .setPositiveButton("НАЙТИ") { _, _ ->
+            .setNegativeButton(uiText("ОТМЕНА"), null)
+            .setPositiveButton(uiText("НАЙТИ")) { _, _ ->
                 val query = addressInput.text.toString().trim()
                 if (query.length < 2) {
                     Toast.makeText(this, uiText("Введите адрес"), Toast.LENGTH_SHORT).show()
@@ -4009,7 +4024,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                                 onSaved()
                                 Toast.makeText(this@MainActivity, uiText("Адрес сохранён"), Toast.LENGTH_SHORT).show()
                             }
-                            .setNegativeButton("ОТМЕНА", null)
+                            .setNegativeButton(uiText("ОТМЕНА"), null)
                             .show()
                     } catch (error: Exception) {
                         Toast.makeText(this@MainActivity, error.message ?: "Не удалось найти адрес", Toast.LENGTH_LONG).show()
@@ -4029,7 +4044,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 dialog.dismiss()
                 onSelected(radii[which])
             }
-            .setNegativeButton("ОТМЕНА", null)
+            .setNegativeButton(uiText("ОТМЕНА"), null)
             .show()
     }
 
@@ -4474,7 +4489,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 prefs.edit().putString("driver_default_navigator", navigator).apply()
                 dialog.dismiss()
                 Toast.makeText(this, uiText("Навигатор сохранён"), Toast.LENGTH_SHORT).show()
-            }.setNegativeButton("Отмена", null).show()
+            }.setNegativeButton(uiText("Отмена"), null).show()
     }
 
     private fun openDriverDocumentPicker(key: String, label: String) {
@@ -4506,7 +4521,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     startActivityForResult(picker, 740)
                 }
             }
-            .setNegativeButton("Отмена", null)
+            .setNegativeButton(uiText("Отмена"), null)
             .show()
     }
 
@@ -4648,8 +4663,8 @@ class MainActivity : ComponentActivity(), LocationListener {
             val dialog = AlertDialog.Builder(this@MainActivity)
                 .setTitle(if (isVehicleApplication) "Документы нового автомобиля" else "Документы водителя")
                 .setView(content)
-                .setNegativeButton("Закрыть", null)
-                .setPositiveButton("Отправить на проверку", null)
+                .setNegativeButton(uiText("Закрыть"), null)
+                .setPositiveButton(uiText("Отправить на проверку"), null)
                 .create()
             documentsDialog = dialog
             dialog.setOnShowListener {
@@ -4784,9 +4799,9 @@ class MainActivity : ComponentActivity(), LocationListener {
         val scroll = android.widget.ScrollView(this).apply { addView(root) }
         AlertDialog.Builder(this).setTitle(uiText("Профиль"))
             .setView(scroll)
-            .setNeutralButton("УСЛУГИ") { _, _ -> showServicesDialog() }
-            .setPositiveButton("НАВИГАТОР") { _, _ -> showNavigatorPicker() }
-            .setNegativeButton("ЗАКРЫТЬ", null)
+            .setNeutralButton(uiText("УСЛУГИ")) { _, _ -> showServicesDialog() }
+            .setPositiveButton(uiText("НАВИГАТОР")) { _, _ -> showNavigatorPicker() }
+            .setNegativeButton(uiText("ЗАКРЫТЬ"), null)
             .show()
     }
     private fun editDriverProfile() {
@@ -4865,8 +4880,8 @@ class MainActivity : ComponentActivity(), LocationListener {
                 .setTitle(uiText("Профиль и автомобиль"))
                 .setMessage(uiText("Изменение автомобиля отправляется владельцу на одобрение. До решения активная машина не заменяется."))
                 .setView(android.widget.ScrollView(this@MainActivity).apply { addView(content) })
-                .setNegativeButton("ОТМЕНА", null)
-                .setPositiveButton("СОХРАНИТЬ И ПЕРЕДАТЬ НА ПРОВЕРКУ", null)
+                .setNegativeButton(uiText("ОТМЕНА"), null)
+                .setPositiveButton(uiText("СОХРАНИТЬ И ПЕРЕДАТЬ НА ПРОВЕРКУ"), null)
                 .create()
             dialog.setOnShowListener {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -5306,7 +5321,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     Toast.makeText(this@MainActivity, uiText("Не удалось отправить: ${error.message}"), Toast.LENGTH_LONG).show()
                 }
             }
-        }.setNegativeButton("Отмена", null).show()
+        }.setNegativeButton(uiText("Отмена"), null).show()
     }
 
     private fun showManualWarningPointList() {
@@ -5320,7 +5335,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             synchronized(manualRoadWarningPoints) { manualRoadWarningPoints.removeAll { it.id == snapshot[which].id } }
             saveManualRoadWarningPoints()
             renderRoadWarningPoints(roadWarnings.cachedPoints())
-        }.setNegativeButton("Закрыть", null).show()
+        }.setNegativeButton(uiText("Закрыть"), null).show()
     }
 
     private fun updateActiveOrderMetrics(location: Location?) {
