@@ -414,6 +414,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         "Межгород" to "Қалааралық",
         "Эвакуатор" to "Эвакуатор",
         "Шиномонтаж" to "Шина жөндеу",
+        "Городское такси" to "Қалалық такси",
+
         "ТЕКУЩИЙ БАЛАНС" to "АҒЫМДАҒЫ БАЛАНС",
         "Телефон пассажира не указан" to "Жолаушының телефон нөмірі көрсетілмеген",
         "Чат появится после подключения активного заказа" to "Чат белсенді тапсырыс қосылғаннан кейін ашылады",
@@ -5116,7 +5118,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
     }
 
-    private fun serviceLabel(service: String) = when (service) {
+    private fun serviceLabel(service: String) = uiText(when (service) {
         "cityTaxi" -> "Городское такси"
         "intercity" -> "Межгород"
         "parcel" -> "Доставка"
@@ -5124,7 +5126,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         "towTruck" -> "Эвакуатор"
         "mobileTire" -> "Шиномонтаж"
         else -> service
-    }
+    })
 
     private fun action(label: String, callback: () -> Unit): TextView =
         text(label, 24f, navy, true).apply {
