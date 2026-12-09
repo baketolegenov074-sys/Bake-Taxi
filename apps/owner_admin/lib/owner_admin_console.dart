@@ -69,6 +69,12 @@ DateTime today(){final n=DateTime.now();return DateTime(n.year,n.month,n.day).to
 Widget head(String a,[String? b])=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w900,color:ink)),if(b!=null)Text(b,style:const TextStyle(color:muted))]);
 Widget sec(String x)=>Padding(padding:const EdgeInsets.only(top:18,bottom:8),child:Text(x,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w800)));
 Widget metric(BuildContext c,String x,dynamic y,IconData i)=>SizedBox(width:(MediaQuery.sizeOf(c).width-48)/2,child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(i,color:Colors.orange),Text(y.toString(),style:const TextStyle(fontSize:22,fontWeight:FontWeight.w900)),Text(x,style:const TextStyle(color:muted,fontSize:12))]))));
+String vehicleCategoryLabel(dynamic raw) => const {
+  'passenger':'Легковой автомобиль',
+  'cargo':'Грузовой автомобиль',
+  'moped':'Мопед / мотоцикл',
+  'tow_truck':'Эвакуатор',
+}[(raw??'passenger').toString()] ?? 'Легковой автомобиль';
 String service(dynamic s)=>const {'cityTaxi':'Такси','intercity':'Междугород','parcel':'Доставка','freight':'Грузовой','towTruck':'Эвакуатор','mobileTire':'Шиномонтаж','comfortPlus':'Комфорт+','business':'Комфорт+','Бизнес':'Комфорт+','Посылка':'Доставка'}[s]??s.toString();
 Future<int> fare(LatLng a,LatLng b,String tariff)async{const d=Distance();final km=d.as(LengthUnit.Kilometer,a,b);final mult=tariff=='Комфорт+'?1.5:tariff=='Комфорт'?1.25:1.0;final min=tariff=='Комфорт+'?700:tariff=='Комфорт'?550:450;return (250+km*100*mult).round().clamp(min,1000000).toInt();}
 const mapPointLabels = <String,String>{
@@ -595,13 +601,6 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
       ],
     )));
   }
-
-  String vehicleCategoryLabel(dynamic raw) => const {
-    'passenger':'Легковой автомобиль',
-    'cargo':'Грузовой автомобиль',
-    'moped':'Мопед / мотоцикл',
-    'tow_truck':'Эвакуатор',
-  }[(raw??'passenger').toString()] ?? 'Легковой автомобиль';
 
   Widget applicationCard(Map<String,dynamic> app) {
     final pending=app['status']=='pending';
