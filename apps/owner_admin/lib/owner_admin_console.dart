@@ -237,6 +237,8 @@ Future<void>manageTariffAccess(Map d)async{
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Год выпуска'),subtitle:Text(year.isEmpty?'Не указан':year)),
         const Divider(),
         const Text('Разрешённые тарифы',style:TextStyle(fontWeight:FontWeight.w800)),
+        if(d['is_online']==true)
+          const Padding(padding:EdgeInsets.only(top:6),child:Text('Водитель сейчас на линии. Серверная процедура сохранения допуска автоматически снимет его с линии.',style:TextStyle(color:Colors.deepOrange,fontSize:12,fontWeight:FontWeight.w700))),
         ...options.map((code)=>CheckboxListTile(
           contentPadding:EdgeInsets.zero,dense:true,
           title:Text(labels[code]!),
@@ -252,6 +254,17 @@ Future<void>manageTariffAccess(Map d)async{
         TextButton(onPressed:()=>Navigator.pop(dialog),child:const Text('Отмена')),
         FilledButton.icon(onPressed:()async{
           if(selected.isEmpty){say(context,'Выберите хотя бы один тариф');return;}
+          if(d['is_online']==true){
+            final confirmed=await showDialog<bool>(context:context,builder:(confirm)=>AlertDialog(
+              title:const Text('Снять водителя с линии?'),
+              content:const Text('Сохранение допуска через серверную процедуру автоматически отключит водителя от линии. Продолжить?'),
+              actions:[
+                TextButton(onPressed:()=>Navigator.pop(confirm,false),child:const Text('Отмена')),
+                FilledButton(onPressed:()=>Navigator.pop(confirm,true),child:const Text('Сохранить и снять')),
+              ],
+            ));
+            if(confirmed!=true)return;
+          }
           try{
             await db.rpc('taxi_owner_set_driver_tariffs',params:{
               'p_driver_id':id,
