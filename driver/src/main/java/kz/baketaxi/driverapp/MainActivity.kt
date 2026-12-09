@@ -2223,7 +2223,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             val departure=runCatching { java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli() }.getOrNull()
                 ?: runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull() ?: continue
             val reminder=departure-30L*60_000L
-            if(now<reminder || now>=reminder+60_000L) continue
+            if(now<reminder || now>=departure) continue
             val id=order.optString("id"); val key="intercity_reminder_sent_"+id
             if(prefs.getBoolean(key,false)) continue
             prefs.edit().putBoolean(key,true).apply()
@@ -2236,7 +2236,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             val pending=PendingIntent.getActivity(this,id.hashCode(),intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             manager.notify(("departure_"+id).hashCode(),NotificationCompat.Builder(this,channel)
                 .setSmallIcon(R.drawable.ic_launcher_driver)
-                .setContentTitle("Пора готовиться к выезду по межгороду в "+city+" ("+time+").")
+                .setContentTitle("Пора готовиться к выезду по межгороду в "+city+" ("+time+")")
                 .setContentText("Откройте «Мои заказы»").setAutoCancel(true).setContentIntent(pending)
                 .setPriority(NotificationCompat.PRIORITY_HIGH).build())
         }
