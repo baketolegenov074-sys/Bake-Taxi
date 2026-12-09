@@ -43,7 +43,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: row, error: readError } = await admin
       .from("whatsapp_outbox")
-      .select("id, phone, message_text, status")
+      .select("id, phone, message_text, status, attempts")
       .eq("id", outboxId)
       .maybeSingle();
     if (readError) throw readError;
@@ -57,7 +57,7 @@ Deno.serve(async (req: Request) => {
       .from("whatsapp_outbox")
       .update({
         status: "processing",
-        attempts: Number(row.status === "failed" ? 1 : 1) + 0,
+        attempts: Number(row.attempts ?? 0) + 1,
         last_error: null,
         processed_at: null,
       })
