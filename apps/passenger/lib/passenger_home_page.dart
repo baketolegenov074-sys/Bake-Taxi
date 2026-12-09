@@ -1120,44 +1120,26 @@ class _IntercityPageState extends State<IntercityPage> {
 
   Widget _intercityDriverCard() {
     final details = _driverDetails ?? const <String, dynamic>{};
-    final name = (details['driver_name'] ?? details['name'] ?? 'Водитель').toString();
-    final make = (details['vehicle_make'] ?? details['car_model'] ?? details['vehicle_model'] ?? '').toString();
-    final color = (details['vehicle_color'] ?? '').toString();
-    final plate = (details['vehicle_plate'] ?? details['plate_number'] ?? '').toString();
-    final phone = (details['driver_phone'] ?? details['phone'] ?? '').toString();
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white, borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E7ED)),
-      ),
-      child: Row(children: [
-        const CircleAvatar(backgroundColor: Color(0xFFEAF0F6),
-          child: Icon(Icons.person_rounded, color: _ink)),
-        const SizedBox(width: 11),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(name, style: const TextStyle(fontWeight: FontWeight.w900, color: _ink)),
-          if (make.isNotEmpty || color.isNotEmpty || plate.isNotEmpty)
-            Text([make, color, plate]
-                .where((value) => value.trim().isNotEmpty).join(' • '),
-              style: const TextStyle(fontSize: 12, color: _muted)),
-          if (_loadingDriverDetails)
-            const Text('Загружаем данные водителя…', style: TextStyle(fontSize: 11, color: _muted)),
-        ])),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF168B45),
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          ),
-          onPressed: phone.trim().isEmpty ? null : () => launchUrl(
-            Uri(scheme: 'tel', path: phone.replaceAll(RegExp(r'[^0-9+]'), '')),
-            mode: LaunchMode.externalApplication,
-          ),
-          icon: const Icon(Icons.call_rounded, size: 18),
-          label: const Text('Позвонить водителю'),
+    final phone = (details['driver_phone'] ?? details['phone'] ?? '').toString().trim();
+    return SizedBox(
+      width: double.infinity,
+      height: 58,
+      child: FilledButton.icon(
+        style: FilledButton.styleFrom(
+          backgroundColor: const Color(0xFF168B45),
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
         ),
-      ]),
+        onPressed: phone.isEmpty ? null : () => launchUrl(
+          Uri(scheme: 'tel', path: phone.replaceAll(RegExp(r'[^0-9+]'), '')),
+          mode: LaunchMode.externalApplication,
+        ),
+        icon: const Icon(Icons.call_rounded, size: 22),
+        label: const Text('Позвонить водителю',
+          maxLines: 1, softWrap: false,
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+      ),
     );
   }
 
@@ -2094,8 +2076,10 @@ class _IntercityPageState extends State<IntercityPage> {
                                   ? 'Ищем попутчиков по маршруту (максимум 4 места)'
                                   : _carpoolPassengers.length >= 3
                                       ? 'Попутчики нашлись! Поездка начнётся в ${_scheduledDeparture(activeOrder) == null ? 'ближайшее время' : _formatIntercityDate(_scheduledDeparture(activeOrder)!)}'
-                                      : 'Водитель принял заказ! Ищем попутчиков по маршруту (максимум 4 места). Ориентировочное время начала: ${_scheduledDeparture(activeOrder) == null ? 'после сбора группы' : _formatIntercityDate(_scheduledDeparture(activeOrder)!)}',
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _ink),
+                                      : 'Водитель принял заказ! Можете позвонить водителю',
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900,
+                                color: activeOrder.status == BakeOrderStatus.searching
+                                    ? _ink : const Color(0xFF168B45)),
                               textAlign: TextAlign.center,
                             ),
                             const SizedBox(height: 6),
