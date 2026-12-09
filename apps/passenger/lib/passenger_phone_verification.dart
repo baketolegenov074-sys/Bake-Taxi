@@ -33,97 +33,181 @@ Future<bool> ensurePassengerPhoneVerified(BuildContext context) async {
     var busy = false;
     var info = '';
     var error = '';
-    final result = await showDialog<bool>(
+    final result = await showModalBottomSheet<bool>(
       context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, setDialogState) {
-        Future<void> requestCode() async {
-          final cleanName = name.text.trim();
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          final keyboardInset = MediaQuery.of(sheetContext).viewInsets.bottom;
           final normalizedPhone = _normalizeKzPhone(phone.text);
-          if (cleanName.isEmpty || !RegExp(r'^\+7[0-9]{10}$').hasMatch(normalizedPhone)) {
-            setDialogState(() => error = 'Введите имя и номер Казахстана в формате +7XXXXXXXXXX.');
-            return;
-          }
-          setDialogState(() { busy = true; error = ''; info = ''; });
-          try {
-            final response = await client.rpc('taxi_request_whatsapp_otp', params: {
-              'p_phone': normalizedPhone, 'p_name': cleanName,
-            });
-            final data = Map<String, dynamic>.from(response as Map);
-            if (data['success'] != true) {
-              final reason = data['error']?.toString() ?? 'request_failed';
-              throw Exception(reason == 'rate_limited'
-                  ? 'Превышен лимит запросов. Повторите позже.'
-                  : reason == 'wait_before_resending'
-                      ? 'Подождите перед повторной отправкой.'
-                      : 'Не удалось запросить код: $reason');
-            }
-            await prefs.setString('bake_passenger_name', cleanName);
-            await prefs.setString('bake_passenger_phone', normalizedPhone);
-            requested = true;
-            final testCode = data['test_code']?.toString();
-            setDialogState(() => info = testCode != null
-                ? 'Тестовый код: $testCode'
-                : 'Запрос кода поставлен в очередь WhatsApp. Фактическая доставка зависит от подключённого WhatsApp-шлюза.');
-          } catch (e) {
-            setDialogState(() => error = e.toString().replaceFirst('Exception: ', ''));
-          } finally {
-            setDialogState(() => busy = false);
-          }
-        }
+          final isGooglePlayTestPhone = normalizedPhone == '+77000000000';
 
-        Future<void> verifyCode() async {
-          final normalizedPhone = _normalizeKzPhone(phone.text);
-          if (!requested || !RegExp(r'^[0-9]{4}$').hasMatch(code.text.trim())) {
-            setDialogState(() => error = 'Запросите код и введите 4 цифры.');
-            return;
-          }
-          setDialogState(() { busy = true; error = ''; });
-          try {
-            final response = await client.rpc('taxi_verify_whatsapp_otp', params: {
-              'p_phone': normalizedPhone, 'p_code': code.text.trim(),
-            });
-            final data = Map<String, dynamic>.from(response as Map);
-            if (data['success'] != true || data['phone_verified'] != true) {
-              final reason = data['error']?.toString() ?? 'wrong_code';
-              throw Exception(reason == 'wrong_code' ? 'Неверный код.' :
-                  reason == 'code_expired' ? 'Срок действия кода истёк. Запросите новый.' :
-                  'Не удалось подтвердить номер: $reason');
+          Future<void> requestCode() async {
+            final cleanName = name.text.trim();
+            final normalized = _normalizeKzPhone(phone.text);
+            if (cleanName.isEmpty || !RegExp(r'^\\+7[0-9]{10}$').hasMatch(normalized)) {
+              setSheetState(() => error = 'Введите имя и номер Казахстана в формате +7XXXXXXXXXX.');
+              return;
             }
-            if (dialogContext.mounted) Navigator.pop(dialogContext, true);
-          } catch (e) {
-            setDialogState(() => error = e.toString().replaceFirst('Exception: ', ''));
-          } finally {
-            if (dialogContext.mounted) setDialogState(() => busy = false);
+            setSheetState(() { busy = true; error = ''; info = ''; });
+            try {
+              final response = await client.rpc('taxi_request_whatsapp_otp', params: {
+                'p_phone': normalized, 'p_name': cleanName,
+              });
+              final data = Map<String, dynamic>.from(response as Map);
+              if (data['success'] != true) {
+                final reason = data['error']?.toString() ?? 'request_failed';
+                throw Exception(reason == 'rate_limited'
+                    ? 'Превышен лимит запросов. Повторите позже.'
+                    : reason == 'wait_before_resending'
+                        ? 'Подождите перед повторной отправкой.'
+                        : 'Не удалось запросить код: $reason');
+              }
+              await prefs.setString('bake_passenger_name', cleanName);
+              await prefs.setString('bake_passenger_phone', normalized);
+              requested = true;
+              final testCode = data['test_code']?.toString();
+              setSheetState(() => info = testCode != null
+                  ? 'Тестовый код: $testCode'
+                  : 'Код отправляется в WhatsApp.');
+            } catch (e) {
+              setSheetState(() => error = e.toString().replaceFirst('Exception: ', ''));
+            } finally {
+              setSheetState(() => busy = false);
+            }
           }
-        }
 
-        return AlertDialog(
-          title: const Text('Подтверждение номера'),
-          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: name, textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Имя')),
-            TextField(controller: phone, keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'Телефон (+7XXXXXXXXXX)')),
-            if (requested) TextField(controller: code, keyboardType: TextInputType.number,
-              maxLength: 4, decoration: const InputDecoration(labelText: 'Код из WhatsApp')),
-            if (info.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
-              child: Text(info, style: const TextStyle(color: Colors.green))),
-            if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
-              child: Text(error, style: const TextStyle(color: Colors.red))),
-          ])),
-          actions: [
-            TextButton(onPressed: busy ? null : () => Navigator.pop(dialogContext, false),
-              child: const Text('Позже')),
-            if (!requested) FilledButton(onPressed: busy ? null : requestCode,
-              child: Text(busy ? 'Запрос…' : 'Получить код в WhatsApp')),
-            if (requested) TextButton(onPressed: busy ? null : requestCode,
-              child: const Text('Отправить код повторно')),
-            if (requested) FilledButton(onPressed: busy ? null : verifyCode,
-              child: Text(busy ? 'Проверка…' : 'Подтвердить')),
-          ],
-        );
-      }),
+          Future<void> verifyCode() async {
+            final normalized = _normalizeKzPhone(phone.text);
+            final testNumber = normalized == '+77000000000';
+            if ((!requested && !testNumber) || !RegExp(r'^[0-9]{4}$').hasMatch(code.text.trim())) {
+              setSheetState(() => error = testNumber
+                  ? 'Введите тестовый код 1234.'
+                  : 'Сначала запросите код и введите 4 цифры.');
+              return;
+            }
+            setSheetState(() { busy = true; error = ''; });
+            try {
+              final response = await client.rpc('taxi_verify_whatsapp_otp', params: {
+                'p_phone': normalized, 'p_code': code.text.trim(),
+              });
+              final data = Map<String, dynamic>.from(response as Map);
+              if (data['success'] != true || data['phone_verified'] != true) {
+                final reason = data['error']?.toString() ?? 'wrong_code';
+                throw Exception(reason == 'wrong_code' ? 'Неверный код.' :
+                    reason == 'code_expired' ? 'Срок действия кода истёк. Запросите новый.' :
+                    'Не удалось подтвердить номер: $reason');
+              }
+              if (sheetContext.mounted) Navigator.pop(sheetContext, true);
+            } catch (e) {
+              setSheetState(() => error = e.toString().replaceFirst('Exception: ', ''));
+            } finally {
+              if (sheetContext.mounted) setSheetState(() => busy = false);
+            }
+          }
+
+          return SafeArea(
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: keyboardInset),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(child: Container(
+                      width: 38, height: 4,
+                      decoration: BoxDecoration(
+                        color: Theme.of(sheetContext).colorScheme.outlineVariant,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    )),
+                    const SizedBox(height: 18),
+                    const Text(
+                      'Подтверждение номера',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: name,
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        labelText: 'Имя',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: phone,
+                      keyboardType: TextInputType.phone,
+                      textInputAction: TextInputAction.next,
+                      onChanged: (_) => setSheetState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Телефон (+7XXXXXXXXXX)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: code,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.done,
+                      maxLength: 4,
+                      decoration: const InputDecoration(
+                        labelText: 'Код из WhatsApp',
+                        border: OutlineInputBorder(),
+                        counterText: '',
+                      ),
+                    ),
+                    if (info.isNotEmpty) Padding(
+                      padding: const EdgeInsets.only(top: 8, bottom: 4),
+                      child: Text(info, style: TextStyle(
+                        color: Theme.of(sheetContext).colorScheme.primary,
+                        fontSize: 13,
+                      )),
+                    ),
+                    if (error.isNotEmpty) Padding(
+                      padding: const EdgeInsets.only(top: 8, bottom: 4),
+                      child: Text(error, style: TextStyle(
+                        color: Theme.of(sheetContext).colorScheme.error,
+                        fontSize: 13,
+                      )),
+                    ),
+                    const SizedBox(height: 14),
+                    if (!requested && !isGooglePlayTestPhone)
+                      FilledButton(
+                        onPressed: busy ? null : requestCode,
+                        child: Text(busy ? 'Отправка…' : 'Получить код в WhatsApp'),
+                      ),
+                    if (requested)
+                      TextButton(
+                        onPressed: busy ? null : requestCode,
+                        child: const Text('Отправить код повторно'),
+                      ),
+                    FilledButton(
+                      onPressed: busy ? null : verifyCode,
+                      child: Text(busy ? 'Проверка…' : 'Подтвердить'),
+                    ),
+                    TextButton(
+                      onPressed: busy ? null : () => Navigator.pop(sheetContext, false),
+                      child: const Text('Позже'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
     name.dispose(); phone.dispose(); code.dispose();
     return result == true;
