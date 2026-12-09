@@ -402,6 +402,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   double _routeDistanceMeters = 0;
   double? _driverToPickupKm;
   int? _driverToPickupMinutes;
+  double? _activeTripKm;
+  int? _activeTripMinutes;
   DateTime? _lastDriverPickupEstimateAt;
   String? _lastDriverPickupEstimateKey;
   BakeOrderRequest? _activeOrder;
@@ -2317,6 +2319,7 @@ out center tags;
       if (mounted) {
         setState(() => _activeOrder = order);
         _startOrderRefresh();
+        unawaited(_refreshActiveTripEstimate(order));
       }
       final history = prefs.getStringList('bake_taxi_order_history') ?? <String>[];
       history.insert(0, jsonEncode(order.toJson()));
@@ -2575,6 +2578,33 @@ out center tags;
     _driverToPickupMinutes = null;
     _lastDriverPickupEstimateAt = null;
     _lastDriverPickupEstimateKey = null;
+  }
+
+  Future<void> _refreshActiveTripEstimate(BakeOrderRequest order) async {
+    try {
+      final coordinates = '${order.pickup.longitude},${order.pickup.latitude};${order.destination.longitude},${order.destination.latitude}';
+      final uri = Uri.https('router.project-osrm.org', '/route/v1/driving/$coordinates', {
+        'overview': 'false', 'steps': 'false',
+      });
+      final response = await http.get(uri, headers: const {
+        'User-Agent': 'BakeTaxiPassenger/1.0',
+      }).timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) return;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final routes = data['routes'] as List<dynamic>? ?? const [];
+      if (routes.isEmpty) return;
+      final route = routes.first as Map<String, dynamic>;
+      final meters = (route['distance'] as num?)?.toDouble();
+      final seconds = (route['duration'] as num?)?.toDouble();
+      if (meters == null || seconds == null || !meters.isFinite || !seconds.isFinite) return;
+      if (!mounted || _activeOrder?.id != order.id) return;
+      setState(() {
+        _activeTripKm = meters / 1000;
+        _activeTripMinutes = (seconds / 60).ceil();
+      });
+    } catch (error) {
+      debugPrint('Active trip estimate failed: $error');
+    }
   }
 
   Future<void> _refreshDriverToPickupEstimate(BakeOrderRequest order) async {
@@ -3229,6 +3259,7 @@ out center tags;
         BakeOrderStatus.inProgress,
       }.contains(order.status)) {
         _updateDriverMarker(order);
+        unawaited(_refreshActiveTripEstimate(order));
         unawaited(_refreshDriverToPickupEstimate(order));
         if (order.status != BakeOrderStatus.searching) {
           unawaited(_loadActiveDriverDetails(order));
@@ -3356,6 +3387,7 @@ out center tags;
         await _resetTripToFreshState();
       } else {
         setState(() => _activeOrder = order);
+        unawaited(_refreshActiveTripEstimate(order));
         if (order.status == BakeOrderStatus.arrived) {
           _startArrivalCountdown(order.arrivedAt);
         } else {
@@ -3666,7 +3698,10 @@ out center tags;
               maxLines: 2, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 14, color: Color(0xFF475569))),
           const SizedBox(height: 5),
-          if (_routeDistanceMeters > 0)
+          if (_activeTripKm != null && _activeTripMinutes != null)
+            Text('Маршрут: ~${_activeTripKm!.toStringAsFixed(1)} км • ~$_activeTripMinutes мин',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+          if (_activeTripKm == null && _routeDistanceMeters > 0)
             Text('Маршрут: ~${(_routeDistanceMeters / 1000).toStringAsFixed(1)} км • ~${_duration.isEmpty ? 'время уточняется' : _duration}',
               style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
           if (order.status == BakeOrderStatus.accepted ||
