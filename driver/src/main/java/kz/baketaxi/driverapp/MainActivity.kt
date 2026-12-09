@@ -2120,7 +2120,16 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun refreshMyIntercityOrders() {
         screenScope.launch {
             try {
-                myIntercityOrders=repository.myIntercityOrders()
+                val serverOrders = repository.myIntercityOrders()
+                val activeOrders = JSONArray()
+                for (i in 0 until serverOrders.length()) {
+                    val order = serverOrders.optJSONObject(i) ?: continue
+                    // Never keep cancelled/completed bookings in the driver's active intercity list.
+                    if (order.optString("status") in setOf("reserved", "accepted", "driverArriving", "arrived", "inProgress")) {
+                        activeOrders.put(order)
+                    }
+                }
+                myIntercityOrders = activeOrders
                 for (i in 0 until myIntercityOrders.length()) {
                     val order = myIntercityOrders.optJSONObject(i) ?: continue
                     val orderId = order.optString("id")
@@ -3710,6 +3719,9 @@ class MainActivity : ComponentActivity(), LocationListener {
             while (isActive) {
                 delay(9_000L)
                 refreshIntercityFeed(true)
+                // Refresh the driver's own bookings too: passenger cancellation
+                // must remove the previous booking without waiting for a tab reopen.
+                refreshMyIntercityOrders()
             }
         }
         screenScope.launch {
