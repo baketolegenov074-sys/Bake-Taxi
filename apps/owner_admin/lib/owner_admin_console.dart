@@ -141,7 +141,7 @@ class _OwnerQuickTilesState extends State<OwnerQuickTiles>{
     final items=<({String title,String key,IconData icon,Color color,Widget page})>[
       (title:'Водители',key:'drivers',icon:Icons.local_taxi,color:Colors.blue,page:const DriversPage()),
       (title:'Документы (новые)',key:'docs',icon:Icons.fact_check,color:Colors.deepOrange,page:const DriverDocumentsPage()),
-      (title:'Автомобили на проверке',key:'vehicles',icon:Icons.directions_car_filled,color:Colors.indigo,page:const VehicleApplicationsPage()),
+      (title:'Автомобили',key:'vehicles',icon:Icons.directions_car_filled,color:Colors.indigo,page:const VehicleApplicationsPage()),
       (title:'Пассажиры',key:'passengers',icon:Icons.people_alt,color:Colors.teal,page:const PassengersPage()),
       (title:'Заказы',key:'orders',icon:Icons.receipt_long,color:Colors.indigo,page:const OrdersPage()),
       (title:'Тарифы',key:'',icon:Icons.price_change,color:Colors.purple,page:const TariffsPage()),
