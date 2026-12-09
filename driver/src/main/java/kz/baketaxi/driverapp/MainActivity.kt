@@ -439,7 +439,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
                     followGps = false
                     mapEngine.onUserGesture()
-                    followControl?.text = "➤"
+                    followControl?.text = uiText("➤")
                     followControl?.contentDescription = "Вернуться к стрелке и ведению по ходу движения"
                     scheduleCameraFollowReturn()
                 }
@@ -557,7 +557,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         this.mapSearchRow = mapSearchRow
         val microphoneButton = TextView(this).apply {
-            text = "🎤"
+            text = uiText("🎤")
             textSize = 20f
             gravity = Gravity.CENTER
             contentDescription = "Голосовой поиск адреса"
@@ -566,7 +566,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         mapSearchRow.addView(microphoneButton, LinearLayout.LayoutParams(dp(40), dp(44)))
         mapSearchRow.addView(searchInput, LinearLayout.LayoutParams(0, dp(44), 1f))
         clearSearchButton = TextView(this).apply {
-            text = "✕"
+            text = uiText("✕")
             textSize = 19f
             gravity = Gravity.CENTER
             setTextColor(Color.rgb(125, 132, 140))
@@ -576,7 +576,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         mapSearchRow.addView(clearSearchButton, LinearLayout.LayoutParams(dp(34), dp(44)))
         mapSearchRow.addView(Button(this).apply {
-            text = "НАЙТИ"
+            text = uiText("НАЙТИ")
             isAllCaps = false
             textSize = 12f
             minWidth = dp(86)
@@ -630,7 +630,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             visibility = View.GONE
         }
         navigationIconLabel = TextView(this).apply {
-            text = "↑"
+            text = uiText("↑")
             textSize = 34f
             gravity = Gravity.CENTER
             includeFontPadding = false
@@ -672,7 +672,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         fun roundControl(symbol:String,description:String,callback:()->Unit):TextView = mapControl(symbol,description,callback).apply { minWidth=dp(48);minHeight=dp(48);background=panel(Color.WHITE,24);elevation=dp(6).toFloat();setPadding(0,0,0,0) }
         val addWarningPointControl = roundControl("⚑", "Добавить точку предупреждения") {
             manualPointPlacement = true
-            Toast.makeText(this, "Удерживайте нужное место на карте", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, uiText("Удерживайте нужное место на карте"), Toast.LENGTH_LONG).show()
         }.apply {
             setOnLongClickListener { showManualWarningPointList(); true }
         }
@@ -764,7 +764,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         previewTextColumn.addView(routePreviewMeta)
         routePreviewPanel.addView(previewTextColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(7) })
         routePreviewAction = Button(this).apply {
-            text = "ПОЕХАТЬ"; isAllCaps = false; textSize = 12f
+            text = uiText("ПОЕХАТЬ"); isAllCaps = false; textSize = 12f
             minHeight = dp(56)
             minWidth = 0
             includeFontPadding = false
@@ -820,7 +820,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         stageText.addView(activeOrderStageAddress)
         stageRow.addView(stageText, LinearLayout.LayoutParams(0, -2, 1f))
         stageRow.addView(TextView(this).apply {
-            text = "⋮"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(muted)
+            text = uiText("⋮"); textSize = 24f; gravity = Gravity.CENTER; setTextColor(muted)
             setOnClickListener {
                 AlertDialog.Builder(this@MainActivity).setItems(arrayOf("Отменить заказ")) { _, _ -> confirmCancelOrder() }.show()
             }
@@ -828,21 +828,21 @@ class MainActivity : ComponentActivity(), LocationListener {
         activeOrderPanel.addView(stageRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         val contactRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         contactRow.addView(Button(this).apply {
-            text = "Звонить"; isAllCaps = false; textSize = 12f; minHeight = dp(38)
+            text = uiText("Звонить"); isAllCaps = false; textSize = 12f; minHeight = dp(38)
             setTextColor(navy); background = panel(Color.rgb(239,244,250), 12)
             setOnClickListener {
                 if (activeOrderPhone.isNotBlank()) startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$activeOrderPhone")))
-                else Toast.makeText(this@MainActivity, "Телефон пассажира не указан", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this@MainActivity, uiText("Телефон пассажира не указан"), Toast.LENGTH_SHORT).show()
             }
         }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(7) })
         val chatButton = Button(this).apply {
-            text = "Чат"; isAllCaps = false; textSize = 12f; minHeight = dp(38); minWidth = 0
+            text = uiText("Чат"); isAllCaps = false; textSize = 12f; minHeight = dp(38); minWidth = 0
             setPadding(dp(2), 0, dp(2), 0)
             setTextColor(navy); background = panel(Color.rgb(239,244,250), 12)
             setOnClickListener {
                 val session = orderChatSession
                 if (session != null) session.show()
-                else Toast.makeText(this@MainActivity, "Чат появится после подключения активного заказа", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this@MainActivity, uiText("Чат появится после подключения активного заказа"), Toast.LENGTH_SHORT).show()
             }
         }
         activeOrderChatButton = chatButton
@@ -865,14 +865,14 @@ class MainActivity : ComponentActivity(), LocationListener {
         })
         contactRow.addView(chatButtonShell, LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
         contactRow.addView(Button(this).apply {
-            text = "Весь маршрут"; isAllCaps = false; textSize = 10f; minHeight = dp(38); minWidth = 0
+            text = uiText("Весь маршрут"); isAllCaps = false; textSize = 10f; minHeight = dp(38); minWidth = 0
             setPadding(dp(1), 0, dp(1), 0)
             setTextColor(Color.WHITE); background = panel(Color.rgb(30, 34, 41), 12)
             setOnClickListener { showWholeRoute() }
         }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(3) })
         activeOrderPanel.addView(contactRow, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(8) })
         activeOrderAction = Button(this).apply {
-            text = "На месте"; isAllCaps = false; textSize = 17f; minHeight = dp(54)
+            text = uiText("На месте"); isAllCaps = false; textSize = 17f; minHeight = dp(54)
             tag = "driverArriving"
             isEnabled = true
             isClickable = true
@@ -985,7 +985,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 } else if (online) refreshOrders()
                 else card("Вы не на линии", "Нажмите «На линию», чтобы начать получать заявки")
                 val refresh = Button(this).apply {
-                    text = "Обновить заказы"
+                    text = uiText("Обновить заказы")
                     isAllCaps = false
                     setTextColor(navy)
                     background = panel(Color.rgb(235, 240, 246), 13)
@@ -996,7 +996,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             "intercity" -> {
                 heading("МЕЖГОРОД", "Заказы на междугородние поездки", "Выберите направления и условия поездки")
                 val mainSwitch = CheckBox(this).apply {
-                    text = "Показывать Межгород на главном экране"
+                    text = uiText("Показывать Межгород на главном экране")
                     isChecked = intercityMainOfferEnabled
                     setTextColor(navy)
                     setOnCheckedChangeListener { _, checked ->
@@ -1007,7 +1007,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 }
                 tabContent.addView(mainSwitch)
                 val notificationSwitch = CheckBox(this).apply {
-                    text = "Верхние уведомления о заказах Межгорода"
+                    text = uiText("Верхние уведомления о заказах Межгорода")
                     isChecked = intercityTopNotificationsEnabled
                     setTextColor(navy)
                     setOnCheckedChangeListener { _, checked ->
@@ -1021,7 +1021,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 }
                 tabContent.addView(notificationSwitch)
                 val filters = Button(this).apply {
-                    text = "Фильтр направлений"
+                    text = uiText("Фильтр направлений")
                     isAllCaps = false
                     setTextColor(navy)
                     background = panel(Color.rgb(238, 242, 247), 13)
@@ -1033,7 +1033,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 renderIntercityFeed()
                 refreshMyIntercityOrders()
                 val refresh = Button(this).apply {
-                    text = "Обновить список"
+                    text = uiText("Обновить список")
                     isAllCaps = false
                     setOnClickListener { refreshIntercityFeed(false) }
                 }
@@ -1106,7 +1106,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     })
                 }
                 profileDocumentSubmitButton = Button(this).apply {
-                    text = "ОТПРАВИТЬ 3 ФОТО НА ПРОВЕРКУ"
+                    text = uiText("ОТПРАВИТЬ 3 ФОТО НА ПРОВЕРКУ")
                     isAllCaps = false
                     isEnabled = documentSlots.keys.all { !documentPaths[it].isNullOrBlank() || !prefs.getString("driver_doc_" + it, null).isNullOrBlank() }
                     setOnClickListener { submitDriverDocumentsFromProfile() }
@@ -1139,7 +1139,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 }
                 card("Профиль и GPS", "Открыть технические данные") { showProfile() }
                 val signOut = Button(this).apply {
-                    text = "Выйти из аккаунта"
+                    text = uiText("Выйти из аккаунта")
                     isAllCaps = false
                     setOnClickListener { confirmSignOut() }
                 }
@@ -1153,11 +1153,11 @@ class MainActivity : ComponentActivity(), LocationListener {
             val shell = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(10),dp(12),dp(10));background=panel(Color.WHITE,20) }
             val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL }
             header.addView(text(when(tab){"orders"->"Заказы";"money"->"Доход";"intercity"->"Межгород";else->"Профиль"},19f,navy,true),LinearLayout.LayoutParams(0,dp(48),1f))
-            header.addView(Button(this).apply { text="✕";textSize=20f;isAllCaps=false;setTextColor(navy);background=panel(Color.rgb(242,244,247),24);setOnClickListener{dialog.dismiss()} },LinearLayout.LayoutParams(dp(46),dp(46)))
+            header.addView(Button(this).apply { text = uiText("✕");textSize=20f;isAllCaps=false;setTextColor(navy);background=panel(Color.rgb(242,244,247),24);setOnClickListener{dialog.dismiss()} },LinearLayout.LayoutParams(dp(46),dp(46)))
             shell.addView(header)
             val scroll=android.widget.ScrollView(this).apply { isFillViewport=true;addView(dialogContent) }
             shell.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-            shell.addView(Button(this).apply { text="НАЗАД";isAllCaps=false;setTextColor(navy);background=panel(Color.rgb(238,241,245),13);setOnClickListener{dialog.dismiss()} },LinearLayout.LayoutParams(-1,dp(44)).apply{topMargin=dp(8)})
+            shell.addView(Button(this).apply { text = uiText("НАЗАД");isAllCaps=false;setTextColor(navy);background=panel(Color.rgb(238,241,245),13);setOnClickListener{dialog.dismiss()} },LinearLayout.LayoutParams(-1,dp(44)).apply{topMargin=dp(8)})
             dialog.setContentView(shell)
             activeSectionDialog = dialog
             dialog.setOnDismissListener {
@@ -1180,7 +1180,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun confirmSignOut() {
-        AlertDialog.Builder(this).setTitle("Выйти из аккаунта?")
+        AlertDialog.Builder(this).setTitle(uiText("Выйти из аккаунта?"))
             .setNegativeButton("ОТМЕНА", null)
             .setPositiveButton("ВЫЙТИ") { _, _ ->
                 screenScope.launch {
@@ -1195,8 +1195,8 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun confirmAccountDeletion() {
-        AlertDialog.Builder(this).setTitle("Удалить аккаунт?")
-            .setMessage("Функция удаления аккаунта ещё не подключена.")
+        AlertDialog.Builder(this).setTitle(uiText("Удалить аккаунт?"))
+            .setMessage(uiText("Функция удаления аккаунта ещё не подключена."))
             .setPositiveButton("ПОНЯТНО", null).show()
     }
 
@@ -1311,7 +1311,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         try {
             startActivityForResult(intent, voiceSearchRequestCode)
         } catch (_: android.content.ActivityNotFoundException) {
-            Toast.makeText(this, "Голосовой ввод недоступен на устройстве", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, uiText("Голосовой ввод недоступен на устройстве"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1374,7 +1374,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                         vehicleApplicationPhotoSlots.add(slot)
                         updateVehicleApplicationDocumentControls()
                         updateProfileDocumentControls()
-                        Toast.makeText(this@MainActivity, "Фото загружено: " + (documentSlots[slot] ?: slot), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, uiText("Фото загружено: ") + (documentSlots[slot] ?: slot), Toast.LENGTH_SHORT).show()
                         if (pickerWasFromDialog) {
                             documentsDialog?.dismiss()
                             documentsDialog = null
@@ -1408,7 +1408,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         addressSearchJob?.cancel()
         hideSearchSuggestions()
         if (clean.length < 2) {
-            Toast.makeText(this, "Введите минимум 2 символа", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, uiText("Введите минимум 2 символа"), Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -1419,7 +1419,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 }
                 if (searchInput.text.toString().trim() != clean) return@launch
                 if (firstMatch == null) {
-                    Toast.makeText(this@MainActivity, "Адрес в Шымкенте не найден", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, uiText("Адрес в Шымкенте не найден"), Toast.LENGTH_LONG).show()
                     return@launch
                 }
                 setSearchTextSilently(firstMatch.label)
@@ -1447,11 +1447,11 @@ class MainActivity : ComponentActivity(), LocationListener {
         val current = lastGpsLocation
         mapEngine.setDestination(target)
         mapEngine.cameraTo(target, 15.5)
-        if (current == null) { Toast.makeText(this, "Ожидание GPS для построения маршрута", Toast.LENGTH_LONG).show(); return }
+        if (current == null) { Toast.makeText(this, uiText("Ожидание GPS для построения маршрута"), Toast.LENGTH_LONG).show(); return }
         screenScope.launch {
             try {
                 val routes = kotlinx.coroutines.withContext(Dispatchers.IO) { navigationManager.buildRoutes(LatLng(current.latitude, current.longitude), target) }
-                if (routes.isEmpty()) { Toast.makeText(this@MainActivity, "Маршрут не найден", Toast.LENGTH_LONG).show(); return@launch }
+                if (routes.isEmpty()) { Toast.makeText(this@MainActivity, uiText("Маршрут не найден"), Toast.LENGTH_LONG).show(); return@launch }
                 availableRoutes = routes
                 selectedRouteIndex = 0
                 showRoute(routes.first())
@@ -1473,7 +1473,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             startActivity(intent)
         } catch (_: android.content.ActivityNotFoundException) {
             val fallback = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lon&travelmode=driving"))
-            try { startActivity(fallback) } catch (_: Exception) { Toast.makeText(this, "Навигатор не найден", Toast.LENGTH_LONG).show() }
+            try { startActivity(fallback) } catch (_: Exception) { Toast.makeText(this, uiText("Навигатор не найден"), Toast.LENGTH_LONG).show() }
         }
     }
     private fun updateOnlineButton() {
@@ -1565,7 +1565,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         cameraFollowReturnJob?.cancel()
         cameraFollowReturnJob = null
         followGps = true
-        followControl?.text = "◎"
+        followControl?.text = uiText("◎")
         followControl?.contentDescription = "Моё местоположение GPS"
         val location = lastGpsLocation ?: return
         if (online || isGuidanceActive || currentOrderId.isNotBlank()) {
@@ -1620,7 +1620,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         if (routeDestinationLabel.isBlank()) routeDestinationLabel = "Определяем адрес…"
         routePreviewTitle.text = routeDestinationLabel
         resolveRouteDestinationAddress(points.last())
-        routePreviewMeta.text = "${"%.1f".format(route.distanceMeters / 1000.0)} км • ${kotlin.math.round(route.durationSeconds / 60.0).toInt()} мин"
+        routePreviewMeta.text = uiText("${")%.1f".format(route.distanceMeters / 1000.0)} км • ${kotlin.math.round(route.durationSeconds / 60.0).toInt()} мин"
         navigationCard.visibility = if (isGuidanceActive || currentOrderId.isNotBlank()) View.VISIBLE else View.GONE
         isRoutePreview = currentOrderId.isBlank() && !isGuidanceActive
         updateTripChrome()
@@ -1668,22 +1668,22 @@ class MainActivity : ComponentActivity(), LocationListener {
         activeStepIndex = 0
         announcedStepStage = -1
         previousStepDistance = null
-        navigationLabel.text = ""
+        navigationLabel.text = uiText("")
         navigationCard.visibility = View.GONE
-        routePreviewTitle.text = ""
-        routePreviewMeta.text = ""
+        routePreviewTitle.text = uiText("")
+        routePreviewMeta.text = uiText("")
         routePreviewPanel.visibility = View.GONE
         updateTripChrome()
-        Toast.makeText(this, "Маршрут сброшен", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, uiText("Маршрут сброшен"), Toast.LENGTH_SHORT).show()
     }
 
     private fun chooseNavigationLanguage(button: Button) {
         val labels = arrayOf("Русский", "Қазақша")
-        AlertDialog.Builder(this).setTitle("Язык голосовых подсказок")
+        AlertDialog.Builder(this).setTitle(uiText("Язык голосовых подсказок"))
             .setSingleChoiceItems(labels, if (navigationLanguage == "kk") 1 else 0) { dialog, which ->
                 val code = if (which == 1) "kk" else "ru"
                 val accepted = navigationVoice?.setLanguage(code) ?: false
-                if (!accepted) Toast.makeText(this, "Язык не поддерживается установленным голосом Android", Toast.LENGTH_LONG).show()
+                if (!accepted) Toast.makeText(this, uiText("Язык не поддерживается установленным голосом Android"), Toast.LENGTH_LONG).show()
                 else { navigationLanguage = code; prefs.edit().putString("navigation_voice_language", code).apply(); button.text = if (code == "kk") "ЯЗЫК ГОЛОСА: ҚАЗАҚША" else "ЯЗЫК ГОЛОСА: РУССКИЙ" }
                 dialog.dismiss()
             }.setNegativeButton("Закрыть", null).show()
@@ -1697,7 +1697,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             maxLines = 8
         }
         AlertDialog.Builder(this)
-            .setTitle("Поддержка / Помощь")
+            .setTitle(uiText("Поддержка / Помощь"))
             .setView(message)
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Отправить", null)
@@ -1717,11 +1717,11 @@ class MainActivity : ComponentActivity(), LocationListener {
                                     profile.optString("driver_phone"),
                                     body
                                 )
-                                if (!isFinishing) Toast.makeText(this@MainActivity, "Обращение отправлено", Toast.LENGTH_LONG).show()
+                                if (!isFinishing) Toast.makeText(this@MainActivity, uiText("Обращение отправлено"), Toast.LENGTH_LONG).show()
                                 dialog.dismiss()
                             } catch (error: Exception) {
                                 if (!isFinishing) {
-                                    Toast.makeText(this@MainActivity, "Не удалось отправить: ${error.message}", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(this@MainActivity, uiText("Не удалось отправить: ${error.message}"), Toast.LENGTH_LONG).show()
                                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
                                 }
                             }
@@ -1853,7 +1853,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 availableRoutes = routes
                 selectedRouteIndex = 0
                 showRoute(replacement)
-                Toast.makeText(this@MainActivity, "Маршрут перестроен", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, uiText("Маршрут перестроен"), Toast.LENGTH_SHORT).show()
             } catch (error: Exception) {
                 Toast.makeText(
                     this@MainActivity,
@@ -1881,9 +1881,9 @@ class MainActivity : ComponentActivity(), LocationListener {
         val rejected = approval == "rejected" || verification == "rejected"
         val reason = info.optString("rejection_reason")
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Фотоконтроль")
+            .setTitle(uiText("Фотоконтроль"))
         if (hasThreePhotos && !rejected) {
-            dialog.setMessage("Чтобы принимать заказы: Фотоконтроль в процессе")
+            dialog.setMessage(uiText("Чтобы принимать заказы: Фотоконтроль в процессе"))
                 .setNegativeButton("Закрыть", null)
         } else {
             val message = if (rejected) {
@@ -1903,12 +1903,12 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     private fun toggleOnline() {
         if (!online && activeServices.isEmpty()) {
-            Toast.makeText(this, "Выберите хотя бы одну услугу", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, uiText("Выберите хотя бы одну услугу"), Toast.LENGTH_LONG).show()
             return
         }
         if (!hasLocationPermission()) {
             requestLocationPermission()
-            Toast.makeText(this, "Для выхода на линию нужен GPS", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, uiText("Для выхода на линию нужен GPS"), Toast.LENGTH_LONG).show()
             return
         }
         if (!online) {
@@ -1917,7 +1917,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 System.currentTimeMillis() - fix.time <= 30_000L
             if (!freshGps) {
                 startLocationUpdates()
-                Toast.makeText(this, "Ожидание точных координат GPS. Повторите выход на линию после получения фикса.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, uiText("Ожидание точных координат GPS. Повторите выход на линию после получения фикса."), Toast.LENGTH_LONG).show()
                 return
             }
         }
@@ -2017,7 +2017,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 knownIntercityOrderIds.addAll(ids)
                 intercityOrders = filtered
                 intercityOrderCount = filtered.length()
-                driverTabButtons["intercity"]?.text = "⇄  Межгород · $intercityOrderCount"
+                driverTabButtons["intercity"]?.text = uiText("⇄  Межгород · $intercityOrderCount")
                 if (canShowIntercityOnMain) {
                     val first = (0 until filtered.length()).mapNotNull { filtered.optJSONObject(it) }.firstOrNull {
                         val id = it.optString("id")
@@ -2077,7 +2077,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         val values = cities.toList().sorted()
         if (values.isEmpty()) {
-            Toast.makeText(this, "Список направлений пока не загружен", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, uiText("Список направлений пока не загружен"), Toast.LENGTH_SHORT).show()
             refreshIntercityFeed(false)
             return
         }
@@ -2094,7 +2094,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     refreshIntercityFeed(false)
                 }.show()
         }
-        AlertDialog.Builder(this).setTitle("Фильтр направлений")
+        AlertDialog.Builder(this).setTitle(uiText("Фильтр направлений"))
             .setItems(arrayOf("Город отправления", "Город назначения", "Сбросить фильтры")) { _, which ->
                 when (which) {
                     0 -> pick("Откуда · выберите города", selectedIntercityFrom, "intercity_filter_from")
@@ -2149,7 +2149,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             else -> renderIntercityPublicOrders()
         }
         intercityFeedContainer.addView(Button(this).apply {
-            text="Обновить"; isAllCaps=false; setOnClickListener { refreshIntercityFeed(false); refreshMyIntercityOrders() }
+            text = uiText("Обновить"); isAllCaps=false; setOnClickListener { refreshIntercityFeed(false); refreshMyIntercityOrders() }
         },LinearLayout.LayoutParams(-1,dp(40)))
     }
 
@@ -2175,7 +2175,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             card.addView(text("Создана: "+order.optString("created_at"),10f,muted,false))
             if(isVipExclusiveOffer(order)) card.addView(text("★ VIP-ПРИОРИТЕТ",11f,Color.rgb(180,112,0),true))
             card.addView(Button(this).apply {
-                text="ЗАБРОНИРОВАТЬ"; isAllCaps=false; setTextColor(Color.WHITE); background=panel(Color.rgb(25,130,80),12)
+                text = uiText("ЗАБРОНИРОВАТЬ"); isAllCaps=false; setTextColor(Color.WHITE); background=panel(Color.rgb(25,130,80),12)
                 setOnClickListener {
                     isEnabled=false
                     screenScope.launch {
@@ -2184,7 +2184,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                             intercitySubtab="mine"
                             refreshMyIntercityOrders()
                             refreshIntercityFeed(false)
-                            Toast.makeText(this@MainActivity,"Рейс добавлен в «Мои заказы»",Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@MainActivity, uiText("Рейс добавлен в «Мои заказы»"),Toast.LENGTH_SHORT).show()
                         } catch(e:Exception) { isEnabled=true; Toast.makeText(this@MainActivity,e.message ?: "Ошибка бронирования",Toast.LENGTH_LONG).show() }
                     }
                 }
@@ -2227,13 +2227,13 @@ class MainActivity : ComponentActivity(), LocationListener {
                     val person=people.optJSONObject(j) ?: continue
                     val phone=person.optString("phone",person.optString("passenger_phone"))
                     card.addView(Button(this).apply {
-                        text="Звонить"; textSize=11f; isAllCaps=false; isEnabled=phone.isNotBlank()
+                        text = uiText("Звонить"); textSize=11f; isAllCaps=false; isEnabled=phone.isNotBlank()
                         setOnClickListener { if(phone.isNotBlank()) startActivity(Intent(Intent.ACTION_DIAL,android.net.Uri.parse("tel:"+phone))) }
                     },LinearLayout.LayoutParams(-1,dp(38)))
                 }
             }
             if(status=="reserved") card.addView(Button(this).apply {
-                text="Начать поездку / Выехать к пассажиру"; textSize=12f; isAllCaps=false
+                text = uiText("Начать поездку / Выехать к пассажиру"); textSize=12f; isAllCaps=false
                 setTextColor(Color.WHITE); background=panel(Color.rgb(25,105,190),12)
                 setOnClickListener {
                     isEnabled=false
@@ -2243,7 +2243,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                             currentOrderId=active.optString("id",id)
                             startOrderChatSession(currentOrderId); startOrderPolling(); startDriverLocationUpload(currentOrderId)
                             renderActiveOrder(active); navigateToActiveOrder(active)
-                            Toast.makeText(this@MainActivity,"Маршрут межгорода запущен",Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@MainActivity, uiText("Маршрут межгорода запущен"),Toast.LENGTH_SHORT).show()
                         } catch(e:Exception) { isEnabled=true; Toast.makeText(this@MainActivity,e.message ?: "Не удалось начать поездку",Toast.LENGTH_LONG).show() }
                     }
                 }
@@ -2270,7 +2270,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     val card=LinearLayout(this@MainActivity).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(10),dp(12),dp(10)); background=panel(Color.WHITE,14) }
                     card.addView(text(intercityFullAddress(candidate,"pickup","pickup_address")+" → "+intercityFullAddress(candidate,"destination","dropoff_address"),13f,navy,true))
                     card.addView(Button(this@MainActivity).apply {
-                        text="Добавить попутчика"; isAllCaps=false
+                        text = uiText("Добавить попутчика"); isAllCaps=false
                         setOnClickListener {
                             isEnabled=false
                             screenScope.launch {
@@ -2424,7 +2424,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     card.addView(tripLabel)
                     requestNearbyTripDistance(orderId, order)
                     val accept = Button(this@MainActivity).apply {
-                        text = "ПРИНЯТЬ"
+                        text = uiText("ПРИНЯТЬ")
                         textSize = 14f
                         isAllCaps = false
                         setTextColor(Color.WHITE)
@@ -2449,7 +2449,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         screenScope.launch {
             try {
                 val amount = repository.driverBalance()
-                if (::balanceLabel.isInitialized) balanceLabel.text = "$amount ₸"
+                if (::balanceLabel.isInitialized) balanceLabel.text = uiText("$amount ₸")
             } catch (_: Exception) {
                 // Keep the last displayed balance if the network is temporarily unavailable.
             }
@@ -2492,9 +2492,9 @@ class MainActivity : ComponentActivity(), LocationListener {
                 while (nearbyTripDistanceCache.size > 250) {
                     nearbyTripDistanceCache.remove(nearbyTripDistanceCache.keys.first())
                 }
-                nearbyTripDistanceLabels[orderId]?.text = "Длина поездки: ${formatDistanceKm(distanceKm)}"
+                nearbyTripDistanceLabels[orderId]?.text = uiText("Длина поездки: ${formatDistanceKm(distanceKm)}")
             } else if (nearbyTripDistanceLabels.containsKey(orderId)) {
-                nearbyTripDistanceLabels[orderId]?.text = "Длина маршрута временно недоступна"
+                nearbyTripDistanceLabels[orderId]?.text = uiText("Длина маршрута временно недоступна")
             }
         }
     }
@@ -2636,7 +2636,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         activeOrderWaitTimerJob = screenScope.launch {
             while (isActive && currentOrderId == orderId && activeOrderWaitLabel === countdown) {
                 val remaining = (60 * 60_000L - (System.currentTimeMillis() - startedAt)).coerceAtLeast(0L)
-                countdown.text = "Ожидание набора группы: %02d:%02d".format(remaining / 60_000L, (remaining / 1_000L) % 60L)
+                countdown.text = uiText("Ожидание набора группы: %02d:%02d").format(remaining / 60_000L, (remaining / 1_000L) % 60L)
                 if (remaining == 0L) break
                 delay(1_000L)
             }
@@ -2775,7 +2775,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 passengerCard.addView(text("Комментарий: $it", 12f, ink, false).apply { setPadding(0, dp(4), 0, dp(4)) })
             }
             passengerCard.addView(Button(this).apply {
-                text = "Позвонить"; isAllCaps = false; isEnabled = phone.isNotBlank()
+                text = uiText("Позвонить"); isAllCaps = false; isEnabled = phone.isNotBlank()
                 setOnClickListener { if (phone.isNotBlank()) startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$phone"))) }
             }, LinearLayout.LayoutParams(-1, dp(42)))
             card.addView(passengerCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
@@ -2879,7 +2879,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             setPadding(0, dp(12), 0, 0)
         }
         val skip = Button(this).apply {
-            text = "ПРОПУСТИТЬ"
+            text = uiText("ПРОПУСТИТЬ")
             textSize = 12f
             isAllCaps = false
             setTextColor(navy)
@@ -2899,7 +2899,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
         }
         val accept = Button(this).apply {
-            text = "ПРИНЯТЬ"
+            text = uiText("ПРИНЯТЬ")
             textSize = 15f
             isAllCaps = false
             setTextColor(Color.WHITE)
@@ -2965,7 +2965,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun toggleOrderAlertMelody() {
         val nextMelody = if (selectedOrderAlertMelody() == "Outer Bell") "Space Bell" else "Outer Bell"
         prefs.edit().putString("order_alert_melody", nextMelody).apply()
-        Toast.makeText(this, "Мелодия следующего заказа: $nextMelody", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, uiText("Мелодия следующего заказа: $nextMelody"), Toast.LENGTH_SHORT).show()
     }
 
     private fun startIncomingOrderSound(orderId: String) {
@@ -3110,7 +3110,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             // Start GPS acquisition immediately after accepting/restoring an order.
             // The first valid fix will consume pendingOrderTarget and build the route.
             startLocationUpdates()
-            Toast.makeText(this, "Ожидание GPS для построения маршрута", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, uiText("Ожидание GPS для построения маршрута"), Toast.LENGTH_SHORT).show()
             return
         }
         pendingOrderTarget = null
@@ -3154,7 +3154,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         activeOrderPhone = listOf("passenger_phone", "customer_phone", "phone").firstNotNullOfOrNull { key ->
             order.optString(key).takeIf { it.isNotBlank() && it != "null" }
         }.orEmpty()
-        activeOrderChatButton?.text = "Чат"
+        activeOrderChatButton?.text = uiText("Чат")
         unreadPassengerMessages = 0
         updateChatUnreadBadge()
         activeOrderStageIcon.text = if (status == "inProgress") "В" else "А"
@@ -3187,7 +3187,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
         }
         resolveOrderAddressIfMissing(order, "destination", "dropoff_address", "dropoff") { address ->
-            destinationAddressLabel.text = "↓  $address"
+            destinationAddressLabel.text = uiText("↓  $address")
             if (order.optString("status") == "driverArriving" || order.optString("status") == "arrived" || order.optString("status") == "inProgress") {
                 updateActiveOrderAddresses(destinationAddress = address)
             }
@@ -3236,8 +3236,8 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun confirmCancelOrder() {
         val orderId = currentOrderId
         if (orderId.isBlank()) return
-        AlertDialog.Builder(this).setTitle("Отменить заказ?")
-            .setMessage("Подтвердите отмену заказа со стороны водителя.")
+        AlertDialog.Builder(this).setTitle(uiText("Отменить заказ?"))
+            .setMessage(uiText("Подтвердите отмену заказа со стороны водителя."))
             .setNegativeButton("НЕТ", null)
             .setPositiveButton("ДА, ОТМЕНИТЬ") { _, _ ->
                 screenScope.launch {
@@ -3249,7 +3249,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                         }
                         if (currentOrderId == orderId) {
                             clearActiveOrderUi()
-                            Toast.makeText(this@MainActivity, "Заказ возвращён в поиск", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@MainActivity, uiText("Заказ возвращён в поиск"), Toast.LENGTH_LONG).show()
                             if (online) refreshOrders(false)
                         }
                     } catch (error: Exception) {
@@ -3286,11 +3286,11 @@ class MainActivity : ComponentActivity(), LocationListener {
         orderAlertTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 900)
         navigationVoice?.stop()
         navigationVoice?.speak("Пассажир отменил заказ")
-        Toast.makeText(this, "Пассажир отменил заказ", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, uiText("Пассажир отменил заказ"), Toast.LENGTH_LONG).show()
         if (!isFinishing && !isDestroyed) {
             AlertDialog.Builder(this)
-                .setTitle("Заказ отменён")
-                .setMessage("Пассажир отменил заказ.")
+                .setTitle(uiText("Заказ отменён"))
+                .setMessage(uiText("Пассажир отменил заказ."))
                 .setPositiveButton("ПОНЯТНО", null)
                 .show()
         }
@@ -3366,7 +3366,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     detail.contains("driver_id", ignoreCase = true)
                 if (alreadyTaken) {
                     if (incomingOrderId == orderId) dismissIncomingOrder(false)
-                    Toast.makeText(this@MainActivity, "Заказ уже принят другим водителем", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, uiText("Заказ уже принят другим водителем"), Toast.LENGTH_LONG).show()
                     refreshOrders(false)
                 } else {
                     Toast.makeText(this@MainActivity, detail.ifBlank { "Не удалось принять заказ" }, Toast.LENGTH_LONG).show()
@@ -3378,11 +3378,11 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun performActiveOrderAction() {
         val displayedNext = activeOrderAction.tag as? String
         if (displayedNext.isNullOrBlank()) {
-            Toast.makeText(this, "Статус заказа не загружен. Обновите заказ.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, uiText("Статус заказа не загружен. Обновите заказ."), Toast.LENGTH_LONG).show()
             return
         }
         if (currentOrderId.isBlank()) {
-            Toast.makeText(this, "Активный заказ не найден", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, uiText("Активный заказ не найден"), Toast.LENGTH_LONG).show()
             return
         }
         if (!activeOrderAction.isEnabled) return
@@ -3411,7 +3411,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     if (currentStatus == "accepted" || currentStatus == "driverArriving" || currentStatus == "arrived") {
                         navigateToActiveOrder(currentOrder)
                     }
-                    Toast.makeText(this@MainActivity, "Статус заказа обновлён. Нажмите новую кнопку.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, uiText("Статус заказа обновлён. Нажмите новую кнопку."), Toast.LENGTH_LONG).show()
                     return@launch
                 }
 
@@ -3436,7 +3436,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     ordersContainer.removeAllViews()
                     clearNavigationRoute()
                     refreshDriverBalance()
-                    Toast.makeText(this@MainActivity, "Заказ завершён. Начислено: $amount ₸", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, uiText("Заказ завершён. Начислено: $amount ₸"), Toast.LENGTH_LONG).show()
                     updateTripChrome()
                     if (online) refreshOrders(false)
                 } else {
@@ -3472,7 +3472,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                         if (status == "completed") {
                             val amount = result.optInt("price_kzt", 0)
                             stopDriverLocationUpload()
-                            Toast.makeText(this@MainActivity, "Заказ завершён. К оплате: " + amount + " ₸", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@MainActivity, uiText("Заказ завершён. К оплате: ") + amount + " ₸", Toast.LENGTH_LONG).show()
                             currentOrderId = ""
                             pendingOrderTarget = null
                             tripInProgress = false
@@ -3534,9 +3534,9 @@ class MainActivity : ComponentActivity(), LocationListener {
                 val verification = repository.driverVerificationInfo()
                 verificationStatus = verification.optString("verification_status", "draft")
                 if (verificationStatus == "pending") {
-                    Toast.makeText(this@MainActivity, "Документы на проверке. Ожидайте одобрения администратора Bake Taxi.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, uiText("Документы на проверке. Ожидайте одобрения администратора Bake Taxi."), Toast.LENGTH_LONG).show()
                 } else if (verificationStatus != "approved") {
-                    Toast.makeText(this@MainActivity, "Для выхода на линию заполните автомобиль и отправьте три фото через раздел «Профиль».", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, uiText("Для выхода на линию заполните автомобиль и отправьте три фото через раздел «Профиль»."), Toast.LENGTH_LONG).show()
                 }
                 refreshDriverBalance()
                 // Restore an assigned trip even if Android killed the process while the
@@ -3561,7 +3561,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     online=true;updateTripChrome();startLocationUpdates()
                     val fix=awaitFreshGpsFix()
                     if(fix!=null){repository.setPresence(true,activeServices,fix);presenceSynced=true;startOrderPolling();refreshOrders(false);refreshDriverBalance()}
-                    else Toast.makeText(this@MainActivity,"На линии · ожидается точный GPS",Toast.LENGTH_LONG).show()
+                    else Toast.makeText(this@MainActivity, uiText("На линии · ожидается точный GPS"),Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
                 Toast.makeText(this@MainActivity, error.message ?: "Не удалось восстановить сессию", Toast.LENGTH_LONG).show()
@@ -3611,11 +3611,11 @@ class MainActivity : ComponentActivity(), LocationListener {
             val current = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0" }.getOrDefault("0.0.0")
             if (compareAppVersions(current, minimum) >= 0) return@launch
             val builder = AlertDialog.Builder(this@MainActivity)
-                .setTitle("Доступна новая версия Bake Taxi")
-                .setMessage("Установлена версия $current. Минимальная версия приложения: $minimum.")
+                .setTitle(uiText("Доступна новая версия Bake Taxi"))
+                .setMessage(uiText("Установлена версия $current. Минимальная версия приложения: $minimum."))
                 .setPositiveButton("Обновить сейчас") { _, _ ->
                     if (updateUrl != null) runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updateUrl))) }
-                    else Toast.makeText(this@MainActivity, "Ссылка обновления пока не настроена", Toast.LENGTH_LONG).show()
+                    else Toast.makeText(this@MainActivity, uiText("Ссылка обновления пока не настроена"), Toast.LENGTH_LONG).show()
                 }
             if (!force) builder.setNegativeButton("Позже", null)
             builder.create().also { dialog ->
@@ -3719,7 +3719,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                             presenceSynced = false
                             prefs.edit().putBoolean("online", false).apply()
                             updateTripChrome()
-                            Toast.makeText(this@MainActivity, "Данные автомобиля изменились. Повторно выйдите на линию после проверки.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@MainActivity, uiText("Данные автомобиля изменились. Повторно выйдите на линию после проверки."), Toast.LENGTH_LONG).show()
                         }
                         approvedVehicleSignature = nextSignature
                         lastEligibilityRefreshAt = now
@@ -3728,16 +3728,16 @@ class MainActivity : ComponentActivity(), LocationListener {
                     val previous = verificationStatus
                     verificationStatus = next
                     if (next == "approved" && previous != "approved") {
-                        Toast.makeText(this@MainActivity, "Документы одобрены. Выход на линию разблокирован.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@MainActivity, uiText("Документы одобрены. Выход на линию разблокирован."), Toast.LENGTH_LONG).show()
                     } else if (next == "rejected" && previous != "rejected") {
-                        Toast.makeText(this@MainActivity, "Документы отклонены. Откройте профиль, исправьте фото и отправьте повторно.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@MainActivity, uiText("Документы отклонены. Откройте профиль, исправьте фото и отправьте повторно."), Toast.LENGTH_LONG).show()
                         showDriverDocumentsDialog()
                     } else if (next != "approved" && online) {
                         online = false
                         presenceSynced = false
                         prefs.edit().putBoolean("online", false).apply()
                         updateTripChrome()
-                        Toast.makeText(this@MainActivity, "Допуск на линию приостановлен до проверки документов.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@MainActivity, uiText("Допуск на линию приостановлен до проверки документов."), Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -3789,7 +3789,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         val keys = serviceLabels.keys.toList()
         val labels = keys.map { serviceLabels[it] ?: it }.toTypedArray()
         val checked = BooleanArray(keys.size) { activeTariffs.contains(keys[it]) }
-        AlertDialog.Builder(this).setTitle("Услуги и тарифы")
+        AlertDialog.Builder(this).setTitle(uiText("Услуги и тарифы"))
             .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
                 if (isChecked) activeTariffs.add(keys[which]) else activeTariffs.remove(keys[which])
             }
@@ -3822,18 +3822,18 @@ class MainActivity : ComponentActivity(), LocationListener {
             .setPositiveButton("НАЙТИ") { _, _ ->
                 val query = addressInput.text.toString().trim()
                 if (query.length < 2) {
-                    Toast.makeText(this, "Введите адрес", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, uiText("Введите адрес"), Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
                 screenScope.launch {
                     try {
                         val places = withContext(Dispatchers.IO) { navigationManager.search(query).take(8) }
                         if (places.isEmpty()) {
-                            Toast.makeText(this@MainActivity, "Адрес не найден", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@MainActivity, uiText("Адрес не найден"), Toast.LENGTH_LONG).show()
                             return@launch
                         }
                         AlertDialog.Builder(this@MainActivity)
-                            .setTitle("Выберите адрес")
+                            .setTitle(uiText("Выберите адрес"))
                             .setItems(places.map { it.label }.toTypedArray()) { _, index ->
                                 val place = places[index]
                                 prefs.edit()
@@ -3842,7 +3842,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                                     .putString("search_${key}_lon", place.lon.toString())
                                     .apply()
                                 onSaved()
-                                Toast.makeText(this@MainActivity, "Адрес сохранён", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this@MainActivity, uiText("Адрес сохранён"), Toast.LENGTH_SHORT).show()
                             }
                             .setNegativeButton("ОТМЕНА", null)
                             .show()
@@ -3859,7 +3859,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         val labels = arrayOf("2 км", "3 км", "5 км")
         val current = prefs.getInt("search_my_area_radius_km", 3)
         AlertDialog.Builder(this)
-            .setTitle("Радиус моего района")
+            .setTitle(uiText("Радиус моего района"))
             .setSingleChoiceItems(labels, radii.indexOf(current).coerceAtLeast(0)) { dialog, which ->
                 dialog.dismiss()
                 onSelected(radii[which])
@@ -3962,7 +3962,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         header.addView(text("Настройки поиска", 21f, navy, true), LinearLayout.LayoutParams(0, dp(54), 1f))
         header.addView(Button(this).apply {
-            text = "✕"
+            text = uiText("✕")
             textSize = 20f
             isAllCaps = false
             setTextColor(navy)
@@ -4055,7 +4055,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         refreshModeButtons()
 
         val homeAddressButton = Button(this).apply {
-            text = "Изменить адрес: " + (prefs.getString("search_home_address", null) ?: "Домашний адрес не задан")
+            text = uiText("Изменить адрес: ") + (prefs.getString("search_home_address", null) ?: "Домашний адрес не задан")
             isAllCaps = false
             textSize = 12f
             maxLines = 2
@@ -4166,17 +4166,17 @@ class MainActivity : ComponentActivity(), LocationListener {
         when {
             gpsFix != null -> {
                 gpsIcon.setTextColor(Color.rgb(30, 160, 85))
-                gpsStatus.text = "Активен · точность ${gpsFix.accuracy.toInt()} м"
+                gpsStatus.text = uiText("Активен · точность ${gpsFix.accuracy.toInt()} м")
                 gpsStatus.setTextColor(Color.rgb(30, 145, 75))
             }
             gpsEnabled -> {
                 gpsIcon.setTextColor(Color.rgb(220, 160, 25))
-                gpsStatus.text = "Поиск спутников"
+                gpsStatus.text = uiText("Поиск спутников")
                 gpsStatus.setTextColor(Color.rgb(175, 125, 20))
             }
             else -> {
                 gpsIcon.setTextColor(Color.rgb(205, 65, 65))
-                gpsStatus.text = "GPS выключен"
+                gpsStatus.text = uiText("GPS выключен")
                 gpsStatus.setTextColor(Color.rgb(185, 55, 55))
             }
         }
@@ -4185,11 +4185,11 @@ class MainActivity : ComponentActivity(), LocationListener {
             try {
                 kotlinx.coroutines.withContext(Dispatchers.IO) { repository.driverBalance() }
                 serverIcon.setTextColor(Color.rgb(30, 160, 85))
-                serverStatus.text = "Сервер доступен"
+                serverStatus.text = uiText("Сервер доступен")
                 serverStatus.setTextColor(Color.rgb(30, 145, 75))
             } catch (_: Exception) {
                 serverIcon.setTextColor(Color.rgb(205, 65, 65))
-                serverStatus.text = "Нет связи"
+                serverStatus.text = uiText("Нет связи")
                 serverStatus.setTextColor(Color.rgb(185, 55, 55))
             }
         }
@@ -4279,7 +4279,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
 
         val close = Button(this).apply {
-            text = "ЗАКРЫТЬ"
+            text = uiText("ЗАКРЫТЬ")
             setTextColor(navy)
             setBackgroundColor(Color.rgb(238, 241, 245))
             setOnClickListener { dialog.dismiss() }
@@ -4303,12 +4303,12 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun showNavigatorPicker() {
         val keys = listOf("bake", "2gis", "yandex", "google")
         val labels = arrayOf("BAKE Навигатор (встроенный)", "2ГИС", "Яндекс Навигатор", "Google Карты")
-        AlertDialog.Builder(this).setTitle("Навигатор по умолчанию")
+        AlertDialog.Builder(this).setTitle(uiText("Навигатор по умолчанию"))
             .setSingleChoiceItems(labels, keys.indexOf(navigator).coerceAtLeast(0)) { dialog, which ->
                 navigator = keys[which]
                 prefs.edit().putString("driver_default_navigator", navigator).apply()
                 dialog.dismiss()
-                Toast.makeText(this, "Навигатор сохранён", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, uiText("Навигатор сохранён"), Toast.LENGTH_SHORT).show()
             }.setNegativeButton("Отмена", null).show()
     }
 
@@ -4378,7 +4378,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         for (key in documentSlots.keys) {
             val path = documentPaths[key] ?: prefs.getString("driver_doc_" + key, null)
             if (path.isNullOrBlank()) {
-                Toast.makeText(this, "Загрузите все три фотографии.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, uiText("Загрузите все три фотографии."), Toast.LENGTH_LONG).show()
                 return
             }
             payload.put(key, path)
@@ -4391,7 +4391,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 profileDocumentsSubmittedOnServer = true
                 profileDocumentStatus?.text = driverDocumentStatusText("pending")
                 updateProfileDocumentControls()
-                Toast.makeText(this@MainActivity, "Три фотографии отправлены на проверку.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, uiText("Три фотографии отправлены на проверку."), Toast.LENGTH_LONG).show()
             } catch (error: Exception) {
                 updateProfileDocumentControls()
                 Toast.makeText(this@MainActivity, error.message ?: "Не удалось отправить документы", Toast.LENGTH_LONG).show()
@@ -4418,12 +4418,12 @@ class MainActivity : ComponentActivity(), LocationListener {
                 setPadding(dp(18), dp(8), dp(18), dp(8))
             }
             content.addView(TextView(this@MainActivity).apply {
-                text = "Сфотографируйте документ целиком. Поместите его внутрь рамки, избегайте теней и бликов. Фото проверяется на резкость и освещение."
+                text = uiText("Сфотографируйте документ целиком. Поместите его внутрь рамки, избегайте теней и бликов. Фото проверяется на резкость и освещение.")
                 textSize = 13f
                 setTextColor(muted)
             })
             content.addView(TextView(this@MainActivity).apply {
-                text = "┌──────────────────────────┐\n│     ДОКУМЕНТ В РАМКЕ     │\n└──────────────────────────┘"
+                text = uiText("┌──────────────────────────┐\n│     ДОКУМЕНТ В РАМКЕ     │\n└──────────────────────────┘")
                 gravity = Gravity.CENTER
                 textSize = 14f
                 setTextColor(navy)
@@ -4452,14 +4452,14 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
             if (isVehicleApplication) {
                 content.addView(TextView(this@MainActivity).apply {
-                    text = "Документы относятся к новому автомобилю. Действующая машина не заменится до решения владельца."
+                    text = uiText("Документы относятся к новому автомобилю. Действующая машина не заменится до решения владельца.")
                     textSize = 14f
                     setTextColor(Color.rgb(20, 95, 145))
                     setPadding(0, dp(10), 0, dp(4))
                 })
             } else if (status == "rejected" && rejectionReason.isNotBlank()) {
                 content.addView(TextView(this@MainActivity).apply {
-                    text = "Причина отклонения: " + rejectionReason
+                    text = uiText("Причина отклонения: ") + rejectionReason
                     textSize = 13f
                     setTextColor(Color.rgb(180, 35, 35))
                     setPadding(0, dp(8), 0, dp(8))
@@ -4467,14 +4467,14 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
             if (status == "pending" && submittedOnServer) {
                 content.addView(TextView(this@MainActivity).apply {
-                    text = "Документы на проверке. Ожидайте одобрения администратора Bake Taxi."
+                    text = uiText("Документы на проверке. Ожидайте одобрения администратора Bake Taxi.")
                     textSize = 14f
                     setTextColor(Color.rgb(20, 125, 70))
                     setPadding(0, dp(10), 0, dp(4))
                 })
             } else if (status == "approved") {
                 content.addView(TextView(this@MainActivity).apply {
-                    text = "Документы одобрены. Выход на линию разрешён."
+                    text = uiText("Документы одобрены. Выход на линию разрешён.")
                     textSize = 14f
                     setTextColor(Color.rgb(20, 125, 70))
                     setPadding(0, dp(10), 0, dp(4))
@@ -4494,7 +4494,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 submit.isEnabled = allPhotosReady && canSubmit
                 submit.setOnClickListener {
                     if (!documentSlots.keys.all { !documentPaths[it].isNullOrBlank() }) {
-                        Toast.makeText(this@MainActivity, "Загрузите все три фотографии.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@MainActivity, uiText("Загрузите все три фотографии."), Toast.LENGTH_LONG).show()
                         return@setOnClickListener
                     }
                     val payload = JSONObject()
@@ -4518,13 +4518,13 @@ class MainActivity : ComponentActivity(), LocationListener {
                                 updateTripChrome()
                                 dialog.dismiss()
                                 documentsDialog = null
-                                Toast.makeText(this@MainActivity, "Заявка на автомобиль отправлена владельцу. Активная машина сохранена до одобрения.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(this@MainActivity, uiText("Заявка на автомобиль отправлена владельцу. Активная машина сохранена до одобрения."), Toast.LENGTH_LONG).show()
                             } else {
                                 repository.submitDriverDocuments(payload)
                                 verificationStatus = "pending"
                                 dialog.dismiss()
                                 documentsDialog = null
-                                Toast.makeText(this@MainActivity, "Документы на проверке. Ожидайте одобрения администратора Bake Taxi.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(this@MainActivity, uiText("Документы на проверке. Ожидайте одобрения администратора Bake Taxi."), Toast.LENGTH_LONG).show()
                             }
                         } catch (error: Exception) {
                             Toast.makeText(this@MainActivity, error.message ?: "Не удалось отправить документы", Toast.LENGTH_LONG).show()
@@ -4547,10 +4547,10 @@ class MainActivity : ComponentActivity(), LocationListener {
             webViewClient = WebViewClient()
             loadUrl(url)
         }
-        header.addView(Button(this).apply { text = "✕"; isAllCaps = false; setOnClickListener { dialog.dismiss() } }, LinearLayout.LayoutParams(dp(46), dp(44)))
+        header.addView(Button(this).apply { text = uiText("✕"); isAllCaps = false; setOnClickListener { dialog.dismiss() } }, LinearLayout.LayoutParams(dp(46), dp(44)))
         shell.addView(header)
         shell.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
-        shell.addView(Button(this).apply { text = "НАЗАД"; isAllCaps = false; setOnClickListener { if (webView.canGoBack()) webView.goBack() else dialog.dismiss() } }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
+        shell.addView(Button(this).apply { text = uiText("НАЗАД"); isAllCaps = false; setOnClickListener { if (webView.canGoBack()) webView.goBack() else dialog.dismiss() } }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
         dialog.setContentView(shell)
         dialog.setOnDismissListener { webView.stopLoading(); webView.destroy() }
         dialog.show()
@@ -4565,7 +4565,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         root.addView(text("BAKE TAXI", 21f, navy, true))
         root.addView(Button(this).apply {
-            text = "${uiText("Язык приложения")}: ${if (uiLanguage == "kk") "Қазақша" else "Русский"}"
+            text = uiText("${uiText(")Язык приложения")}: ${if (uiLanguage == "kk") "Қазақша" else "Русский"}"
             isAllCaps = false
             setOnClickListener {
                 val choices = arrayOf("Русский", "Қазақша")
@@ -4611,13 +4611,13 @@ class MainActivity : ComponentActivity(), LocationListener {
             })
         }
         root.addView(Button(this).apply {
-            text = "ОТПРАВИТЬ 3 ФОТО НА ПРОВЕРКУ"
+            text = uiText("ОТПРАВИТЬ 3 ФОТО НА ПРОВЕРКУ")
             isAllCaps = false
             setOnClickListener { showDriverDocumentsDialog() }
         })
         section("ID УЧЁТНОЙ ЗАПИСИ", repository.userId ?: "Подключение к Supabase ещё не выполнено")
         val scroll = android.widget.ScrollView(this).apply { addView(root) }
-        AlertDialog.Builder(this).setTitle("Профиль")
+        AlertDialog.Builder(this).setTitle(uiText("Профиль"))
             .setView(scroll)
             .setNeutralButton("УСЛУГИ") { _, _ -> showServicesDialog() }
             .setPositiveButton("НАВИГАТОР") { _, _ -> showNavigatorPicker() }
@@ -4663,26 +4663,26 @@ class MainActivity : ComponentActivity(), LocationListener {
                 setPadding(dp(18), dp(8), dp(18), dp(4))
                 addView(name); addView(phone)
                 addView(TextView(this@MainActivity).apply {
-                    text = "Данные нового автомобиля"
+                    text = uiText("Данные нового автомобиля")
                     textSize = 13f
                     setTextColor(muted)
                     setPadding(0, dp(12), 0, dp(2))
                 })
                 addView(make); addView(color); addView(plate); addView(year)
                 addView(TextView(this@MainActivity).apply {
-                    text = "Категория автомобиля"
+                    text = uiText("Категория автомобиля")
                     textSize = 12f
                     setTextColor(muted)
                 })
                 addView(category)
                 addView(TextView(this@MainActivity).apply {
-                    text = "Фотографии нового автомобиля"
+                    text = uiText("Фотографии нового автомобиля")
                     textSize = 13f
                     setTextColor(muted)
                     setPadding(0, dp(14), 0, dp(4))
                 })
                 addView(TextView(this@MainActivity).apply {
-                    text = "Загрузите все три фото прямо здесь. Старый автомобиль останется активным до одобрения владельца."
+                    text = uiText("Загрузите все три фото прямо здесь. Старый автомобиль останется активным до одобрения владельца.")
                     textSize = 12f
                     setTextColor(muted)
                 })
@@ -4697,8 +4697,8 @@ class MainActivity : ComponentActivity(), LocationListener {
                 updateVehicleApplicationDocumentControls()
             }
             val dialog = AlertDialog.Builder(this@MainActivity)
-                .setTitle("Профиль и автомобиль")
-                .setMessage("Изменение автомобиля отправляется владельцу на одобрение. До решения активная машина не заменяется.")
+                .setTitle(uiText("Профиль и автомобиль"))
+                .setMessage(uiText("Изменение автомобиля отправляется владельцу на одобрение. До решения активная машина не заменяется."))
                 .setView(android.widget.ScrollView(this@MainActivity).apply { addView(content) })
                 .setNegativeButton("ОТМЕНА", null)
                 .setPositiveButton("СОХРАНИТЬ И ПЕРЕДАТЬ НА ПРОВЕРКУ", null)
@@ -4720,11 +4720,11 @@ class MainActivity : ComponentActivity(), LocationListener {
                         newCategory != value("vehicle_category").ifBlank { "passenger" }
                     if (changedVehicle && (newMake.isBlank() || newColor.isBlank() || newPlate.isBlank() ||
                         yearText.length != 4 || newYear == null || newYear !in 1900..2100)) {
-                        Toast.makeText(this@MainActivity, "Укажите марку, цвет, госномер и год из четырёх цифр (1900–2100).", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@MainActivity, uiText("Укажите марку, цвет, госномер и год из четырёх цифр (1900–2100)."), Toast.LENGTH_LONG).show()
                         return@setOnClickListener
                     }
                     if (changedVehicle && !documentSlots.keys.all { it in vehicleApplicationPhotoSlots && !documentPaths[it].isNullOrBlank() }) {
-                        Toast.makeText(this@MainActivity, "Загрузите в этой форме все три фотографии нового автомобиля.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@MainActivity, uiText("Загрузите в этой форме все три фотографии нового автомобиля."), Toast.LENGTH_LONG).show()
                         return@setOnClickListener
                     }
                     val oldMake = value("vehicle_make")
@@ -4743,13 +4743,13 @@ class MainActivity : ComponentActivity(), LocationListener {
                                 prefs.edit().putBoolean("online", false).apply()
                                 updateTripChrome()
                                 dialog.dismiss()
-                                Toast.makeText(this@MainActivity, "Заявка с тремя фото отправлена владельцу. Старый автомобиль останется активным до одобрения.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(this@MainActivity, uiText("Заявка с тремя фото отправлена владельцу. Старый автомобиль останется активным до одобрения."), Toast.LENGTH_LONG).show()
                             } else {
                                 dialog.dismiss()
-                                Toast.makeText(this@MainActivity, "Данные профиля сохранены.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this@MainActivity, uiText("Данные профиля сохранены."), Toast.LENGTH_SHORT).show()
                             }
                         } catch (error: Exception) {
-                            Toast.makeText(this@MainActivity, "Не удалось сохранить: " + (error.message ?: "Supabase"), Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@MainActivity, uiText("Не удалось сохранить: ") + (error.message ?: "Supabase"), Toast.LENGTH_LONG).show()
                         }
                     }
                 }
@@ -4821,7 +4821,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 setMargins(dp(12), statusBarInsetPixels + dp(56), dp(12), 0)
             })
         }
-        banner.text = "Пассажир: $body"
+        banner.text = uiText("Пассажир: $body")
         banner.visibility = View.VISIBLE
         banner.bringToFront()
         passengerMessageBannerJob = screenScope.launch {
@@ -4889,7 +4889,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
             // Use satellite GPS only; NETWORK_PROVIDER can report 50-200 m offsets.
             if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                gpsLabel.text = "Ожидание спутников GPS"
+                gpsLabel.text = uiText("Ожидание спутников GPS")
                 return
             }
             manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 500L, 0f, this)
@@ -4899,7 +4899,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
             locationUpdatesStarted = true
         } catch (_: SecurityException) {
-            gpsLabel.text = "Нет разрешения на GPS"
+            gpsLabel.text = uiText("Нет разрешения на GPS")
         }
     }
 
@@ -4933,7 +4933,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 }
                 if (location.distanceTo(finish) <= 30f) {
                     clearNavigationRoute()
-                    Toast.makeText(this, "Вы прибыли в пункт назначения", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, uiText("Вы прибыли в пункт назначения"), Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -5081,13 +5081,13 @@ class MainActivity : ComponentActivity(), LocationListener {
                     manualRoadWarningPoints.addAll(serverPoints)
                 }
                 renderRoadWarningPoints(roadWarnings.cachedPoints())
-                warningDataStatus?.text = "Одобренных меток: ${serverPoints.size}"
+                warningDataStatus?.text = uiText("Одобренных меток: ${serverPoints.size}")
             } catch (error: Exception) {
                 android.util.Log.w("BAKE_ROAD_WARNINGS", "Approved map points unavailable", error)
             }
             roadWarnings.loadOnce { points, source ->
                 renderRoadWarningPoints(points)
-                warningDataStatus?.text = "Точек: ${points.size} · $source"
+                warningDataStatus?.text = uiText("Точек: ${points.size} · $source")
                 android.util.Log.i("BAKE_ROAD_WARNINGS", "UI received ${points.size} points from $source")
             }
         }
@@ -5123,7 +5123,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         val labels = arrayOf("Камера", "Знак 40", "Знак 50", "Знак 60", "Светофор", "Пешеходный переход")
         val types = arrayOf(RoadWarningType.CAMERA, RoadWarningType.SPEED_40, RoadWarningType.SPEED_50,
             RoadWarningType.SPEED_60, RoadWarningType.TRAFFIC_SIGNAL, RoadWarningType.CROSSING)
-        AlertDialog.Builder(this).setTitle("Добавить точку").setItems(labels) { _, which ->
+        AlertDialog.Builder(this).setTitle(uiText("Добавить точку")).setItems(labels) { _, which ->
             val type = types[which]
             val label = when (type) {
                 RoadWarningType.CAMERA -> "КАМЕРА"
@@ -5136,9 +5136,9 @@ class MainActivity : ComponentActivity(), LocationListener {
             screenScope.launch {
                 try {
                     repository.submitDriverMapPoint(type.name.lowercase(), label, point.latitude, point.longitude)
-                    Toast.makeText(this@MainActivity, "Отправлено на модерацию", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, uiText("Отправлено на модерацию"), Toast.LENGTH_LONG).show()
                 } catch (error: Exception) {
-                    Toast.makeText(this@MainActivity, "Не удалось отправить: ${error.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, uiText("Не удалось отправить: ${error.message}"), Toast.LENGTH_LONG).show()
                 }
             }
         }.setNegativeButton("Отмена", null).show()
@@ -5147,11 +5147,11 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun showManualWarningPointList() {
         val snapshot = synchronized(manualRoadWarningPoints) { manualRoadWarningPoints.toList() }
         if (snapshot.isEmpty()) {
-            Toast.makeText(this, "Ручных точек пока нет", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, uiText("Ручных точек пока нет"), Toast.LENGTH_SHORT).show()
             return
         }
         val labels = snapshot.map { "${it.label} · %.5f, %.5f".format(it.latitude, it.longitude) }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("Удалить ручную точку").setItems(labels) { _, which ->
+        AlertDialog.Builder(this).setTitle(uiText("Удалить ручную точку")).setItems(labels) { _, which ->
             synchronized(manualRoadWarningPoints) { manualRoadWarningPoints.removeAll { it.id == snapshot[which].id } }
             saveManualRoadWarningPoints()
             renderRoadWarningPoints(roadWarnings.cachedPoints())
@@ -5167,7 +5167,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         val remainingSeconds = if (route.steps.isNotEmpty() && route.distanceMeters > 0.0) {
             route.durationSeconds * (remainingDistance / route.distanceMeters).coerceIn(0.0, 1.0)
         } else route.durationSeconds.coerceAtLeast(0.0)
-        activeOrderTimeValue.text = "${kotlin.math.ceil(remainingSeconds / 60.0).toInt().coerceAtLeast(0)} мин"
+        activeOrderTimeValue.text = uiText("${kotlin.math.ceil(remainingSeconds / 60.0).toInt().coerceAtLeast(0)} мин")
         activeOrderDistanceValue.text = if (remainingDistance >= 1000.0) "${"%.1f".format(remainingDistance / 1000.0)} км" else "${remainingDistance.toInt()} м"
         activeOrderArrivalValue.text = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
             .format(java.util.Date(System.currentTimeMillis() + (remainingSeconds * 1000).toLong()))
@@ -5237,7 +5237,7 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     private fun updateSpeedViews(location: Location) {
         val currentSpeedKmh = (location.speed * 3.6f).toInt().coerceAtLeast(0)
-        speedLabel.text = "$currentSpeedKmh км/ч"
+        speedLabel.text = uiText("$currentSpeedKmh км/ч")
         speedLabel.setTextColor(
             if (currentSpeedKmh > speedLimitKmh) Color.rgb(210, 35, 35)
             else Color.rgb(25, 91, 165)
@@ -5326,7 +5326,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             if (!hasLocationPermission()) { requestLocationPermission(); return }
             val last = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
             if (last == null || !last.hasAccuracy() || last.accuracy > 35f || System.currentTimeMillis() - last.time > 30_000L) {
-                Toast.makeText(this, "Ожидание координат GPS", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, uiText("Ожидание координат GPS"), Toast.LENGTH_SHORT).show()
             } else {
                 followGps=true
                 lastGpsLocation=Location(last)
