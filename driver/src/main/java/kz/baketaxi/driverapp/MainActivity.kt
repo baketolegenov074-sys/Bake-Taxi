@@ -3469,7 +3469,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         screenScope.launch {
             try {
                 repository.ensureAnonymousSession()
-                val driverProfile = repository.driverProfile()
+                val driverProfile = runCatching { repository.driverProfile() }.getOrElse { JSONObject() }
                 ownerAllowedTariffs = linkedSetOf<String>().apply {
                     val values = driverProfile.optJSONArray("allowed_tariffs") ?: JSONArray()
                     for (i in 0 until values.length()) {
@@ -4396,7 +4396,14 @@ class MainActivity : ComponentActivity(), LocationListener {
             val submittedOnServer = documentSlots.keys.all { key ->
                 info.optString(key).let { it.isNotBlank() && it != "null" }
             }
-            if (status == "rejected" && rejectionReason.isNotBlank()) {
+            if (isVehicleApplication) {
+                content.addView(TextView(this@MainActivity).apply {
+                    text = "Документы относятся к новому автомобилю. Действующая машина не заменится до решения владельца."
+                    textSize = 14f
+                    setTextColor(Color.rgb(20, 95, 145))
+                    setPadding(0, dp(10), 0, dp(4))
+                })
+            } else if (status == "rejected" && rejectionReason.isNotBlank()) {
                 content.addView(TextView(this@MainActivity).apply {
                     text = "Причина отклонения: " + rejectionReason
                     textSize = 13f
