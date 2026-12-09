@@ -2279,8 +2279,8 @@ out center tags;
       _message('Укажите адреса отправления и назначения');
       return;
     }
-    if (!await _ensurePassengerContact()) return;
     if (!await ensurePassengerPhoneVerified(context)) return;
+    if (!await _ensurePassengerContact()) return;
     setState(() => _sending = true);
     final repository = SupabaseBakeOrderRepository();
     try {
