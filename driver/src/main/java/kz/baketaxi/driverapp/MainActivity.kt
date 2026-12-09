@@ -670,21 +670,25 @@ class MainActivity : ComponentActivity(), LocationListener {
             setPadding(0, dp(3), 0, 0)
         }
         fun tab(icon: String, label: String, id: String) = Button(this).apply {
-            text = "$icon  $label"
-            textSize = 10.5f
+            text = if (icon.isBlank()) label else "$icon  $label"
+            textSize = 9f
+            letterSpacing = 0f
+            includeFontPadding = false
+            gravity = Gravity.CENTER
             isAllCaps = false
             isSingleLine = true
             maxLines = 1
+            minWidth = 0
             minHeight = dp(46)
-            setPadding(dp(if (id == "intercity") 1 else 4), 0, dp(if (id == "intercity") 1 else 4), 0)
+            setPadding(0, 0, 0, 0)
             elevation = 0f
             setTextColor(navy)
             background = panel(Color.rgb(246, 248, 251), 16)
             setOnClickListener { selectDriverTab(id) }
         }.also { driverTabButtons[id] = it }
-        tabs.addView(tab("▣", "Заказы", "orders"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(5) })
-        tabs.addView(tab("₸", "Доход", "money"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(5) })
-        tabs.addView(tab("⇄", "Межгород · 0", "intercity"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(5) })
+        tabs.addView(tab("▣", "Заказы", "orders"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(3) })
+        tabs.addView(tab("₸", "Доход", "money"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(3) })
+        tabs.addView(tab("", "Межгород", "intercity"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(3) })
         tabs.addView(tab("●", "Профиль", "profile"), LinearLayout.LayoutParams(0, dp(52), 1f))
         bottomPanel.addView(tabs)
         root.addView(bottomPanel, FrameLayout.LayoutParams(-1,dp(62),Gravity.BOTTOM).apply { setMargins(dp(8),0,dp(8),dp(5)) })
@@ -3823,8 +3827,8 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     private fun isOrderAllowedBySearchSettings(order: JSONObject): Boolean {
         if (order.optString("service") == "intercity") return intercityOrderMatches(order)
-        val tariff = orderTariffKey(order)
-        if (tariff.isBlank() || tariff !in enabledSearchTariffs()) return false
+        // City dispatch is service-based (cityTaxi), not vehicle_class/tariff-based.
+        // A driver's active tariff selection must not hide an open city order.
         val service = order.optString("service")
         if (service !in activeServices) return false
         val mode = prefs.getString("search_mode", "") ?: ""
