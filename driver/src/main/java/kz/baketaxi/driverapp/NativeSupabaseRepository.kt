@@ -435,6 +435,9 @@ class NativeSupabaseRepository(private val context: Context) {
     suspend fun startIntercityOrder(orderId: String): JSONObject =
         rpc("taxi_driver_start_intercity_order", JSONObject().put("p_order_id", orderId))
 
+    suspend fun cancelIntercityReservation(orderId: String): JSONObject =
+        rpc("taxi_driver_cancel_intercity_reservation", JSONObject().put("p_order_id", orderId))
+
     suspend fun joinIntercityCarpool(orderId: String): JSONObject =
         rpc("taxi_driver_join_intercity_carpool", JSONObject().put("p_order_id", orderId))
 
