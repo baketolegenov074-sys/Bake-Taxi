@@ -620,7 +620,7 @@ class _SmallService extends StatelessWidget {
     child: Opacity(opacity: enabled ? 1 : .45, child: Column(children: [
       CircleAvatar(radius: 25, backgroundColor: Colors.white, child: image == null ? Icon(icon,color:_ink,size:24) : Padding(padding:const EdgeInsets.all(5),child:image!.endsWith('.svg') ? SvgPicture.asset(image!,fit:BoxFit.contain) : Image.asset(image!,fit:BoxFit.contain,errorBuilder:(_,__,___)=>Icon(icon,color:_ink,size:24)))),
       const SizedBox(height: 7),
-      Text(enabled ? title : '$title\\nВременно недоступно', textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _ink)),
+      Text(enabled ? title : '$title\nВременно недоступно', textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _ink)),
     ])),
   );
 }
