@@ -51,7 +51,6 @@ class _DriverSearchSettingsState extends State<_DriverSearchSettings> {
           children: [
             _tariff('Межгород'), _tariff('Эконом'), _tariff('Комфорт'), _tariff('Доставка'),
             _tariff('Грузовой'), _tariff('Эвакуатор'), _tariff('Шиномонтаж'),
-            _tariff('Перевозка домашних животных', wide: true),
           ],
         ),
         const SizedBox(height: 22),
