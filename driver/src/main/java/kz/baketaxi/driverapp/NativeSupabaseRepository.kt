@@ -84,15 +84,23 @@ class NativeSupabaseRepository(private val context: Context) {
             }
         }
         val requestedTariffs = activeTariffs.map { if (it == "economy") "econom" else it }.toSet()
-        val effectiveTariffs = requestedTariffs.intersect(allowedTariffs)
+        // Intercity eligibility is based on approved driver status, not city vehicle tariffs/year.
+        val effectiveTariffs = requestedTariffs.filterTo(linkedSetOf()) { it == "intercity" || it in allowedTariffs }
+        val cityTariffsRequested = requestedTariffs.any { it != "intercity" }
+        val hasEligibleCityTariff = effectiveTariffs.any { it != "intercity" }
         val tariffArray = JSONArray(effectiveTariffs.toList())
         if (isOnline) {
             if (driver == null || driver.optString("verification_status") != "approved" ||
                 driver.optString("approval_status") != "approved" || driver.optBoolean("is_blocked", false)) {
                 throw IOException("Документы не одобрены. Дождитесь проверки владельца BAKE Taxi.")
             }
-            if (driver.isNull("vehicle_year") || driver.optInt("vehicle_year", 0) < 1900 || effectiveTariffs.isEmpty()) {
-                throw IOException("Автомобиль ещё не одобрен владельцем или тарифы не назначены.")
+            if (effectiveTariffs.isEmpty()) {
+                throw IOException("Нет доступных услуг. Выберите одобренный тариф или «Межгород».")
+            }
+            if (cityTariffsRequested && hasEligibleCityTariff &&
+                (driver.isNull("vehicle_year") || driver.optInt("vehicle_year", 0) < 1900) &&
+                "intercity" !in effectiveTariffs) {
+                throw IOException("Для городских тарифов требуется одобренный год автомобиля.")
             }
         }
 
