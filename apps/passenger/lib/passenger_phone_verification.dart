@@ -262,3 +262,4 @@ Future<bool> deletePassengerAccountWithConfirmation(BuildContext context) async 
       SnackBar(content: Text('Не удалось удалить аккаунт: $e')));
     return false;
   }
+}
