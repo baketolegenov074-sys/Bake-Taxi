@@ -16,6 +16,7 @@ dependencies:
     path: ../../packages/bake_shared
   supabase_flutter: 2.15.4
   url_launcher: ^6.3.2
+  webview_flutter: ^4.10.0
   flutter_map: ^8.1.1
   latlong2: ^0.9.1
   geolocator: ^14.0.2

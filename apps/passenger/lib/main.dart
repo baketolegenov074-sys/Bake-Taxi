@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -3186,13 +3187,13 @@ out center tags;
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.privacy_tip_outlined),
                 title: const Text('Политика конфиденциальности'),
-                onTap: () => launchUrl(Uri.parse('https://baketolegenov074-sys.github.io/Bake/privacy.html'), mode: LaunchMode.externalApplication),
+                onTap: () => Navigator.of(sheetContext).push(MaterialPageRoute(builder: (_) => PassengerLegalPage(title: 'Политика конфиденциальности', url: 'https://baketolegenov074-sys.github.io/Bake/privacy.html'))),
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.description_outlined),
                 title: const Text('Пользовательское соглашение'),
-                onTap: () => launchUrl(Uri.parse('https://baketolegenov074-sys.github.io/Bake/terms.html'), mode: LaunchMode.externalApplication),
+                onTap: () => Navigator.of(sheetContext).push(MaterialPageRoute(builder: (_) => PassengerLegalPage(title: 'Пользовательское соглашение', url: 'https://baketolegenov074-sys.github.io/Bake/terms.html'))),
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -5140,4 +5141,25 @@ class ServiceSelectionPage extends StatelessWidget {
       ),
     );
   }
+}
+
+class PassengerLegalPage extends StatefulWidget {
+  const PassengerLegalPage({super.key, required this.title, required this.url});
+  final String title;
+  final String url;
+  @override
+  State<PassengerLegalPage> createState() => _PassengerLegalPageState();
+}
+class _PassengerLegalPageState extends State<PassengerLegalPage> {
+  late final WebViewController _controller;
+  @override
+  void initState() {
+    super.initState();
+    _controller = WebViewController()..setJavaScriptMode(JavaScriptMode.disabled)..loadRequest(Uri.parse(widget.url));
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis), leading: const BackButton()),
+    body: WebViewWidget(controller: _controller),
+  );
 }

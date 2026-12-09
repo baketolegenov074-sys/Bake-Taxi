@@ -35,6 +35,8 @@ import android.os.Vibrator
 import android.os.VibrationEffect
 import android.view.Gravity
 import android.view.View
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -1038,6 +1040,12 @@ class MainActivity : ComponentActivity(), LocationListener {
                     chooseNavigationLanguage(Button(this))
                 }
                 card("Служба поддержки", "Отправить обращение владельцу") { showDriverSupportDialog() }
+                card("Оферта водителя", "Условия использования сервиса") {
+                    showDriverLegalDocument("Оферта водителя", "https://baketolegenov074-sys.github.io/Bake/driver-offer.html")
+                }
+                card("Политика конфиденциальности водителя", "Геолокация, документы и персональные данные") {
+                    showDriverLegalDocument("Политика конфиденциальности", "https://baketolegenov074-sys.github.io/Bake/driver-privacy.html")
+                }
                 val photoSection = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -4480,6 +4488,28 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
             dialog.show()
         }
+    }
+
+    private fun showDriverLegalDocument(title: String, url: String) {
+        val dialog = Dialog(this)
+        val shell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)); background = panel(Color.WHITE, 20) }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(text(title, 17f, navy, true), LinearLayout.LayoutParams(0, dp(48), 1f))
+        val webView = WebView(this).apply {
+            settings.javaScriptEnabled = false
+            settings.domStorageEnabled = false
+            webViewClient = WebViewClient()
+            loadUrl(url)
+        }
+        header.addView(Button(this).apply { text = "✕"; isAllCaps = false; setOnClickListener { dialog.dismiss() } }, LinearLayout.LayoutParams(dp(46), dp(44)))
+        shell.addView(header)
+        shell.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
+        shell.addView(Button(this).apply { text = "НАЗАД"; isAllCaps = false; setOnClickListener { if (webView.canGoBack()) webView.goBack() else dialog.dismiss() } }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
+        dialog.setContentView(shell)
+        dialog.setOnDismissListener { webView.stopLoading(); webView.destroy() }
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * .94f).toInt(), (resources.displayMetrics.heightPixels * .86f).toInt())
     }
 
     private fun showProfile() {
