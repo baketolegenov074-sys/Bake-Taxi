@@ -538,6 +538,9 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
             decoration:const InputDecoration(labelText:'Категория'),
             items:const [
               DropdownMenuItem(value:'passenger',child:Text('Легковой автомобиль')),
+              DropdownMenuItem(value:'minivan',child:Text('Минивэн')),
+              DropdownMenuItem(value:'cargo',child:Text('Грузовой автомобиль')),
+              DropdownMenuItem(value:'moped',child:Text('Мопед / мотокурьер')),
               DropdownMenuItem(value:'tow_truck',child:Text('Эвакуатор')),
             ],
             onChanged:(value)=>setDialogState((){
@@ -547,13 +550,23 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
                 'tow_truck'=>'tow_truck',
                 'cargo'=>'freight',
                 'moped'=>'moped_courier',
+                'minivan'=>'minivan',
                 _=>'econom',
               };
               if(tariffs.any((t)=>t['id']==preferred))selected.add(preferred);
             }),
           ),
           const SizedBox(height:10),
-          ...tariffs.where((t)=>category=='tow_truck'?t['id']=='tow_truck':t['id']!='tow_truck').map((t){
+          ...tariffs.where((t){
+            final id=(t['id']??'').toString();
+            return switch(category) {
+              'tow_truck' => id=='tow_truck',
+              'moped' => id=='moped_courier'||id=='delivery',
+              'cargo' => id=='freight'||id=='delivery',
+              'minivan' => id=='minivan'||id=='delivery'||id=='intercity',
+              _ => id=='econom'||id=='comfort'||id=='comfort_plus'||id=='sober_driver'||id=='delivery'||id=='intercity',
+            };
+          }).map((t){
             final id=(t['id']??'').toString();
             return CheckboxListTile(
               dense:true,contentPadding:EdgeInsets.zero,
