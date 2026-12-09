@@ -400,6 +400,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   String _distance = '';
   String _duration = '';
   double _routeDistanceMeters = 0;
+  double? _driverToPickupKm;
+  int? _driverToPickupMinutes;
+  DateTime? _lastDriverPickupEstimateAt;
+  String? _lastDriverPickupEstimateKey;
   BakeOrderRequest? _activeOrder;
   Timer? _orderRefreshTimer;
   Timer? _arrivalCountdownTimer;
@@ -2567,7 +2571,69 @@ out center tags;
     _driverMarkerController.stop();
     _driverMarkerFrom = null;
     _driverMarkerTo = null;
+    _driverToPickupKm = null;
+    _driverToPickupMinutes = null;
+    _lastDriverPickupEstimateAt = null;
+    _lastDriverPickupEstimateKey = null;
   }
+
+  Future<void> _refreshDriverToPickupEstimate(BakeOrderRequest order) async {
+    if (!{
+      BakeOrderStatus.accepted,
+      BakeOrderStatus.driverArriving,
+    }.contains(order.status)) {
+      if (_driverToPickupKm != null || _driverToPickupMinutes != null) {
+        if (mounted) setState(() {
+          _driverToPickupKm = null;
+          _driverToPickupMinutes = null;
+        });
+      }
+      return;
+    }
+    final lat = order.driverLat;
+    final lon = order.driverLon;
+    if (lat == null || lon == null || !lat.isFinite || !lon.isFinite ||
+        lat < -90 || lat > 90 || lon < -180 || lon > 180) return;
+    final driverPoint = LatLng(lat, lon);
+    final key = '${lat.toStringAsFixed(4)},${lon.toStringAsFixed(4)}';
+    final lastAt = _lastDriverPickupEstimateAt;
+    if (_lastDriverPickupEstimateKey == key && lastAt != null &&
+        DateTime.now().difference(lastAt) < const Duration(seconds: 12)) return;
+    if (lastAt != null &&
+        DateTime.now().difference(lastAt) < const Duration(seconds: 8)) return;
+    _lastDriverPickupEstimateAt = DateTime.now();
+    _lastDriverPickupEstimateKey = key;
+    try {
+      final coordinates = '${lon},${lat};${order.pickup.longitude},${order.pickup.latitude}';
+      final uri = Uri.https('router.project-osrm.org', '/route/v1/driving/$coordinates', {
+        'overview': 'false',
+        'steps': 'false',
+      });
+      final response = await http.get(uri, headers: const {
+        'User-Agent': 'BakeTaxiPassenger/1.0',
+      }).timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) return;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final routes = data['routes'] as List<dynamic>? ?? const [];
+      if (routes.isEmpty) return;
+      final route = routes.first as Map<String, dynamic>;
+      final meters = (route['distance'] as num?)?.toDouble();
+      final seconds = (route['duration'] as num?)?.toDouble();
+      if (meters == null || seconds == null || !meters.isFinite || !seconds.isFinite) return;
+      if (!mounted || _activeOrder?.id != order.id) return;
+      setState(() {
+        _driverToPickupKm = meters / 1000;
+        _driverToPickupMinutes = (seconds / 60).ceil();
+      });
+    } catch (error) {
+      debugPrint('Driver-to-pickup estimate failed: $error');
+    }
+  }
+
+  String get _driverToPickupLabel =>
+      _driverToPickupKm == null || _driverToPickupMinutes == null
+          ? 'Рассчитываем маршрут…'
+          : '~${_driverToPickupKm!.toStringAsFixed(1)} км • ~$_driverToPickupMinutes мин';
 
   Widget _mapView() {
     final markers = <Marker>[
@@ -3163,6 +3229,7 @@ out center tags;
         BakeOrderStatus.inProgress,
       }.contains(order.status)) {
         _updateDriverMarker(order);
+        unawaited(_refreshDriverToPickupEstimate(order));
         if (order.status != BakeOrderStatus.searching) {
           unawaited(_loadActiveDriverDetails(order));
         }
@@ -3299,6 +3366,7 @@ out center tags;
           _clearDriverMarker();
         } else {
           _updateDriverMarker(order);
+          unawaited(_refreshDriverToPickupEstimate(order));
         }
         if (order.status != BakeOrderStatus.searching) {
           unawaited(_loadActiveDriverDetails(order));
@@ -3598,6 +3666,16 @@ out center tags;
               maxLines: 2, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 14, color: Color(0xFF475569))),
           const SizedBox(height: 5),
+          if (_routeDistanceMeters > 0)
+            Text('Маршрут: ~${(_routeDistanceMeters / 1000).toStringAsFixed(1)} км • ~${_duration.isEmpty ? 'время уточняется' : _duration}',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+          if (order.status == BakeOrderStatus.accepted ||
+              order.status == BakeOrderStatus.driverArriving) ...[
+            const SizedBox(height: 5),
+            Text('Машина до Точки А (подача): $_driverToPickupLabel',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF1769D2))),
+          ],
+          const SizedBox(height: 5),
           Text('${passengerText(context, 'Стоимость:', 'Бағасы:')} ${order.priceKzt} ₸',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
           if (order.status == BakeOrderStatus.accepted ||
@@ -3804,6 +3882,21 @@ out center tags;
                       ),
                   ]),
                 ),
+                if (_fromPoint != null && _toPoint != null && _routeDistanceMeters > 0) ...[
+                  const SizedBox(height: 7),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F6FC),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Text(
+                      '~${(_routeDistanceMeters / 1000).toStringAsFixed(1)} км • ~${_duration.isEmpty ? 'время уточняется' : _duration}',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF1769D2)),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 5),
                 if (_addStop) ...[
                   const Divider(height: 1),
