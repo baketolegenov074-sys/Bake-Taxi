@@ -14,7 +14,7 @@ ALTER TABLE public.taxi_drivers ADD CONSTRAINT taxi_drivers_allowed_tariffs_chec
   CHECK (
     allowed_tariffs <@ ARRAY['econom','comfort','comfort_plus','minivan','sober_driver','delivery','moped_courier','freight','intercity','tow_truck','mobile_tire']::text[]
     AND CASE vehicle_category
-      WHEN 'passenger' THEN allowed_tariffs <@ ARRAY['econom','comfort','comfort_plus','sober_driver','delivery','intercity','mobile_tire']::text[]
+      WHEN 'passenger' THEN allowed_tariffs <@ ARRAY['econom','comfort','comfort_plus','minivan','sober_driver','delivery','intercity','freight','mobile_tire']::text[]
       WHEN 'minivan' THEN allowed_tariffs <@ ARRAY['minivan','delivery','intercity']::text[]
       WHEN 'cargo' THEN allowed_tariffs <@ ARRAY['freight','delivery']::text[]
       WHEN 'moped' THEN allowed_tariffs <@ ARRAY['moped_courier','delivery']::text[]
@@ -99,12 +99,12 @@ END; $function$;
 
 CREATE OR REPLACE FUNCTION public.taxi_order_guard_driver_tariff_eligibility()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $function$
-DECLARE v_year integer; v_allowed text[]; v_tariff text; v_class text;
+DECLARE v_year integer; v_allowed text[]; v_category text; v_tariff text; v_class text;
 BEGIN
  IF NEW.driver_id IS NULL THEN RETURN NEW; END IF;
  IF TG_OP='UPDATE' AND NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id
     AND NEW.status IS NOT DISTINCT FROM OLD.status THEN RETURN NEW; END IF;
- SELECT d.vehicle_year,d.allowed_tariffs INTO v_year,v_allowed
+ SELECT d.vehicle_year,d.allowed_tariffs,d.vehicle_category INTO v_year,v_allowed,v_category
  FROM public.taxi_drivers d WHERE d.user_id=NEW.driver_id
   AND d.approval_status='approved' AND d.verification_status='approved' AND NOT COALESCE(d.is_blocked,false);
  IF NOT FOUND THEN RAISE EXCEPTION 'Водитель не прошёл проверку автомобиля и документов' USING errcode='42501'; END IF;
@@ -119,7 +119,7 @@ BEGIN
   WHEN 'parcel' THEN CASE WHEN v_class LIKE '%мопед%' OR v_class LIKE '%moped%' THEN 'moped_courier' ELSE 'delivery' END
   WHEN 'freight' THEN 'freight' WHEN 'towTruck' THEN 'tow_truck' WHEN 'mobileTire' THEN 'mobile_tire' ELSE NULL END;
  IF v_tariff IS NULL THEN RETURN NEW; END IF;
- IF NOT(v_tariff=ANY(v_allowed)) OR v_year IS NULL OR NOT EXISTS(
+ IF NOT(v_tariff=ANY(v_allowed)) OR NOT (\n  (v_category='passenger' AND v_tariff IN ('econom','comfort','comfort_plus','sober_driver','delivery','intercity','mobile_tire')) OR\n  (v_category='minivan' AND v_tariff IN ('minivan','delivery','intercity')) OR\n  (v_category='cargo' AND v_tariff IN ('freight','delivery')) OR\n  (v_category='moped' AND v_tariff IN ('moped_courier','delivery')) OR\n  (v_category='tow_truck' AND v_tariff='tow_truck')\n ) OR v_year IS NULL OR NOT EXISTS(
   SELECT 1 FROM public.taxi_service_tariffs t WHERE t.id=v_tariff AND t.is_enabled AND v_year>=t.min_vehicle_year
  ) THEN RAISE EXCEPTION 'Тип транспорта или год выпуска не допускает тариф %',v_tariff USING errcode='42501'; END IF;
  RETURN NEW;
