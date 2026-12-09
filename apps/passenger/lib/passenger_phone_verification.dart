@@ -103,6 +103,8 @@ Future<bool> ensurePassengerPhoneVerified(BuildContext context) async {
                     reason == 'code_expired' ? 'Срок действия кода истёк. Запросите новый.' :
                     'Не удалось подтвердить номер: $reason');
               }
+              await prefs.setString('bake_passenger_name', name.text.trim());
+              await prefs.setString('bake_passenger_phone', normalized);
               if (sheetContext.mounted) Navigator.pop(sheetContext, true);
             } catch (e) {
               setSheetState(() => error = e.toString().replaceFirst('Exception: ', ''));
