@@ -1324,6 +1324,9 @@ class MainActivity : ComponentActivity(), LocationListener {
                     "google" -> "Google Карты"
                     else -> "BAKE Навигатор"
                 }) { showNavigatorPicker() }
+                card("Язык интерфейса", if (uiLanguage == "kk") "Қазақша" else "Русский") {
+                    chooseInterfaceLanguage()
+                }
                 card("Язык голосовых подсказок", if (navigationLanguage == "kk") "Қазақша" else "Русский") {
                     chooseNavigationLanguage(Button(this))
                 }
@@ -1926,6 +1929,19 @@ class MainActivity : ComponentActivity(), LocationListener {
         routePreviewPanel.visibility = View.GONE
         updateTripChrome()
         Toast.makeText(this, uiText("Маршрут сброшен"), Toast.LENGTH_SHORT).show()
+    }
+
+    private fun chooseInterfaceLanguage() {
+        val choices = arrayOf("Русский", "Қазақша")
+        AlertDialog.Builder(this)
+            .setTitle(uiText("Выберите язык интерфейса"))
+            .setSingleChoiceItems(choices, if (uiLanguage == "kk") 1 else 0) { dialog, which ->
+                prefs.edit().putString("ui_language", if (which == 1) "kk" else "ru").apply()
+                dialog.dismiss()
+                recreate()
+            }
+            .setNegativeButton(uiText("Закрыть"), null)
+            .show()
     }
 
     private fun chooseNavigationLanguage(button: Button) {
@@ -4816,20 +4832,9 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         root.addView(text("BAKE TAXI", 21f, navy, true))
         root.addView(Button(this).apply {
-            text = uiText("${uiText(")Язык приложения")}: ${if (uiLanguage == "kk") "Қазақша" else "Русский"}"
+            text = "${uiText("Язык интерфейса")}: ${if (uiLanguage == "kk") "Қазақша" else "Русский"}"
             isAllCaps = false
-            setOnClickListener {
-                val choices = arrayOf("Русский", "Қазақша")
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle(uiText("Выберите язык интерфейса"))
-                    .setSingleChoiceItems(choices, if (uiLanguage == "kk") 1 else 0) { dialog, which ->
-                        prefs.edit().putString("ui_language", if (which == 1) "kk" else "ru").apply()
-                        dialog.dismiss()
-                        recreate()
-                    }
-                    .setNegativeButton(uiText("ОТМЕНА"), null)
-                    .show()
-            }
+            setOnClickListener { chooseInterfaceLanguage() }
         })
         root.addView(text("Профиль водителя", 14f, muted, false).apply {
             setPadding(0, dp(3), 0, dp(14))
