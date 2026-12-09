@@ -34,6 +34,8 @@ class PassengerHomePage extends StatefulWidget {
 class _PassengerHomePageState extends State<PassengerHomePage> {
   String _currentAddress = '';
   bool _loadingAddress = false;
+  bool _towTruckEnabled = false;
+  bool _mobileTireEnabled = false;
 
   @override
   void initState() {
@@ -42,8 +44,33 @@ class _PassengerHomePageState extends State<PassengerHomePage> {
       if (mounted) {
         await requestBakeTaxiPermissions();
         if (mounted) _loadCurrentAddress();
+        await _loadServiceAvailability();
       }
     });
+  }
+
+  Future<void> _loadServiceAvailability() async {
+    try {
+      final rows = await Supabase.instance.client
+          .from('taxi_service_tariffs')
+          .select('id,is_enabled')
+          .inFilter('id', ['tow_truck', 'mobile_tire']);
+      final enabled = <String, bool>{
+        for (final row in rows)
+          (row['id'] ?? '').toString(): row['is_enabled'] == true,
+      };
+      if (!mounted) return;
+      setState(() {
+        _towTruckEnabled = enabled['tow_truck'] == true;
+        _mobileTireEnabled = enabled['mobile_tire'] == true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _towTruckEnabled = false;
+        _mobileTireEnabled = false;
+      });
+    }
   }
 
   Future<void> _loadCurrentAddress() async {
@@ -166,8 +193,8 @@ class _PassengerHomePageState extends State<PassengerHomePage> {
           const Text('Ещё услуги', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: _ink)),
           const SizedBox(height: 12),
           Row(children: [
-            Expanded(child: _SmallService(image: 'assets/cars/tow.png', icon: Icons.car_crash_rounded, title: 'Эвакуатор', onTap: () => _open(context, BakeServiceType.towTruck))),
-            Expanded(child: _SmallService(image: 'assets/cars/tire.png', icon: Icons.tire_repair_rounded, title: 'Шиномонтаж', onTap: () => _open(context, BakeServiceType.mobileTire))),
+            Expanded(child: _SmallService(image: 'assets/cars/tow.png', icon: Icons.car_crash_rounded, title: 'Эвакуатор', enabled: _towTruckEnabled, onTap: () => _open(context, BakeServiceType.towTruck))),
+            Expanded(child: _SmallService(image: 'assets/cars/tire.png', icon: Icons.tire_repair_rounded, title: 'Шиномонтаж', enabled: _mobileTireEnabled, onTap: () => _open(context, BakeServiceType.mobileTire))),
             Expanded(child: _SmallService(image: 'assets/cars/moped.svg', icon: Icons.delivery_dining_rounded, title: 'Курьер', onTap: () => _open(context, BakeServiceType.parcel))),
              Expanded(child: _SmallService(icon: Icons.airline_seat_recline_extra_rounded, title: 'Комфорт / Бизнес', onTap: () => _open(context, BakeServiceType.cityTaxi))),
           ]),
@@ -585,16 +612,16 @@ class _ServiceCard extends StatelessWidget {
 }
 
 class _SmallService extends StatelessWidget {
-  const _SmallService({required this.icon, required this.title, required this.onTap, this.image});
-  final IconData icon; final String title; final String? image; final VoidCallback onTap;
+  const _SmallService({required this.icon, required this.title, required this.onTap, this.image, this.enabled = true});
+  final IconData icon; final String title; final String? image; final VoidCallback onTap; final bool enabled;
   @override
   Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    child: Column(children: [
+    onTap: enabled ? onTap : null,
+    child: Opacity(opacity: enabled ? 1 : .45, child: Column(children: [
       CircleAvatar(radius: 25, backgroundColor: Colors.white, child: image == null ? Icon(icon,color:_ink,size:24) : Padding(padding:const EdgeInsets.all(5),child:image!.endsWith('.svg') ? SvgPicture.asset(image!,fit:BoxFit.contain) : Image.asset(image!,fit:BoxFit.contain,errorBuilder:(_,__,___)=>Icon(icon,color:_ink,size:24)))),
       const SizedBox(height: 7),
-      Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _ink)),
-    ]),
+      Text(enabled ? title : '$title\\nВременно недоступно', textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _ink)),
+    ])),
   );
 }
 
