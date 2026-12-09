@@ -202,6 +202,12 @@ Future<void>manageTariffAccess(Map d)async{
       ? (d['allowed_tariffs'] as List).map((x)=>x.toString()).toSet()
       : <String>{'economy'};
   final selected=<String>{...current};
+  if(category=='tow_truck'){
+    selected..clear()..add('tow_truck');
+  }else{
+    selected.remove('tow_truck');
+    if(selected.isEmpty)selected.add('economy');
+  }
   const labels=<String,String>{
     'economy':'Эконом','comfort':'Комфорт','comfort_plus':'Комфорт+',
     'intercity':'Межгород','tow_truck':'Эвакуатор',
@@ -564,9 +570,13 @@ class _Tariffs extends State<TariffsPage>{
   Future<void>saveTariff(Map<String,dynamic> row,{bool? enabled})async{
     try{
       final e=editors[row['id'].toString()]!;
-      final minYear=int.tryParse(e['year']!.text.trim());
-      if(minYear==null||minYear<1900||minYear>2100)throw Exception('Минимальный год выпуска должен быть от 1900 до 2100');
-      await db.from('taxi_service_tariffs').update({'min_vehicle_year':minYear}).eq('id',row['id']);
+      final tariffId=row['id'].toString();
+      final hasVehicleYearRule=const ['econom','economy','comfort','comfort_plus','intercity'].contains(tariffId);
+      if(hasVehicleYearRule){
+        final minYear=int.tryParse(e['year']!.text.trim());
+        if(minYear==null||minYear<1900||minYear>2100)throw Exception('Минимальный год выпуска должен быть от 1900 до 2100');
+        await db.from('taxi_service_tariffs').update({'min_vehicle_year':minYear}).eq('id',row['id']);
+      }
       await db.rpc('taxi_owner_update_tariff',params:{
         'p_pin':SessionPinStore.pin??pin.text.trim(),'p_id':row['id'],
         'p_base_price_kzt':int.parse(e['base']!.text),
@@ -626,7 +636,8 @@ class _Tariffs extends State<TariffsPage>{
         SizedBox(width:145,child:TextField(controller:e['base'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Подача · ₸'))),
         SizedBox(width:145,child:TextField(controller:e['km'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'За км · ₸'))),
         SizedBox(width:145,child:TextField(controller:e['min'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Минимум · ₸'))),
-        SizedBox(width:170,child:TextField(controller:e['year'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Мин. год выпуска авто'))),
+        if(const ['econom','economy','comfort','comfort_plus','intercity'].contains(row['id'].toString()))
+          SizedBox(width:170,child:TextField(controller:e['year'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Мин. год выпуска авто'))),
       ]),
       Align(alignment:Alignment.centerRight,child:FilledButton.tonal(onPressed:()=>saveTariff(row),child:const Text('Сохранить тариф'))),
     ])));
