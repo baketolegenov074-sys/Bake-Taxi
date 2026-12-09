@@ -184,12 +184,6 @@ class MainActivity : ComponentActivity(), LocationListener {
         "tow_truck" to "towTruck", "mobile_tire" to "mobileTire"
     )
     private val activeTariffs = linkedSetOf<String>()
-    private var approvedVehicleCategory = "passenger"
-    private var requestedVehicleCategory = "passenger"
-    private var vehicleYear: Int? = null
-    private var approvedTariffs = setOf("economy")
-    private var tariffMinimumYears = mapOf("economy" to 2005)
-    private var lastEligibilityRefreshAt = 0L
     private var lastTrafficFix: Location? = null
     private val screenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var repository: NativeSupabaseRepository
@@ -244,53 +238,6 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var intercityTopNotificationsEnabled = true
     private val activeServices = linkedSetOf<String>()
     private val navigationManager = NativeNavigationManager(this)
-
-    private fun canonicalTariff(key: String): String = if (key == "econom") "economy" else key
-    private fun uiTariff(key: String): String = if (key == "economy") "econom" else key
-
-    private fun effectiveAllowedTariffs(): Set<String> {
-        if (requestedVehicleCategory != approvedVehicleCategory) return emptySet()
-        return approvedTariffs
-            .filter { key -> if (approvedVehicleCategory == "tow_truck") key == "tow_truck" else key != "tow_truck" }
-            .filter { key ->
-                val year = vehicleYear
-                if (year == null) approvedVehicleCategory == "passenger" && key == "economy"
-                else year >= (tariffMinimumYears[key] ?: 2005)
-            }
-            .map(::uiTariff)
-            .toSet()
-    }
-
-    private fun applyDriverEligibility(profile: JSONObject, settings: JSONArray) {
-        approvedVehicleCategory = profile.optString("vehicle_category", "passenger").takeIf { it == "tow_truck" } ?: "passenger"
-        requestedVehicleCategory = profile.optString("requested_vehicle_category").takeIf { it == "tow_truck" || it == "passenger" } ?: approvedVehicleCategory
-        vehicleYear = if (profile.isNull("vehicle_year")) null else profile.optInt("vehicle_year").takeIf { it in 1900..2100 }
-        val approved = profile.optJSONArray("allowed_tariffs") ?: JSONArray()
-        val years = mutableMapOf<String, Int>()
-        val configuredTariffs = mutableSetOf<String>()
-        for (index in 0 until settings.length()) {
-            val row = settings.optJSONObject(index) ?: continue
-            val id = canonicalTariff(row.optString("id"))
-            if (id.isNotBlank() && row.optBoolean("is_enabled", true)) {
-                years[id] = row.optInt("min_vehicle_year", 2005)
-                configuredTariffs.add(id)
-            }
-        }
-        approvedTariffs = (0 until approved.length()).map { canonicalTariff(approved.optString(it)) }
-            .filter { it in setOf("economy", "comfort", "comfort_plus", "intercity", "tow_truck") && it in configuredTariffs }.toSet()
-        tariffMinimumYears = years
-        val eligible = effectiveAllowedTariffs()
-        val selected = activeTariffs.intersect(eligible)
-        activeTariffs.clear()
-        activeTariffs.addAll(if (selected.isNotEmpty()) selected else eligible)
-        activeServices.clear()
-        activeServices.addAll(activeTariffs.mapNotNull { legacyServiceByTariff[it] }.toSet())
-        intercityMainOfferEnabled = prefs.getBoolean("intercity_main_offer_enabled", true) && "intercity" in activeTariffs
-        prefs.edit().putStringSet("active_tariffs", activeTariffs.toSet())
-            .putStringSet("services", activeServices.toSet()).apply()
-        driverTabButtons["intercity"]?.visibility = if ("intercity" in activeTariffs) View.VISIBLE else View.GONE
-        lastEligibilityRefreshAt = System.currentTimeMillis()
-    }
     private val driverLocationReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != DriverForegroundService.ACTION_LOCATION) return
@@ -374,8 +321,17 @@ class MainActivity : ComponentActivity(), LocationListener {
         orderAlertEnabled = prefs.getBoolean("order_alert_enabled", true)
         val legacyDefaults = setOf("cityTaxi", "intercity", "parcel", "freight", "towTruck", "mobileTire")
         val savedLegacy = prefs.getStringSet("services", legacyDefaults) ?: legacyDefaults
-        activeTariffs.addAll((prefs.getStringSet("active_tariffs", setOf("econom")) ?: setOf("econom"))
-            .filter { it in setOf("econom", "comfort", "comfort_plus", "intercity", "tow_truck") })
+        val defaultTariffs = setOf("econom","comfort","comfort_plus","minivan","sober_driver","moped_courier","delivery","freight","intercity","tow_truck","mobile_tire")
+        activeTariffs.addAll((prefs.getStringSet("active_tariffs", emptySet()) ?: emptySet()).filter { serviceLabels.containsKey(it) })
+        if (activeTariffs.isEmpty()) {
+            if ("cityTaxi" in savedLegacy) activeTariffs.addAll(setOf("econom","comfort","comfort_plus","minivan","sober_driver"))
+            if ("parcel" in savedLegacy) activeTariffs.addAll(setOf("moped_courier","delivery"))
+            if ("freight" in savedLegacy) activeTariffs.add("freight")
+            if ("intercity" in savedLegacy) activeTariffs.add("intercity")
+            if ("towTruck" in savedLegacy) activeTariffs.add("tow_truck")
+            if ("mobileTire" in savedLegacy) activeTariffs.add("mobile_tire")
+            if (activeTariffs.isEmpty()) activeTariffs.addAll(defaultTariffs)
+        }
         activeServices.addAll(activeTariffs.mapNotNull { legacyServiceByTariff[it] }.toSet())
         intercityMainOfferEnabled = prefs.getBoolean("intercity_main_offer_enabled", true)
         intercityTopNotificationsEnabled = prefs.getBoolean("intercity_top_notifications_enabled", true)
@@ -1458,7 +1414,6 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
     private fun updateOnlineButton() {
         val active = online
-        onlineButton.isEnabled = active || effectiveAllowedTariffs().isNotEmpty()
         onlineButton.text = if (active) "На линии" else "Выйти на линию"
         onlineButton.setTextColor(if (active) Color.rgb(28, 145, 78) else Color.rgb(105, 116, 128))
         onlineButton.background = panel(Color.rgb(246, 248, 250), 15)
@@ -1531,16 +1486,10 @@ class MainActivity : ComponentActivity(), LocationListener {
         followControl?.text = "◎"
         followControl?.contentDescription = "Моё местоположение GPS"
         val location = lastGpsLocation ?: return
-        // Explicitly recenter first: this also restores the GPS arrow after manual
-        // map movement or a whole-route overview.
-        mapEngine.centerOnGps(LatLng(location.latitude, location.longitude))
         if (online || isGuidanceActive || currentOrderId.isNotBlank()) {
-            mapEngine.updateCourseUp(
-                location,
-                true,
-                lastRoadSnappedLocation?.takeIf { System.currentTimeMillis() - it.time <= 2_000L }
-                    ?.let { LatLng(it.latitude, it.longitude) }
-            )
+            mapEngine.updateCourseUp(location, true, lastRoadSnappedLocation?.takeIf { System.currentTimeMillis() - it.time <= 2_000L }?.let { LatLng(it.latitude, it.longitude) })
+        } else {
+            mapEngine.centerOnGps(LatLng(location.latitude, location.longitude))
         }
     }
 
@@ -1956,15 +1905,6 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun refreshIntercityFeed(notifyNew: Boolean) {
-        if ("intercity" !in activeTariffs) {
-            intercityOrders = JSONArray()
-            intercityOrderCount = 0
-            if (::intercityFeedContainer.isInitialized && selectedDriverTab == "intercity") {
-                intercityFeedContainer.removeAllViews()
-                intercityFeedContainer.addView(text("Тариф «Межгород» не одобрен владельцем для этого водителя.", 14f, muted, false))
-            }
-            return
-        }
         if (intercityFeedRefreshInProgress) return
         intercityFeedRefreshInProgress = true
         screenScope.launch {
@@ -2089,10 +2029,6 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun renderIntercityFeed() {
         if (!::intercityFeedContainer.isInitialized || selectedDriverTab != "intercity") return
         intercityFeedContainer.removeAllViews()
-        if ("intercity" !in activeTariffs) {
-            intercityFeedContainer.addView(text("Тариф «Межгород» не одобрен владельцем для этого водителя.", 14f, muted, false))
-            return
-        }
         val filters = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(9),dp(8),dp(9),dp(8)); background = panel(Color.WHITE,15) }
         val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun filterButton(label: String, action: () -> Unit): Button = Button(this).apply {
@@ -2178,33 +2114,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun refreshMyIntercityOrders() {
         screenScope.launch {
             try {
-                val serverOrders = repository.myIntercityOrders()
-                val activeOrders = JSONArray()
-                for (i in 0 until serverOrders.length()) {
-                    val order = serverOrders.optJSONObject(i) ?: continue
-                    // Never keep cancelled/completed bookings in the driver's active intercity list.
-                    if (order.optString("status") in setOf("reserved", "accepted", "driverArriving", "arrived", "inProgress")) {
-                        activeOrders.put(order)
-                    }
-                }
-                myIntercityOrders = activeOrders
-                for (i in 0 until myIntercityOrders.length()) {
-                    val order = myIntercityOrders.optJSONObject(i) ?: continue
-                    val orderId = order.optString("id")
-                    if (order.optString("booking_mode") == "salon") {
-                        val passenger = JSONObject()
-                            .put("name", order.optString("passenger_name"))
-                            .put("phone", order.optString("passenger_phone"))
-                            .put("passenger_id", order.optString("passenger_id"))
-                        order.put("joined_passengers", JSONArray().put(passenger))
-                    } else {
-                        runCatching {
-                            order.put("joined_passengers", repository.intercityCarpoolPassengers(orderId))
-                        }.onFailure {
-                            android.util.Log.w("BAKE_INTERCITY", "Passenger contacts unavailable for $orderId", it)
-                        }
-                    }
-                }
+                myIntercityOrders=repository.myIntercityOrders()
                 checkIntercityDepartureReminder(myIntercityOrders)
                 if(selectedDriverTab=="intercity" && intercitySubtab=="mine") renderIntercityFeed()
             } catch(_:Exception) { }
@@ -2224,56 +2134,22 @@ class MainActivity : ComponentActivity(), LocationListener {
             card.addView(text(if(status=="reserved") "ЗАБРОНИРОВАНО · ОЖИДАЕТ ВЫЕЗДА" else "АКТИВНЫЙ РЕЙС",11f,Color.rgb(25,130,80),true))
             if(order.optString("booking_mode")!="salon") {
                 val people=sharedPassengers(order)
-                val bookedSeats=intercityBookedSeats(order,people)
-                card.addView(text("МЕСТА: $bookedSeats / 4",14f,navy,true).apply { setPadding(0,dp(7),0,dp(3)) })
+                card.addView(text("МЕСТА: "+people.length().coerceAtMost(4)+" / 4",14f,navy,true).apply { setPadding(0,dp(7),0,dp(3)) })
                 val started=prefs.getLong("shared_wait_started_"+id,0L).takeIf { it>0L } ?: System.currentTimeMillis().also { prefs.edit().putLong("shared_wait_started_"+id,it).apply() }
                 val elapsed=((System.currentTimeMillis()-started).coerceAtLeast(0L)/1000L)
                 card.addView(text("Сбор попутчиков: %02d:%02d".format(elapsed/60L,elapsed%60L),11f,muted,false))
                 sharedRouteStops(order).forEach { stop ->
                     card.addView(text(stop.title+": "+stop.address+" · "+stop.distanceLabel+" · "+stop.timeLabel,11f,ink,false).apply { setPadding(0,dp(4),0,0) })
                 }
-            }
-            val passengers = sharedPassengers(order)
-            for(j in 0 until passengers.length()) {
-                val person=passengers.optJSONObject(j) ?: continue
-                val phone=person.optString("phone").ifBlank { person.optString("passenger_phone") }
-                val passengerName=person.optString("name").ifBlank { person.optString("passenger_name") }.ifBlank { "Пассажир ${j+1}" }
-                val callButton=Button(this).apply {
-                    text="Позвонить пассажиру · $passengerName"
-                    textSize=12f; isAllCaps=false; isEnabled=phone.isNotBlank()
-                    setTextColor(Color.WHITE)
-                    background=panel(Color.rgb(27,145,83),12)
-                    setOnClickListener {
-                        if(phone.isNotBlank()) startActivity(Intent(Intent.ACTION_DIAL,android.net.Uri.parse("tel:"+phone)))
-                    }
+                for(j in 0 until people.length()) {
+                    val person=people.optJSONObject(j) ?: continue
+                    val phone=person.optString("phone",person.optString("passenger_phone"))
+                    card.addView(Button(this).apply {
+                        text="Звонить"; textSize=11f; isAllCaps=false; isEnabled=phone.isNotBlank()
+                        setOnClickListener { if(phone.isNotBlank()) startActivity(Intent(Intent.ACTION_DIAL,android.net.Uri.parse("tel:"+phone))) }
+                    },LinearLayout.LayoutParams(-1,dp(38)))
                 }
-                card.addView(callButton,LinearLayout.LayoutParams(-1,dp(46)).apply { topMargin=dp(6) })
             }
-            if(status=="reserved") card.addView(Button(this).apply {
-                text="ОТМЕНИТЬ БРОНЬ И ВЕРНУТЬ В ЛЕНТУ"; textSize=12f; isAllCaps=false
-                minHeight=dp(52); setPadding(dp(10),dp(8),dp(10),dp(8))
-                setTextColor(Color.WHITE); background=panel(Color.rgb(190,45,45),12)
-                setOnClickListener {
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Отменить бронь?")
-                        .setMessage("Заказ и все места этой группы вернутся в общую ленту. Пассажирам не придётся создавать заказ заново.")
-                        .setNegativeButton("НЕТ",null)
-                        .setPositiveButton("ОТМЕНИТЬ") { _, _ ->
-                            isEnabled=false
-                            screenScope.launch {
-                                try {
-                                    repository.cancelIntercityReservation(id)
-                                    refreshMyIntercityOrders()
-                                    refreshIntercityFeed(false)
-                                    Toast.makeText(this@MainActivity,"Заказ возвращён в общую ленту",Toast.LENGTH_LONG).show()
-                                } catch(e:Exception) {
-                                    isEnabled=true
-                                    Toast.makeText(this@MainActivity,e.message ?: "Не удалось отменить бронь",Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }.show()
-                }
-            },LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(7) })
             if(status=="reserved") card.addView(Button(this).apply {
                 text="Начать поездку / Выехать к пассажиру"; textSize=12f; isAllCaps=false
                 setTextColor(Color.WHITE); background=panel(Color.rgb(25,105,190),12)
@@ -2690,31 +2566,6 @@ class MainActivity : ComponentActivity(), LocationListener {
             ?: order.optJSONArray("passengers")
             ?: order.optJSONArray("bookings")
             ?: JSONArray()
-    }
-
-    private fun intercityBookedSeats(order: JSONObject, passengers: JSONArray): Int {
-        fun positiveInt(json: JSONObject, vararg keys: String): Int {
-            for (key in keys) {
-                val value = json.optInt(key, 0)
-                if (value > 0) return value
-            }
-            return 0
-        }
-        val orderSeats = positiveInt(
-            order,
-            "seats_count", "seatsCount", "seat_count", "seatCount",
-            "places_count", "placesCount", "passenger_count", "passengers_count",
-            "selected_seats", "selectedSeats", "seats", "places"
-        )
-        val passengerSeats = (0 until passengers.length()).sumOf { index ->
-            val passenger = passengers.optJSONObject(index) ?: return@sumOf 0
-            positiveInt(
-                passenger,
-                "seats_count", "seatsCount", "seat_count", "seatCount",
-                "places_count", "placesCount", "seats", "places"
-            ).coerceAtLeast(1)
-        }
-        return maxOf(orderSeats, passengerSeats, 1).coerceAtMost(4)
     }
 
     private data class SharedRouteStop(
@@ -3617,9 +3468,6 @@ class MainActivity : ComponentActivity(), LocationListener {
         screenScope.launch {
             try {
                 repository.ensureAnonymousSession()
-                val profile = repository.driverProfile()
-                val tariffSettings = repository.driverTariffSettings()
-                applyDriverEligibility(profile, tariffSettings)
                 val verification = repository.driverVerificationInfo()
                 verificationStatus = verification.optString("verification_status", "draft")
                 if (verificationStatus == "pending") {
@@ -3650,7 +3498,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 if (prefs.getBoolean("online", false) && activeServices.isNotEmpty() && verificationStatus == "approved") {
                     online=true;updateTripChrome();startLocationUpdates()
                     val fix=awaitFreshGpsFix()
-                    if(fix!=null){repository.setPresence(true,activeServices,fix,activeTariffs);presenceSynced=true;startOrderPolling();refreshOrders(false);refreshDriverBalance()}
+                    if(fix!=null){repository.setPresence(true,activeServices,fix);presenceSynced=true;startOrderPolling();refreshOrders(false);refreshDriverBalance()}
                     else Toast.makeText(this@MainActivity,"На линии · ожидается точный GPS",Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
@@ -3780,20 +3628,12 @@ class MainActivity : ComponentActivity(), LocationListener {
             while (isActive) {
                 delay(9_000L)
                 refreshIntercityFeed(true)
-                // Refresh the driver's own bookings too: passenger cancellation
-                // must remove the previous booking without waiting for a tab reopen.
-                refreshMyIntercityOrders()
             }
         }
         screenScope.launch {
             while (isActive) {
                 delay(5_000L)
                 runCatching {
-                    if (System.currentTimeMillis() - lastEligibilityRefreshAt >= 30_000L) {
-                        runCatching {
-                            applyDriverEligibility(repository.driverProfile(), repository.driverTariffSettings())
-                        }.onFailure { android.util.Log.w("BakeDriverEligibility", "Tariff refresh failed", it) }
-                    }
                     val info = repository.driverVerificationInfo()
                     val next = info.optString("verification_status", "draft")
                     val previous = verificationStatus
@@ -3857,24 +3697,14 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun showServicesDialog() {
-        val keys = effectiveAllowedTariffs().sortedWith(compareBy { listOf("econom", "comfort", "comfort_plus", "intercity", "tow_truck").indexOf(it).let { index -> if (index < 0) 99 else index } })
-        if (keys.isEmpty()) {
-            Toast.makeText(this, "Нет тарифов, одобренных владельцем для выбранной категории автомобиля.", Toast.LENGTH_LONG).show()
-            return
-        }
+        val keys = serviceLabels.keys.toList()
         val labels = keys.map { serviceLabels[it] ?: it }.toTypedArray()
         val checked = BooleanArray(keys.size) { activeTariffs.contains(keys[it]) }
-        val previousTariffs = activeTariffs.toSet()
-        AlertDialog.Builder(this).setTitle("Разрешённые тарифы")
+        AlertDialog.Builder(this).setTitle("Услуги и тарифы")
             .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
                 if (isChecked) activeTariffs.add(keys[which]) else activeTariffs.remove(keys[which])
             }
             .setPositiveButton("СОХРАНИТЬ") { _, _ ->
-                if (activeTariffs.isEmpty()) {
-                    activeTariffs.addAll(previousTariffs)
-                    Toast.makeText(this, "Выберите хотя бы один разрешённый тариф.", Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
-                }
                 activeServices.clear()
                 activeServices.addAll(activeTariffs.mapNotNull { legacyServiceByTariff[it] }.toSet())
                 prefs.edit().putStringSet("active_tariffs", activeTariffs.toSet())
@@ -3950,8 +3780,8 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun enabledSearchTariffs(): Set<String> {
-        val defaults = activeTariffs.toSet()
-        return (prefs.getStringSet("search_selected_tariffs", defaults)?.toSet() ?: emptySet()).intersect(activeTariffs)
+        val defaults = setOf("econom","comfort","comfort_plus","minivan","sober_driver","moped_courier","delivery","freight","intercity","tow_truck","mobile_tire")
+        return prefs.getStringSet("search_selected_tariffs", defaults)?.toSet() ?: emptySet()
     }
 
     private fun orderTariffKey(order: JSONObject): String {
@@ -3992,11 +3822,9 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun isOrderAllowedBySearchSettings(order: JSONObject): Boolean {
+        if (order.optString("service") == "intercity") return intercityOrderMatches(order)
         val tariff = orderTariffKey(order)
-        if (tariff.isBlank() || tariff !in activeTariffs || tariff !in enabledSearchTariffs()) return false
-        if (approvedVehicleCategory == "tow_truck" && tariff != "tow_truck") return false
-        if (approvedVehicleCategory == "passenger" && tariff == "tow_truck") return false
-        if (order.optString("service") == "intercity") return "intercity" in activeTariffs && intercityOrderMatches(order)
+        if (tariff.isBlank() || tariff !in enabledSearchTariffs()) return false
         val service = order.optString("service")
         if (service !in activeServices) return false
         val mode = prefs.getString("search_mode", "") ?: ""
@@ -4148,13 +3976,10 @@ class MainActivity : ComponentActivity(), LocationListener {
         content.addView(homeAddressButton, LinearLayout.LayoutParams(-1, dp(64)).apply { bottomMargin = dp(5) })
 
         section("Тарифы и опции")
-        if (effectiveAllowedTariffs().isEmpty()) {
-            content.addView(text("Нет тарифов, одобренных владельцем для выбранной категории автомобиля.", 13f, muted, false))
-        }
-        val tariffKeys = effectiveAllowedTariffs().toList()
+        val tariffKeys = serviceLabels.keys.toList()
         val tariffLabels = tariffKeys.map { serviceLabels[it] ?: it }
         val defaultTariffs = tariffKeys.toSet()
-        val selectedTariffs = ((prefs.getStringSet("search_selected_tariffs", defaultTariffs) ?: emptySet()).intersect(defaultTariffs)).toMutableSet()
+        val selectedTariffs = (prefs.getStringSet("search_selected_tariffs", defaultTariffs) ?: emptySet()).toMutableSet()
         val tariffButtons = mutableListOf<Button>()
         fun refreshTariffButtons() {
             tariffButtons.forEachIndexed { index, button ->
@@ -4653,31 +4478,14 @@ class MainActivity : ComponentActivity(), LocationListener {
             val make = field("Марка и модель автомобиля", value("vehicle_make"))
             val color = field("Цвет автомобиля", value("vehicle_color"))
             val plate = field("Госномер автомобиля", value("vehicle_plate"))
-            val year = field("Год выпуска авто (например, 2015)", value("vehicle_year")).apply {
-                inputType = android.text.InputType.TYPE_CLASS_NUMBER
-                filters = arrayOf(android.text.InputFilter.LengthFilter(4))
-            }
-            val category = Spinner(this@MainActivity).apply {
-                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                    listOf("Легковой автомобиль", "Эвакуатор"))
-                setSelection(if ((value("requested_vehicle_category").ifBlank { value("vehicle_category") }) == "tow_truck") 1 else 0)
-            }
-            val categoryNotice = text(
-                if (value("requested_vehicle_category").isNotBlank() && value("requested_vehicle_category") != value("vehicle_category"))
-                    "Тип выбран на этом устройстве. Серверную категорию и тарифы назначает владелец."
-                else "Категорию транспорта и разрешённые тарифы подтверждает владелец.", 11f, muted, false)
             val content = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(18), dp(8), dp(18), dp(4))
                 addView(name); addView(phone); addView(make); addView(color); addView(plate)
-                addView(text("Тип транспорта", 13f, navy, true))
-                addView(category, LinearLayout.LayoutParams(-1, dp(48)))
-                addView(year)
-                addView(categoryNotice)
             }
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("Профиль водителя")
-                .setMessage("Данные автомобиля используются для допуска к тарифам.")
+                .setMessage("Эти данные увидит пассажир после принятия заказа.")
                 .setView(content)
                 .setNegativeButton("ОТМЕНА", null)
                 .setPositiveButton("СОХРАНИТЬ") { _, _ ->
@@ -4686,50 +4494,17 @@ class MainActivity : ComponentActivity(), LocationListener {
                     val profileMake = make.text.toString()
                     val profileColor = color.text.toString()
                     val profilePlate = plate.text.toString()
-                    val requestedCategory = if (category.selectedItemPosition == 1) "tow_truck" else "passenger"
-                    val yearText = year.text.toString().trim()
-                    val parsedYear = yearText.toIntOrNull()
-                    val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-                    if (yearText.isNotBlank() && (parsedYear == null || parsedYear !in 1900..currentYear)) {
-                        Toast.makeText(this@MainActivity, "Укажите корректный год выпуска автомобиля.", Toast.LENGTH_LONG).show()
-                        return@setPositiveButton
-                    }
-                    if (yearText.isBlank() && value("driver_name").isBlank()) {
-                        Toast.makeText(this@MainActivity, "Для нового профиля обязательно укажите год выпуска автомобиля.", Toast.LENGTH_LONG).show()
-                        return@setPositiveButton
-                    }
-                    val relevantTariffs = approvedTariffs.filter { if (requestedCategory == "tow_truck") it == "tow_truck" else it != "tow_truck" }
-                    val minRequired = relevantTariffs.mapNotNull { tariffMinimumYears[it] }.maxOrNull() ?: 2005
-                    val yearWarning = parsedYear != null && parsedYear < minRequired
-                    repository.saveLocalDriverProfile(profileName, profilePhone, profileMake, profileColor, profilePlate, parsedYear, requestedCategory)
-                    requestedVehicleCategory = requestedCategory
-                    vehicleYear = parsedYear
-                    if (requestedCategory != approvedVehicleCategory) {
-                        activeTariffs.clear()
-                        activeServices.clear()
-                        prefs.edit().putStringSet("active_tariffs", emptySet()).putStringSet("services", emptySet()).apply()
-                    } else {
-                        val eligible = effectiveAllowedTariffs()
-                        activeTariffs.retainAll(eligible)
-                        if (activeTariffs.isEmpty()) activeTariffs.addAll(eligible)
-                        activeServices.clear()
-                        activeServices.addAll(activeTariffs.mapNotNull { legacyServiceByTariff[it] }.toSet())
-                    }
+                    // Persist locally before any network request; values survive
+                    // server/RLS errors and are reused on the next dialog open.
+                    repository.saveLocalDriverProfile(profileName, profilePhone, profileMake, profileColor, profilePlate)
                     screenScope.launch {
                         try {
-                            repository.saveDriverProfile(profileName, profilePhone, profileMake, profileColor, profilePlate, parsedYear, requestedCategory)
-                            val latestProfile = repository.driverProfile()
-                            val latestSettings = repository.driverTariffSettings()
-                            applyDriverEligibility(latestProfile, latestSettings)
-                            if (yearWarning) {
-                                Toast.makeText(this@MainActivity, "Автомобиль не подходит по году для части тарифов. Минимальный год: $minRequired.", Toast.LENGTH_LONG).show()
-                            } else if (requestedCategory != approvedVehicleCategory) {
-                                Toast.makeText(this@MainActivity, "Тип транспорта сохранён локально. Серверную категорию должен подтвердить владелец.", Toast.LENGTH_LONG).show()
-                            } else {
-                                Toast.makeText(this@MainActivity, "Профиль и год выпуска сохранены.", Toast.LENGTH_SHORT).show()
-                            }
+                            repository.saveDriverProfile(
+                                profileName, profilePhone, profileMake, profileColor, profilePlate
+                            )
+                            Toast.makeText(this@MainActivity, "Профиль сохранён на телефоне и сервере", Toast.LENGTH_SHORT).show()
                         } catch (error: Exception) {
-                            Toast.makeText(this@MainActivity, "Данные сохранены локально. Ошибка синхронизации: " + (error.message ?: "Supabase"), Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@MainActivity, "Сохранено на телефоне. Ошибка синхронизации: " + (error.message ?: "Supabase"), Toast.LENGTH_LONG).show()
                         }
                     }
                 }.show()
@@ -5158,16 +4933,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         points.forEach { bounds.include(LatLng(it.latitude(), it.longitude())) }
         followGps = false
         mapEngine.setManualCameraMode()
-        cameraFollowReturnJob?.cancel()
-        map?.animateCamera(
-            org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds.build(), dp(90)),
-            650
-        )
-        // Show the complete route briefly, then restore the normal GPS-follow view.
-        cameraFollowReturnJob = screenScope.launch {
-            delay(6_000L)
-            if (!isFinishing && !isDestroyed && lastGpsLocation != null) resumeCourseUp()
-        }
+        map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds.build(), dp(90)), 650)
+        scheduleCameraFollowReturn()
     }
 
     private fun showRoadWarning(event: RoadWarningEvent) {
