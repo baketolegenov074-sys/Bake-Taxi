@@ -42,7 +42,7 @@ Deno.serve(async (req: Request) => {
       admin.from("taxi_admins").select("user_id").eq("user_id", uid).maybeSingle(),
       admin.from("road_admins").select("user_id").eq("user_id", uid).maybeSingle(),
     ]);
-    if (driver.data || taxiAdmin.data || roadAdmin.data || !passenger.data) {
+    if (driver.data || taxiAdmin.data || roadAdmin.data) {
       return Response.json({ error: "passenger_account_required" }, { status: 403, headers: cors });
     }
     if (passenger.error || driver.error || taxiAdmin.error || roadAdmin.error) {
