@@ -16,6 +16,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'permissions/startup_permissions.dart';
 import 'main.dart';
+import 'passenger_phone_verification.dart';
 
 const _ink = Color(0xFF10243A);
 const _gold = Color(0xFFE3BD70);
@@ -288,7 +289,13 @@ class _PassengerProfilePageState extends State<PassengerProfilePage> {
   bool _loading = true;
 
   @override
-  void initState() { super.initState(); _loadHistory(); }
+  void initState() {
+    super.initState();
+    _loadHistory();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (mounted) await ensurePassengerPhoneVerified(context);
+    });
+  }
 
   Future<void> _loadHistory() async {
     try {
@@ -393,6 +400,12 @@ class _PassengerProfilePageState extends State<PassengerProfilePage> {
       _profileItem(Icons.favorite_border_rounded, 'Избранные адреса', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PassengerFavoritesPage()))),
       _profileItem(Icons.credit_card_rounded, 'Способы оплаты'),
       _profileItem(Icons.notifications_none_rounded, 'Уведомления'),
+      _profileItem(Icons.privacy_tip_outlined, 'Политика конфиденциальности', onTap: () => launchUrl(Uri.parse('https://baketolegenov074-sys.github.io/Bake/privacy.html'), mode: LaunchMode.externalApplication)),
+      _profileItem(Icons.description_outlined, 'Пользовательское соглашение', onTap: () => launchUrl(Uri.parse('https://baketolegenov074-sys.github.io/Bake/terms.html'), mode: LaunchMode.externalApplication)),
+      _profileItem(Icons.delete_forever_outlined, 'Удалить аккаунт и данные', onTap: () async {
+        final deleted = await deletePassengerAccountWithConfirmation(context);
+        if (deleted && mounted) Navigator.of(context).pop();
+      }),
       _profileItem(Icons.help_outline_rounded, 'Поддержка', onTap: _openSupport),
       _profileItem(Icons.info_outline_rounded, 'О приложении'),
     ]),
@@ -1759,6 +1772,7 @@ class _IntercityPageState extends State<IntercityPage> {
       setState(()=>_error='Укажите точный адрес отправления и адрес назначения.');
       return;
     }
+    if (!await ensurePassengerPhoneVerified(context)) return;
     setState((){_sending=true;_error=null;});
     try{
       final fromPlace=await _resolveAddress(_fromAddress.text,originCity,_fromPoint);
