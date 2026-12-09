@@ -3002,14 +3002,9 @@ out center tags;
     final prefs = await SharedPreferences.getInstance();
     final nameController = TextEditingController(text: prefs.getString('bake_passenger_name') ?? '');
     final phoneController = TextEditingController(text: prefs.getString('bake_passenger_phone') ?? '');
-    final history = prefs.getStringList('bake_taxi_order_history') ?? const <String>[];
-    final completedHistory = history.where((entry) {
-      try {
-        return (jsonDecode(entry) as Map)['status'] == 'completed';
-      } catch (_) {
-        return false;
-      }
-    }).toList(growable: false);
+    var passengerHistory = List<String>.of(
+      prefs.getStringList('bake_taxi_order_history') ?? const <String>[],
+    );
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
@@ -3076,26 +3071,115 @@ out center tags;
                   ));
                 },
               ),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: Text('${passengerText(sheetContext, 'История поездок', 'Сапарлар тарихы')} (${completedHistory.length})'),
-                children: completedHistory.take(20).map((entry) {
-                  try {
-                    final data = jsonDecode(entry) as Map<String, dynamic>;
-                    final from = (data['pickup'] as Map?)?['address']?.toString() ?? 'Откуда не указано';
-                    final to = (data['destination'] as Map?)?['address']?.toString() ?? 'Куда не указано';
-                    final price = data['priceKzt'] ?? 0;
-                    final created = DateTime.tryParse(data['createdAt']?.toString() ?? '');
-                    return ListTile(
-                      dense: true,
-                      title: Text('$from → $to', maxLines: 2, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(created == null ? 'Поездка' : '${created.toLocal().day.toString().padLeft(2, '0')}.${created.toLocal().month.toString().padLeft(2, '0')}.${created.toLocal().year}'),
-                      trailing: Text('$price ₸', style: const TextStyle(fontWeight: FontWeight.w800)),
+              StatefulBuilder(
+                builder: (historyContext, setHistoryState) {
+                  final completedHistory = passengerHistory.where((entry) {
+                    try {
+                      return (jsonDecode(entry) as Map)['status'] == 'completed';
+                    } catch (_) {
+                      return false;
+                    }
+                  }).toList(growable: false);
+
+                  Future<void> removeHistoryEntry(String entry) async {
+                    final confirmed = await showDialog<bool>(
+                      context: historyContext,
+                      builder: (dialogContext) => AlertDialog(
+                        title: Text(passengerText(dialogContext, 'Удалить поездку?', 'Сапарды өшіру керек пе?')),
+                        content: Text(passengerText(
+                          dialogContext,
+                          'Запись будет удалена только из вашей истории.',
+                          'Жазба тек сіздің тарихыңыздан өшіріледі.',
+                        )),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(dialogContext, false),
+                            child: Text(passengerText(dialogContext, 'Назад', 'Артқа')),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.pop(dialogContext, true),
+                            child: Text(passengerText(dialogContext, 'Удалить', 'Өшіру')),
+                          ),
+                        ],
+                      ),
                     );
-                  } catch (_) {
-                    return const SizedBox.shrink();
+                    if (confirmed != true) return;
+                    final index = passengerHistory.indexOf(entry);
+                    if (index < 0) return;
+                    final updated = List<String>.of(passengerHistory)..removeAt(index);
+                    await prefs.setStringList('bake_taxi_order_history', updated);
+                    if (!historyContext.mounted) return;
+                    setHistoryState(() => passengerHistory = updated);
                   }
-                }).toList(growable: false),
+
+                  Future<void> clearPassengerHistory() async {
+                    final confirmed = await showDialog<bool>(
+                      context: historyContext,
+                      builder: (dialogContext) => AlertDialog(
+                        title: Text(passengerText(dialogContext, 'Очистить историю?', 'Сапарлар тарихын тазалау керек пе?')),
+                        content: Text(passengerText(
+                          dialogContext,
+                          'Все записи будут удалены только из истории пассажира. Финансовая статистика поездок не изменится.',
+                          'Барлық жазбалар тек жолаушы тарихынан өшіріледі. Сапарлардың қаржылық статистикасы өзгермейді.',
+                        )),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(dialogContext, false),
+                            child: Text(passengerText(dialogContext, 'Назад', 'Артқа')),
+                          ),
+                          FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                            onPressed: () => Navigator.pop(dialogContext, true),
+                            child: Text(passengerText(dialogContext, 'Очистить', 'Тазалау')),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed != true) return;
+                    await prefs.setStringList('bake_taxi_order_history', <String>[]);
+                    if (!historyContext.mounted) return;
+                    setHistoryState(() => passengerHistory = <String>[]);
+                  }
+
+                  return ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: Row(
+                      children: [
+                        Expanded(
+                          child: Text('${passengerText(historyContext, 'История поездок', 'Сапарлар тарихы')} (${completedHistory.length})'),
+                        ),
+                        TextButton.icon(
+                          onPressed: completedHistory.isEmpty ? null : clearPassengerHistory,
+                          icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                          label: Text(passengerText(historyContext, 'Очистить историю', 'Тарихты тазалау')),
+                        ),
+                      ],
+                    ),
+                    children: completedHistory.take(20).map((entry) {
+                      try {
+                        final data = jsonDecode(entry) as Map<String, dynamic>;
+                        final from = (data['pickup'] as Map?)?['address']?.toString() ?? 'Откуда не указано';
+                        final to = (data['destination'] as Map?)?['address']?.toString() ?? 'Куда не указано';
+                        final price = data['priceKzt'] ?? 0;
+                        final created = DateTime.tryParse(data['createdAt']?.toString() ?? '');
+                        return ListTile(
+                          dense: true,
+                          title: Text('$from → $to', maxLines: 2, overflow: TextOverflow.ellipsis),
+                          subtitle: Text(
+                            '${created == null ? 'Поездка' : '${created.toLocal().day.toString().padLeft(2, '0')}.${created.toLocal().month.toString().padLeft(2, '0')}.${created.toLocal().year}'} • $price ₸',
+                          ),
+                          trailing: IconButton(
+                            tooltip: passengerText(historyContext, 'Удалить поездку', 'Сапарды өшіру'),
+                            onPressed: () => removeHistoryEntry(entry),
+                            icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+                          ),
+                        );
+                      } catch (_) {
+                        return const SizedBox.shrink();
+                      }
+                    }).toList(growable: false),
+                  );
+                },
               ),
               const SizedBox(height: 6),
               ListTile(
