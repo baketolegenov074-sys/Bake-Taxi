@@ -406,6 +406,7 @@ class _PassengerProfilePageState extends State<PassengerProfilePage> {
 
   String _statusTitle(BakeOrderStatus status) => switch (status) {
     BakeOrderStatus.draft => 'Черновик', BakeOrderStatus.searching => 'Ищем водителя',
+    BakeOrderStatus.reserved => 'Водитель забронировал заказ',
     BakeOrderStatus.accepted => 'Водитель найден', BakeOrderStatus.driverArriving => 'Водитель едет',
     BakeOrderStatus.arrived => 'Водитель на месте',
     BakeOrderStatus.inProgress => 'В поездке', BakeOrderStatus.completed => 'Завершена',
@@ -788,7 +789,7 @@ class _IntercityPageState extends State<IntercityPage> {
   bool _isActiveIntercity(BakeOrderRequest order) =>
       order.service==BakeServiceType.intercity &&
       {
-        BakeOrderStatus.searching,BakeOrderStatus.accepted,
+        BakeOrderStatus.searching,BakeOrderStatus.reserved,BakeOrderStatus.accepted,
         BakeOrderStatus.driverArriving,BakeOrderStatus.arrived,
         BakeOrderStatus.inProgress,
       }.contains(order.status);
@@ -830,7 +831,7 @@ class _IntercityPageState extends State<IntercityPage> {
       if(active==null){
         final row=await client.from('taxi_orders').select()
             .eq('passenger_id',userId).eq('service','intercity')
-            .inFilter('status',['searching','accepted','driverArriving','arrived','in_progress','inProgress'])
+            .inFilter('status',['searching','reserved','accepted','driverArriving','arrived','in_progress','inProgress'])
             .order('created_at',ascending:false).limit(1).maybeSingle();
         if(row!=null)active=_intercityOrderFromRow(Map<String,dynamic>.from(row));
       }
@@ -961,7 +962,7 @@ class _IntercityPageState extends State<IntercityPage> {
 
   Future<void> _loadIntercityDriverDetails(BakeOrderRequest order) async {
     if (_loadingDriverDetails || _driverDetails != null ||
-        !{BakeOrderStatus.accepted, BakeOrderStatus.driverArriving, BakeOrderStatus.inProgress}
+        !{BakeOrderStatus.reserved, BakeOrderStatus.accepted, BakeOrderStatus.driverArriving, BakeOrderStatus.arrived, BakeOrderStatus.inProgress}
             .contains(order.status)) return;
     _loadingDriverDetails = true;
     try {
@@ -1154,7 +1155,7 @@ class _IntercityPageState extends State<IntercityPage> {
             mode: LaunchMode.externalApplication,
           ),
           icon: const Icon(Icons.call_rounded, size: 18),
-          label: const Text('Позвонить'),
+          label: const Text('Позвонить водителю'),
         ),
       ]),
     );
