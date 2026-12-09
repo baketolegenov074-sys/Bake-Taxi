@@ -357,14 +357,21 @@ class VehicleApplicationsPage extends StatefulWidget {
 
 class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
   List<Map<String,dynamic>> rows=[];
+  List<Map<String,dynamic>> drivers=[];
   bool loading=true;
   String filter='На проверке';
 
   @override void initState(){super.initState();load();}
   Future<void> load() async {
     try {
-      final result=await db.rpc('taxi_owner_list_vehicle_applications');
-      if(mounted)setState(()=>rows=(result as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());
+      final result=await Future.wait<dynamic>([
+        db.rpc('taxi_owner_list_vehicle_applications'),
+        db.rpc('taxi_owner_list_drivers'),
+      ]);
+      if(mounted)setState((){
+        rows=(result[0] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+        drivers=(result[1] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+      });
     } catch(e) {
       if(mounted)sayOwnerError(context,e,action:'Заявки автомобилей');
     } finally {if(mounted)setState(()=>loading=false);}
@@ -482,6 +489,102 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
     } catch(e) {if(mounted)sayOwnerError(context,e,action:'Одобрение автомобиля');}
   }
 
+  Future<void> changeTariffs(Map<String,dynamic> driver) async {
+    final pin=await askOwnerPin(context);if(pin==null)return;
+    final year=(driver['vehicle_year'] as num?)?.toInt()??0;
+    if(year<1900) {
+      if(mounted)say(context,'Год автомобиля не указан. Водитель должен отправить новую заявку с документами.');
+      return;
+    }
+    List<Map<String,dynamic>> tariffs=[];
+    try {
+      final result=await db.from('taxi_service_tariffs')
+        .select('id,title,min_vehicle_year,is_enabled')
+        .eq('is_enabled',true).lte('min_vehicle_year',year).order('sort_order');
+      tariffs=(result as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+    } catch(e) {if(mounted)sayOwnerError(context,e,action:'Загрузка тарифов');return;}
+    var category=(driver['vehicle_category']??'passenger').toString();
+    final current=driver['allowed_tariffs'] is List
+      ? (driver['allowed_tariffs'] as List).map((x)=>x.toString()).toSet()
+      : <String>{};
+    final selected=<String>{...current.where((id)=>tariffs.any((t)=>t['id']==id))};
+    final confirmed=await showDialog<bool>(context:context,builder:(dialogContext)=>StatefulBuilder(
+      builder:(dialogContext,setDialogState)=>AlertDialog(
+        title:const Text('Допуск автомобиля к тарифам'),
+        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('${driver['vehicle_make']??'Автомобиль'} · ${driver['vehicle_year']} г.'),
+          DropdownButtonFormField<String>(
+            value:category,
+            decoration:const InputDecoration(labelText:'Категория'),
+            items:const [
+              DropdownMenuItem(value:'passenger',child:Text('Легковой автомобиль')),
+              DropdownMenuItem(value:'tow_truck',child:Text('Эвакуатор')),
+            ],
+            onChanged:(value)=>setDialogState((){
+              category=value??'passenger';
+              selected.removeWhere((id)=>category=='tow_truck'?id!='tow_truck':id=='tow_truck');
+            }),
+          ),
+          const SizedBox(height:10),
+          ...tariffs.where((t)=>category=='tow_truck'?t['id']=='tow_truck':t['id']!='tow_truck').map((t){
+            final id=(t['id']??'').toString();
+            return CheckboxListTile(
+              dense:true,contentPadding:EdgeInsets.zero,
+              title:Text((t['title']??id).toString()),
+              subtitle:Text('Минимальный год: ${t['min_vehicle_year']}'),
+              value:selected.contains(id),
+              onChanged:(checked)=>setDialogState((){
+                if(checked==true)selected.add(id);else selected.remove(id);
+              }),
+            );
+          }),
+          if(tariffs.isEmpty)const Text('Нет включённых тарифов для этого года выпуска.'),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:const Text('Отмена')),
+          FilledButton(onPressed:selected.isEmpty?null:()=>Navigator.pop(dialogContext,true),child:const Text('Сохранить допуск')),
+        ],
+      ),
+    ));
+    if(confirmed!=true)return;
+    try {
+      await db.rpc('taxi_owner_set_driver_tariffs',params:{
+        'p_driver_id':driver['user_id'],
+        'p_vehicle_category':category,
+        'p_allowed_tariffs':selected.toList(),
+      });
+      await load();
+      if(mounted)say(context,'Допуск обновлён. Водитель должен повторно выйти на линию.');
+    } catch(e) {if(mounted)sayOwnerError(context,e,action:'Изменение допуска автомобиля');}
+  }
+
+  Widget currentVehicleCard(Map<String,dynamic> driver) {
+    final make=(driver['vehicle_make']??'').toString();
+    final year=(driver['vehicle_year'] as num?)?.toInt();
+    final tariffs=driver['allowed_tariffs'] is List
+      ? (driver['allowed_tariffs'] as List).join(', ')
+      : 'не назначены';
+    final approved=driver['approval_status']=='approved'&&driver['verification_status']=='approved';
+    return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
+      crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[
+          Expanded(child:Text((driver['driver_name']??'Водитель').toString(),style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800))),
+          Chip(label:Text(approved?'Допущен':'Не допущен')),
+        ]),
+        Text((driver['driver_phone']??'Телефон не указан').toString()),
+        Text(make.isEmpty?'Автомобиль не зарегистрирован':'$make · ${driver['vehicle_color']??''} · ${driver['vehicle_plate']??'—'}'),
+        Text('Год: ${year??'не указан'} · Категория: ${driver['vehicle_category']=='tow_truck'?'Эвакуатор':'Легковой'}'),
+        Text('Разрешённые тарифы: $tariffs'),
+        Text('Статус: ${driver['is_online']==true?'На линии':'Не на линии'} · ${driver['is_blocked']==true?'Заблокирован':'Не заблокирован'}'),
+        if(year==null)const Padding(padding:EdgeInsets.only(top:6),child:Text('Нет года выпуска. Требуется заявка с документами; выход на линию закрыт.',style:TextStyle(color:Colors.red))),
+        Align(alignment:Alignment.centerRight,child:TextButton.icon(
+          onPressed:year==null?null:()=>changeTariffs(driver),
+          icon:const Icon(Icons.tune),label:const Text('Настроить тарифы'),
+        )),
+      ],
+    )));
+  }
+
   Widget applicationCard(Map<String,dynamic> app) {
     final pending=app['status']=='pending';
     final current='${app['current_vehicle_make']??'—'} ${app['current_vehicle_year']??''} · ${app['current_vehicle_plate']??'—'}';
@@ -513,15 +616,17 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
   }
 
   @override Widget build(BuildContext context) {
-    final visible=rows.where((x)=>filter=='Все'||(filter=='На проверке'&&x['status']=='pending')||(filter=='Одобрено'&&x['status']=='approved')||(filter=='Отклонено'&&x['status']=='rejected')).toList();
+    final visible=rows.where((x)=>filter=='Все заявки'||(filter=='На проверке'&&x['status']=='pending')||(filter=='Одобрено'&&x['status']=='approved')||(filter=='Отклонено'&&x['status']=='rejected')).toList();
     return RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
-      head('Контроль автомобилей','Каждая новая машина проходит вашу проверку до допуска к тарифам.'),
-      Wrap(spacing:6,children:['На проверке','Все','Одобрено','Отклонено'].map((x)=>ChoiceChip(
+      head('Контроль автомобилей','Заявки на замену, действующие автомобили и допуск к тарифам.'),
+      Wrap(spacing:6,children:['На проверке','Текущие авто','Все заявки','Одобрено','Отклонено'].map((x)=>ChoiceChip(
         label:Text('$x${x=='На проверке'?' · ${rows.where((r)=>r['status']=='pending').length}':''}'),
         selected:filter==x,onSelected:(_)=>setState(()=>filter=x))).toList()),
       if(loading)const LinearProgressIndicator(),
-      if(visible.isEmpty&&!loading)const Padding(padding:EdgeInsets.all(24),child:Center(child:Text('Заявок в этом разделе нет.'))),
-      ...visible.map(applicationCard),
+      if(filter=='Текущие авто')...drivers.map(currentVehicleCard),
+      if(filter!='Текущие авто'&&visible.isEmpty&&!loading)
+        const Padding(padding:EdgeInsets.all(24),child:Center(child:Text('Заявок в этом разделе нет.'))),
+      if(filter!='Текущие авто')...visible.map(applicationCard),
     ]));
   }
 }
