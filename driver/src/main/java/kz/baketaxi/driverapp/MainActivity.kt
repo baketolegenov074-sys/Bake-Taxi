@@ -4404,11 +4404,31 @@ class MainActivity : ComponentActivity(), LocationListener {
                     for (key in documentSlots.keys) payload.put(key, documentPaths[key])
                     screenScope.launch {
                         try {
-                            repository.submitDriverDocuments(payload)
-                            verificationStatus = "pending"
-                            dialog.dismiss()
-                            documentsDialog = null
-                            Toast.makeText(this@MainActivity, "Документы на проверке. Ожидайте одобрения администратора Bake Taxi.", Toast.LENGTH_LONG).show()
+                            val draft = pendingVehicleApplicationDraft
+                            if (draft != null) {
+                                repository.submitVehicleApplication(
+                                    draft.optString("vehicle_make"),
+                                    draft.optString("vehicle_color"),
+                                    draft.optString("vehicle_plate"),
+                                    draft.optInt("vehicle_year"),
+                                    draft.optString("vehicle_category"),
+                                    payload
+                                )
+                                pendingVehicleApplicationDraft = null
+                                online = false
+                                presenceSynced = false
+                                prefs.edit().putBoolean("online", false).apply()
+                                updateTripChrome()
+                                dialog.dismiss()
+                                documentsDialog = null
+                                Toast.makeText(this@MainActivity, "Заявка на автомобиль отправлена владельцу. Активная машина сохранена до одобрения.", Toast.LENGTH_LONG).show()
+                            } else {
+                                repository.submitDriverDocuments(payload)
+                                verificationStatus = "pending"
+                                dialog.dismiss()
+                                documentsDialog = null
+                                Toast.makeText(this@MainActivity, "Документы на проверке. Ожидайте одобрения администратора Bake Taxi.", Toast.LENGTH_LONG).show()
+                            }
                         } catch (error: Exception) {
                             Toast.makeText(this@MainActivity, error.message ?: "Не удалось отправить документы", Toast.LENGTH_LONG).show()
                         }
