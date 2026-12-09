@@ -436,14 +436,14 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
     } catch(e) {if(mounted)sayOwnerError(context,e,action:'Загрузка тарифов');return;}
 
     String category=(app['vehicle_category']??'passenger').toString();
-    final preferredTariff=switch(category) {
-      'tow_truck'=>'tow_truck',
-      'cargo'=>'freight',
-      'moped'=>'moped_courier',
-      _=>'econom',
-    };
+    bool eligibleForCategory(Map<String,dynamic> tariff,String vehicleCategory) {
+      final id=(tariff['id']??'').toString();
+      return vehicleCategory=='tow_truck'
+        ? id=='tow_truck'
+        : id!='tow_truck'&&id!='moped_courier'&&id!='mobile_tire';
+    }
     final selected=<String>{
-      if(tariffs.any((t)=>t['id']==preferredTariff)) preferredTariff,
+      ...tariffs.where((t)=>eligibleForCategory(t,category)).map((t)=>(t['id']??'').toString()),
     };
     final confirmed=await showDialog<bool>(context:context,builder:(dialogContext)=>StatefulBuilder(
       builder:(dialogContext,setDialogState)=>AlertDialog(
@@ -460,14 +460,10 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
             ],
             onChanged:(value)=>setDialogState((){
               category=value??'passenger';
-              selected.clear();
-              final preferred=switch(category) {
-                'tow_truck'=>'tow_truck',
-                'cargo'=>'freight',
-                'moped'=>'moped_courier',
-                _=>'econom',
-              };
-              if(tariffs.any((t)=>t['id']==preferred))selected.add(preferred);
+              selected
+                ..clear()
+                ..addAll(tariffs.where((t)=>eligibleForCategory(t,category))
+                  .map((t)=>(t['id']??'').toString()));
             }),
           ),
           const SizedBox(height:12),
