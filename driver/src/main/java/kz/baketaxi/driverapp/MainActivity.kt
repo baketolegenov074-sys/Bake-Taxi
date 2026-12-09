@@ -136,6 +136,8 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var verificationStatus = "draft"
     private var pendingVehicleApplicationDraft: JSONObject? = null
     private var ownerAllowedTariffs: Set<String> = emptySet()
+    private var lastEligibilityRefreshAt = 0L
+    private var approvedVehicleSignature = ""
     private var selectedDocumentSlot: String? = null
     private var pendingDocumentPhotoUri: Uri? = null
     private var documentsDialog: AlertDialog? = null
@@ -3475,6 +3477,13 @@ class MainActivity : ComponentActivity(), LocationListener {
                         add(if (key == "economy") "econom" else key)
                     }
                 }
+                approvedVehicleSignature = listOf(
+                    driverProfile.optString("vehicle_make"),
+                    driverProfile.optString("vehicle_color"),
+                    driverProfile.optString("vehicle_plate"),
+                    driverProfile.optInt("vehicle_year", 0).toString()
+                ).joinToString("|")
+                lastEligibilityRefreshAt = System.currentTimeMillis()
                 val verification = repository.driverVerificationInfo()
                 verificationStatus = verification.optString("verification_status", "draft")
                 if (verificationStatus == "pending") {
@@ -3641,6 +3650,33 @@ class MainActivity : ComponentActivity(), LocationListener {
                 delay(5_000L)
                 runCatching {
                     val info = repository.driverVerificationInfo()
+                    val now = System.currentTimeMillis()
+                    if (now - lastEligibilityRefreshAt >= 15_000L) {
+                        val profile = repository.driverProfile()
+                        val nextSignature = listOf(
+                            profile.optString("vehicle_make"),
+                            profile.optString("vehicle_color"),
+                            profile.optString("vehicle_plate"),
+                            profile.optInt("vehicle_year", 0).toString()
+                        ).joinToString("|")
+                        ownerAllowedTariffs = linkedSetOf<String>().apply {
+                            val values = profile.optJSONArray("allowed_tariffs") ?: JSONArray()
+                            for (i in 0 until values.length()) {
+                                val key = values.optString(i)
+                                add(if (key == "economy") "econom" else key)
+                            }
+                        }
+                        if (approvedVehicleSignature.isNotBlank() &&
+                            nextSignature != approvedVehicleSignature && online) {
+                            online = false
+                            presenceSynced = false
+                            prefs.edit().putBoolean("online", false).apply()
+                            updateTripChrome()
+                            Toast.makeText(this@MainActivity, "Данные автомобиля изменились. Повторно выйдите на линию после проверки.", Toast.LENGTH_LONG).show()
+                        }
+                        approvedVehicleSignature = nextSignature
+                        lastEligibilityRefreshAt = now
+                    }
                     val next = info.optString("verification_status", "draft")
                     val previous = verificationStatus
                     verificationStatus = next
