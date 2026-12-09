@@ -235,7 +235,7 @@ Widget driverCard(Map d){
     Text((d['driver_name']??'ФИО не заполнено').toString(),style:const TextStyle(fontWeight:FontWeight.bold)),
     Text('Телефон: '+(d['driver_phone']??'—').toString()),
     Text('Авто: '+(d['vehicle_make']??'—').toString()+' · '+(d['vehicle_color']??'').toString()+' · '+(d['vehicle_plate']??'—').toString()+' · '+(d['vehicle_year']??'год не указан').toString()),
-    Text('Категория: '+(d['vehicle_category']=='tow_truck'?'Эвакуатор':'Легковой')),
+    Text('Категория: '+vehicleCategoryLabel(d['vehicle_category'])),
     Text('Разрешённые тарифы: '+((d['allowed_tariffs'] as List? ?? []).join(', '))),
     Text('Категории услуг: '+categories),
     Text('Баланс: '+cash(d['balance_kzt'])+' · Приоритет: ${d['priority_score']??0} · Отмен сегодня: ${d['cancels_today']??0}'),
