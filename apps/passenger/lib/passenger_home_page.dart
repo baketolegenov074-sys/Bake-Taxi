@@ -637,6 +637,78 @@ class _IntercityPageState extends State<IntercityPage> {
   double _driverBearing = 0;
   bool _loadingDriverDetails = false;
   bool _refreshingIntercityOrder = false;
+  double? _pickupLegKm;
+  int? _pickupLegMinutes;
+  double? _tripLegKm;
+  int? _tripLegMinutes;
+  List<Map<String, dynamic>> _carpoolPassengers = [];
+  bool _loadingCarpoolPassengers = false;
+
+  Future<(double, int)?> _roadEstimate(LatLng from, LatLng to) async {
+    try {
+      final coordinates = '${from.longitude},${from.latitude};${to.longitude},${to.latitude}';
+      final uri = Uri.https('router.project-osrm.org', '/route/v1/driving/$coordinates', {
+        'overview': 'false', 'steps': 'false',
+      });
+      final response = await http.get(uri, headers: const {
+        'User-Agent': 'BakeTaxiPassenger/1.0',
+      }).timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) return null;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final routes = data['routes'] as List<dynamic>? ?? const [];
+      if (routes.isEmpty) return null;
+      final route = routes.first as Map<String, dynamic>;
+      final meters = (route['distance'] as num?)?.toDouble();
+      final seconds = (route['duration'] as num?)?.toDouble();
+      if (meters == null || seconds == null || !meters.isFinite || !seconds.isFinite) return null;
+      return (meters / 1000, (seconds / 60).ceil());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _refreshIntercityEstimates(BakeOrderRequest order) async {
+    final pickup = LatLng(order.pickup.latitude, order.pickup.longitude);
+    final destination = LatLng(order.destination.latitude, order.destination.longitude);
+    final driver = _driverPoint ??
+        (order.driverLat != null && order.driverLon != null
+            ? LatLng(order.driverLat!, order.driverLon!) : null);
+    final pickupEstimate = driver == null ? null : await _roadEstimate(driver, pickup);
+    final tripEstimate = await _roadEstimate(pickup, destination);
+    if (!mounted || _activeIntercityOrder?.id != order.id) return;
+    setState(() {
+      _pickupLegKm = pickupEstimate?.$1;
+      _pickupLegMinutes = pickupEstimate?.$2;
+      _tripLegKm = tripEstimate?.$1;
+      _tripLegMinutes = tripEstimate?.$2;
+    });
+  }
+
+  Future<void> _refreshCarpoolPassengers(BakeOrderRequest order) async {
+    if (order.bookingMode != 'seats' || _loadingCarpoolPassengers) return;
+    _loadingCarpoolPassengers = true;
+    try {
+      final raw = await Supabase.instance.client.rpc(
+        'taxi_intercity_carpool_passengers',
+        params: {'p_order_id': order.id},
+      ).timeout(const Duration(seconds: 8));
+      final decoded = raw is List ? raw : (raw is Map ? raw.values.first : null);
+      final rows = decoded is List
+          ? decoded.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
+          : <Map<String, dynamic>>[];
+      if (mounted && _activeIntercityOrder?.id == order.id) {
+        setState(() => _carpoolPassengers = rows);
+      }
+    } catch (error) {
+      debugPrint('Carpool passenger refresh failed: $error');
+    } finally {
+      _loadingCarpoolPassengers = false;
+    }
+  }
+
+  String _estimateLabel(double? km, int? minutes) =>
+      km == null || minutes == null ? 'уточняется' :
+      '${km.toStringAsFixed(1)} км • около $minutes мин';
 
   @override
   void initState() {
@@ -1754,6 +1826,8 @@ class _IntercityPageState extends State<IntercityPage> {
           _selectedRouteToCity=destinationCity;
         });
         _startIntercityStatusTimer();
+        unawaited(_refreshIntercityEstimates(order));
+        if (!_salon) unawaited(_refreshCarpoolPassengers(order));
       }finally{repository.close();}
     }catch(error){
       if(mounted)setState(()=>_error=error.toString().replaceFirst('Exception: ',''));
@@ -1807,6 +1881,8 @@ class _IntercityPageState extends State<IntercityPage> {
       }
       await _handleIntercityStatusChange(previous, order);
       await _notifyScheduledDepartureIfDue(order);
+      unawaited(_refreshIntercityEstimates(order));
+      if (order.bookingMode == 'seats') unawaited(_refreshCarpoolPassengers(order));
     }catch(error){
       debugPrint('Intercity status refresh failed: $error');
     }finally{
@@ -2008,6 +2084,22 @@ class _IntercityPageState extends State<IntercityPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (activeOrder.bookingMode == 'seats') ...[
+                            Text(
+                              activeOrder.status == BakeOrderStatus.searching
+                                  ? 'Ищем попутчиков по маршруту (максимум 4 места)'
+                                  : _carpoolPassengers.length >= 3
+                                      ? 'Попутчики нашлись! Поездка начнётся в ${_scheduledDeparture(activeOrder) == null ? 'ближайшее время' : _formatIntercityDate(_scheduledDeparture(activeOrder)!)}'
+                                      : 'Водитель принял заказ! Ищем попутчиков по маршруту (максимум 4 места). Ориентировочное время начала: ${_scheduledDeparture(activeOrder) == null ? 'после сбора группы' : _formatIntercityDate(_scheduledDeparture(activeOrder)!)}',
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _ink),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 6),
+                            Text('Нашли попутчиков: ${_carpoolPassengers.length} из 4 мест',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 12, color: _muted)),
+                            const SizedBox(height: 8),
+                          ],
                           Text(
                             _isFuturePreorder(activeOrder) ? 'Водитель назначен'
                               : waitingStatus == 'arrived' ? 'Водитель на месте'
@@ -2032,6 +2124,11 @@ class _IntercityPageState extends State<IntercityPage> {
                           const SizedBox(height: 10),
                           Text('${activeOrder.pickup.address ?? _fromAddress.text} → ${activeOrder.destination.address ?? _toAddress.text}',
                             style: const TextStyle(fontSize: 13, color: _ink), textAlign: TextAlign.center),
+                          const SizedBox(height: 7),
+                          Text('До Точки А (подача): ${_estimateLabel(_pickupLegKm, _pickupLegMinutes)}',
+                            textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: _muted)),
+                          Text('Точка А → Точка Б: ${_estimateLabel(_tripLegKm, _tripLegMinutes)}',
+                            textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: _muted)),
                           const SizedBox(height: 8),
                           Text('Заказ: $waitingPrice ₸',
                             style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: _ink),
