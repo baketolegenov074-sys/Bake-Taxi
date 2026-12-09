@@ -3628,6 +3628,7 @@ out center tags;
   String _activeOrderStatusTitle(BuildContext context, BakeOrderStatus status) => switch (status) {
         BakeOrderStatus.draft => passengerText(context, 'Черновик', 'Жоба'),
         BakeOrderStatus.searching => passengerText(context, 'Ищем водителя', 'Жүргізуші ізделуде'),
+        BakeOrderStatus.reserved => passengerText(context, 'Водитель забронировал заказ', 'Жүргізуші тапсырысты брондады'),
         BakeOrderStatus.accepted => passengerText(context, 'Водитель найден', 'Жүргізуші табылды'),
         BakeOrderStatus.driverArriving => passengerText(context, 'Водитель едет к вам', 'Жүргізуші сізге келе жатыр'),
         BakeOrderStatus.arrived => passengerText(context, 'Водитель на месте! Выходите', 'Жүргізуші келді! Шығыңыз'),
