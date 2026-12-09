@@ -4601,8 +4601,8 @@ class MainActivity : ComponentActivity(), LocationListener {
                 inputType = android.text.InputType.TYPE_CLASS_NUMBER
                 filters = arrayOf(android.text.InputFilter.LengthFilter(4))
             }
-            val categories = listOf("Легковой автомобиль", "Эвакуатор")
-            val categoryCodes = listOf("passenger", "tow_truck")
+            val categories = listOf("Легковой автомобиль", "Минивэн", "Грузовой автомобиль", "Мопед / мотокурьер", "Эвакуатор")
+            val categoryCodes = listOf("passenger", "minivan", "cargo", "moped", "tow_truck")
             val category = Spinner(this@MainActivity).apply {
                 adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categories)
                 setSelection(categoryCodes.indexOf(value("vehicle_category")).takeIf { it >= 0 } ?: 0)
