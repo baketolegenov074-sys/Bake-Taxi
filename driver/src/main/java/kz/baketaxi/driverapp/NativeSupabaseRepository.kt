@@ -72,15 +72,27 @@ class NativeSupabaseRepository(private val context: Context) {
         activeTariffs: Set<String> = services
     ) = withContext(Dispatchers.IO) {
         val id = ensureAnonymousSession()
-        val query = "/rest/v1/taxi_drivers?user_id=eq.$id&select=user_id,approval_status,verification_status,is_blocked"
+        val query = "/rest/v1/taxi_drivers?user_id=eq.$id&select=user_id,approval_status,verification_status,is_blocked,vehicle_year,allowed_tariffs"
         val existing = JSONArray(execute(authRequest(query).get().build()))
         val serviceArray = JSONArray(services.toList())
-        val tariffArray = JSONArray(activeTariffs.toList())
+        val driver = if (existing.length() > 0) existing.getJSONObject(0) else null
+        val allowedTariffs = linkedSetOf<String>().apply {
+            val values = driver?.optJSONArray("allowed_tariffs") ?: JSONArray()
+            for (i in 0 until values.length()) {
+                val key = values.optString(i)
+                add(if (key == "economy") "econom" else key)
+            }
+        }
+        val requestedTariffs = activeTariffs.map { if (it == "economy") "econom" else it }.toSet()
+        val effectiveTariffs = requestedTariffs.intersect(allowedTariffs)
+        val tariffArray = JSONArray(effectiveTariffs.toList())
         if (isOnline) {
-            val driver = if (existing.length() > 0) existing.getJSONObject(0) else null
             if (driver == null || driver.optString("verification_status") != "approved" ||
                 driver.optString("approval_status") != "approved" || driver.optBoolean("is_blocked", false)) {
-                throw IOException("Документы не одобрены. Загрузите комплект документов и дождитесь проверки владельца Bake Taxi.")
+                throw IOException("Документы не одобрены. Дождитесь проверки владельца BAKE Taxi.")
+            }
+            if (driver.isNull("vehicle_year") || driver.optInt("vehicle_year", 0) < 1900 || effectiveTariffs.isEmpty()) {
+                throw IOException("Автомобиль ещё не одобрен владельцем или тарифы не назначены.")
             }
         }
 
@@ -158,7 +170,7 @@ class NativeSupabaseRepository(private val context: Context) {
     suspend fun driverProfile(): JSONObject = withContext(Dispatchers.IO) {
         val local = localDriverProfile()
         val id = ensureAnonymousSession()
-        val path = "/rest/v1/taxi_drivers?user_id=eq.$id&select=driver_name,driver_phone,vehicle_make,vehicle_color,vehicle_plate&limit=1"
+        val path = "/rest/v1/taxi_drivers?user_id=eq.$id&select=driver_name,driver_phone,vehicle_make,vehicle_color,vehicle_plate,vehicle_year,vehicle_category,allowed_tariffs,active_tariffs&limit=1"
         val rows = JSONArray(execute(authRequest(path).get().build()))
         val remote = if (rows.length() == 0) null else rows.getJSONObject(0)
         JSONObject()
@@ -167,6 +179,10 @@ class NativeSupabaseRepository(private val context: Context) {
             .put("vehicle_make", profileValue(remote, "vehicle_make").ifBlank { profileValue(local, "vehicle_make") })
             .put("vehicle_color", profileValue(remote, "vehicle_color").ifBlank { profileValue(local, "vehicle_color") })
             .put("vehicle_plate", profileValue(remote, "vehicle_plate").ifBlank { profileValue(local, "vehicle_plate") })
+            .put("vehicle_year", remote?.optInt("vehicle_year", 0) ?: 0)
+            .put("vehicle_category", profileValue(remote, "vehicle_category").ifBlank { "passenger" })
+            .put("allowed_tariffs", remote?.optJSONArray("allowed_tariffs") ?: JSONArray())
+            .put("active_tariffs", remote?.optJSONArray("active_tariffs") ?: JSONArray())
     }
 
     suspend fun saveDriverProfile(
@@ -176,6 +192,8 @@ class NativeSupabaseRepository(private val context: Context) {
         vehicleColor: String,
         vehiclePlate: String
     ) = withContext(Dispatchers.IO) {
+        // Vehicle fields are intentionally excluded: only an owner-approved
+        // vehicle application may replace the active vehicle in taxi_drivers.
         saveLocalDriverProfile(name, phone, vehicleMake, vehicleColor, vehiclePlate)
         val id = ensureAnonymousSession()
         val query = "/rest/v1/taxi_drivers?user_id=eq.$id"
@@ -183,13 +201,11 @@ class NativeSupabaseRepository(private val context: Context) {
         val payload = JSONObject()
             .put("driver_name", name.trim())
             .put("driver_phone", phone.trim())
-            .put("vehicle_make", vehicleMake.trim())
-            .put("vehicle_color", vehicleColor.trim())
-            .put("vehicle_plate", vehiclePlate.trim())
             .put("updated_at", java.time.Instant.now().toString())
         if (existing.length() == 0) {
             payload.put("user_id", id)
-                .put("approval_status", "approved")
+                .put("approval_status", "pending")
+                .put("verification_status", "pending")
                 .put("is_online", false)
                 .put("services", JSONArray())
             execute(authRequest("/rest/v1/taxi_drivers")
@@ -238,6 +254,29 @@ class NativeSupabaseRepository(private val context: Context) {
             .post(payload.toString().toRequestBody(JSON)).build())
         response.trim().trim('"').ifBlank { "pending" }
     }
+    suspend fun submitVehicleApplication(
+        vehicleMake: String,
+        vehicleColor: String,
+        vehiclePlate: String,
+        vehicleYear: Int,
+        vehicleCategory: String,
+        paths: JSONObject
+    ): String = withContext(Dispatchers.IO) {
+        ensureAnonymousSession()
+        val payload = JSONObject()
+            .put("p_vehicle_make", vehicleMake.trim())
+            .put("p_vehicle_color", vehicleColor.trim())
+            .put("p_vehicle_plate", vehiclePlate.trim())
+            .put("p_vehicle_year", vehicleYear)
+            .put("p_vehicle_category", vehicleCategory)
+            .put("p_driver_license_front_url", paths.optString("driver_license_front_url"))
+            .put("p_car_reg_front_url", paths.optString("car_reg_front_url"))
+            .put("p_car_photo_url", paths.optString("car_photo_url"))
+        val response = execute(authRequest("/rest/v1/rpc/taxi_driver_submit_vehicle_application")
+            .post(payload.toString().toRequestBody(JSON)).build())
+        response.trim().trim('"').ifBlank { "pending" }
+    }
+
     suspend fun syncLocalDriverProfile() = withContext(Dispatchers.IO) {
         val local = localDriverProfile()
         val values = listOf("driver_name", "driver_phone", "vehicle_make", "vehicle_color", "vehicle_plate")
