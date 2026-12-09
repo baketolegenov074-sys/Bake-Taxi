@@ -232,8 +232,11 @@ Widget driverCard(Map d){
   final categories=(d['services'] as List? ?? []).map(service).join(', ');
   return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text((d['driver_name']??'ФИО не заполнено').toString(),style:const TextStyle(fontWeight:FontWeight.bold)),
-    Text((d['driver_phone']??'—').toString()+' · '+(d['vehicle_make']??'—').toString()+' · '+(d['vehicle_color']??'').toString()+' · '+(d['vehicle_plate']??'—').toString()),
-    Text('Категории: '+categories),
+    Text('Телефон: '+(d['driver_phone']??'—').toString()),
+    Text('Авто: '+(d['vehicle_make']??'—').toString()+' · '+(d['vehicle_color']??'').toString()+' · '+(d['vehicle_plate']??'—').toString()+' · '+(d['vehicle_year']??'год не указан').toString()),
+    Text('Категория: '+(d['vehicle_category']=='tow_truck'?'Эвакуатор':'Легковой')),
+    Text('Разрешённые тарифы: '+((d['allowed_tariffs'] as List? ?? []).join(', '))),
+    Text('Категории услуг: '+categories),
     Text('Баланс: '+cash(d['balance_kzt'])+' · Приоритет: ${d['priority_score']??0} · Отмен сегодня: ${d['cancels_today']??0}'),
     SwitchListTile(
       contentPadding:EdgeInsets.zero,
