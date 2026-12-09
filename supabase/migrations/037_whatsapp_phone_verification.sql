@@ -96,7 +96,7 @@ begin
       'success', false,
       'error', 'wait_before_resending',
       'retry_after_seconds',
-      pg_catalog.greatest(1, 60 - pg_catalog.floor(pg_catalog.extract(epoch from (pg_catalog.now() - v_last_request)))::integer)
+      greatest(1, 60 - floor(extract(epoch from (pg_catalog.now() - v_last_request)))::integer)
     );
   end if;
 
