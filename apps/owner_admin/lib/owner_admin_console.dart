@@ -117,8 +117,9 @@ FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:yellow,foreground
 
 class OwnerQuickTiles extends StatefulWidget{const OwnerQuickTiles({super.key});@override State<OwnerQuickTiles>createState()=>_OwnerQuickTilesState();}
 class _OwnerQuickTilesState extends State<OwnerQuickTiles>{
-  Map<String,int> counts={};bool loading=true;
-  @override void initState(){super.initState();load();}
+  Map<String,int> counts={};bool loading=true;Timer? timer;
+  @override void initState(){super.initState();load();timer=Timer.periodic(const Duration(seconds:10),(_)=>load());}
+  @override void dispose(){timer?.cancel();super.dispose();}
   Future<void>load()async{try{
     final r=await Future.wait<dynamic>(<Future<dynamic>>[
       db.rpc('taxi_owner_list_driver_documents'),
