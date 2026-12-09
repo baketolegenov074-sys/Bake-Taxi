@@ -180,106 +180,7 @@ class OwnerSectionScaffold extends StatelessWidget{
 }
 
 class DriversPage extends StatefulWidget{const DriversPage({super.key});@override State<DriversPage>createState()=>_Drivers();}
-class _Drivers extends State<DriversPage>{List<Map<String,dynamic>>rows=[];String filter='Все';bool busy=true;RealtimeChannel? channel;@override void initState(){super.initState();load();channel=db.channel('owner-drivers').onPostgresChanges(event:PostgresChangeEvent.all,schema:'public',table:'taxi_drivers',callback:(_)=>load()).subscribe();}@override void dispose(){if(channel!=null)db.removeChannel(channel!);super.dispose();}Future<void>load()async{try{
-  final r=await db.rpc('taxi_owner_list_drivers');
-  final loaded=(r as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
-  try{
-    final profiles=await db.from('taxi_drivers').select('user_id,vehicle_category,vehicle_year,allowed_tariffs');
-    final byId={for(final x in profiles as List)(x['user_id']).toString():Map<String,dynamic>.from(x as Map)};
-    for(final driver in loaded){
-      final profile=byId[(driver['user_id']??'').toString()];
-      if(profile!=null)driver.addAll(profile);
-    }
-  }catch(_){}
-  if(mounted)setState(()=>rows=loaded);
-}catch(e){if(mounted)reportBackgroundError(context,e,'список водителей');}finally{if(mounted)setState(()=>busy=false);}}
-Future<void>manageTariffAccess(Map d)async{
-  final id=(d['user_id']??'').toString();
-  if(id.isEmpty)return;
-  var category=(d['vehicle_category']??'passenger').toString();
-  final year=(d['vehicle_year']??'').toString();
-  final current=d['allowed_tariffs'] is List
-      ? (d['allowed_tariffs'] as List).map((x)=>x.toString()).toSet()
-      : <String>{'economy'};
-  final selected=<String>{...current};
-  if(category=='tow_truck'){
-    selected..clear()..add('tow_truck');
-  }else{
-    selected.remove('tow_truck');
-    if(selected.isEmpty)selected.add('economy');
-  }
-  const labels=<String,String>{
-    'economy':'Эконом','comfort':'Комфорт','comfort_plus':'Комфорт+',
-    'intercity':'Межгород','tow_truck':'Эвакуатор',
-  };
-  await showDialog<void>(context:context,builder:(dialog)=>StatefulBuilder(builder:(dialog,setDialogState){
-    final options=category=='tow_truck'
-        ? const <String>['tow_truck']
-        : const <String>['economy','comfort','comfort_plus','intercity'];
-    return AlertDialog(
-      title:Text('Допуск · ${(d['driver_name']??'Водитель').toString()}'),
-      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-        DropdownButtonFormField<String>(
-          value:category,
-          decoration:const InputDecoration(labelText:'Тип автомобиля'),
-          items:const [
-            DropdownMenuItem(value:'passenger',child:Text('Легковой')),
-            DropdownMenuItem(value:'tow_truck',child:Text('Эвакуатор')),
-          ],
-          onChanged:(value)=>setDialogState((){
-            category=value??'passenger';
-            selected
-              ..clear()
-              ..add(category=='tow_truck'?'tow_truck':'economy');
-          }),
-        ),
-        const SizedBox(height:8),
-        ListTile(contentPadding:EdgeInsets.zero,title:const Text('Год выпуска'),subtitle:Text(year.isEmpty?'Не указан':year)),
-        const Divider(),
-        const Text('Разрешённые тарифы',style:TextStyle(fontWeight:FontWeight.w800)),
-        if(d['is_online']==true)
-          const Padding(padding:EdgeInsets.only(top:6),child:Text('Водитель сейчас на линии. Серверная процедура сохранения допуска автоматически снимет его с линии.',style:TextStyle(color:Colors.deepOrange,fontSize:12,fontWeight:FontWeight.w700))),
-        ...options.map((code)=>CheckboxListTile(
-          contentPadding:EdgeInsets.zero,dense:true,
-          title:Text(labels[code]!),
-          value:selected.contains(code),
-          onChanged:(value)=>setDialogState((){
-            if(value==true)selected.add(code);else selected.remove(code);
-          }),
-        )),
-        if(category=='tow_truck')const Text('Для эвакуатора доступен только тариф «Эвакуатор».',style:TextStyle(color:muted,fontSize:12)),
-        if(category=='passenger')const Text('Для легкового автомобиля тариф «Эвакуатор» отключён.',style:TextStyle(color:muted,fontSize:12)),
-      ])),
-      actions:[
-        TextButton(onPressed:()=>Navigator.pop(dialog),child:const Text('Отмена')),
-        FilledButton.icon(onPressed:()async{
-          if(selected.isEmpty){say(context,'Выберите хотя бы один тариф');return;}
-          if(d['is_online']==true){
-            final confirmed=await showDialog<bool>(context:context,builder:(confirm)=>AlertDialog(
-              title:const Text('Снять водителя с линии?'),
-              content:const Text('Сохранение допуска через серверную процедуру автоматически отключит водителя от линии. Продолжить?'),
-              actions:[
-                TextButton(onPressed:()=>Navigator.pop(confirm,false),child:const Text('Отмена')),
-                FilledButton(onPressed:()=>Navigator.pop(confirm,true),child:const Text('Сохранить и снять')),
-              ],
-            ));
-            if(confirmed!=true)return;
-          }
-          try{
-            await db.rpc('taxi_owner_set_driver_tariffs',params:{
-              'p_driver_id':id,
-              'p_vehicle_category':category,
-              'p_allowed_tariffs':selected.toList()..sort(),
-            });
-            if(dialog.mounted)Navigator.pop(dialog);
-            await load();
-            if(mounted)say(context,'Допуск водителя сохранён');
-          }catch(e){if(mounted)sayOwnerError(context,e,action:'Сохранение допуска');}
-        },icon:const Icon(Icons.save),label:const Text('Сохранить допуск')),
-      ],
-    );
-  }));
-}
+class _Drivers extends State<DriversPage>{List<Map<String,dynamic>>rows=[];String filter='Все';bool busy=true;RealtimeChannel? channel;@override void initState(){super.initState();load();channel=db.channel('owner-drivers').onPostgresChanges(event:PostgresChangeEvent.all,schema:'public',table:'taxi_drivers',callback:(_)=>load()).subscribe();}@override void dispose(){if(channel!=null)db.removeChannel(channel!);super.dispose();}Future<void>load()async{try{final r=await db.rpc('taxi_owner_list_drivers');if(mounted)setState(()=>rows=(r as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());}catch(e){if(mounted)reportBackgroundError(context,e,'список водителей');}finally{if(mounted)setState(()=>busy=false);}}
 Future<void>setVipPriority(Map d,bool enabled)async{
   final pin=await askOwnerPin(context);if(pin==null)return;
   try{
@@ -330,8 +231,6 @@ Widget driverCard(Map d){
     Text((d['driver_name']??'ФИО не заполнено').toString(),style:const TextStyle(fontWeight:FontWeight.bold)),
     Text((d['driver_phone']??'—').toString()+' · '+(d['vehicle_make']??'—').toString()+' · '+(d['vehicle_color']??'').toString()+' · '+(d['vehicle_plate']??'—').toString()),
     Text('Категории: '+categories),
-    Text('Автомобиль: ${d['vehicle_category']=='tow_truck'?'Эвакуатор':'Легковой'} · Год выпуска: ${d['vehicle_year']??'не указан'}'),
-    Text('Допущен к: ${(d['allowed_tariffs'] is List?(d['allowed_tariffs'] as List).map((x)=>({'economy':'Эконом','comfort':'Комфорт','comfort_plus':'Комфорт+','intercity':'Межгород','tow_truck':'Эвакуатор'}[x.toString()]??x.toString())).join(', '):'Эконом (по умолчанию)')}'),
     Text('Баланс: '+cash(d['balance_kzt'])+' · Приоритет: ${d['priority_score']??0} · Отмен сегодня: ${d['cancels_today']??0}'),
     SwitchListTile(
       contentPadding:EdgeInsets.zero,
@@ -345,7 +244,6 @@ Widget driverCard(Map d){
       if(!approved) TextButton(onPressed:()=>approve(d,'approved'),child:const Text('Одобрить')),
       if(d['approval_status']=='pending') TextButton(onPressed:()=>approve(d,'rejected'),child:const Text('Отклонить')),
       TextButton(onPressed:()=>docs(d),child:const Text('Фото / документы')),
-      TextButton.icon(onPressed:()=>manageTariffAccess(d),icon:const Icon(Icons.tune),label:const Text('Допуск / тарифы')),
       TextButton(onPressed:()=>adjust(d,true),child:const Text('+ Пополнить баланс')),
       TextButton(onPressed:()=>adjust(d,false),child:const Text('− Списать')),
     ]),
@@ -495,9 +393,8 @@ class _Tariffs extends State<TariffsPage>{
         'base':TextEditingController(text:row['base_price_kzt'].toString()),
         'km':TextEditingController(text:row['per_km_kzt'].toString()),
         'min':TextEditingController(text:row['minimum_price_kzt'].toString()),
-        'year':TextEditingController(text:(row['min_vehicle_year']??2005).toString()),
       };}
-      else{old['base']!.text=row['base_price_kzt'].toString();old['km']!.text=row['per_km_kzt'].toString();old['min']!.text=row['minimum_price_kzt'].toString();old['year']!.text=(row['min_vehicle_year']??2005).toString();}
+      else{old['base']!.text=row['base_price_kzt'].toString();old['km']!.text=row['per_km_kzt'].toString();old['min']!.text=row['minimum_price_kzt'].toString();}
     }
   }
   Future<void>loadDriverCounts()async{
@@ -583,13 +480,6 @@ class _Tariffs extends State<TariffsPage>{
   Future<void>saveTariff(Map<String,dynamic> row,{bool? enabled})async{
     try{
       final e=editors[row['id'].toString()]!;
-      final tariffId=row['id'].toString();
-      final hasVehicleYearRule=const ['econom','economy','comfort','comfort_plus','intercity'].contains(tariffId);
-      if(hasVehicleYearRule){
-        final minYear=int.tryParse(e['year']!.text.trim());
-        if(minYear==null||minYear<1900||minYear>2100)throw Exception('Минимальный год выпуска должен быть от 1900 до 2100');
-        await db.from('taxi_service_tariffs').update({'min_vehicle_year':minYear}).eq('id',row['id']);
-      }
       await db.rpc('taxi_owner_update_tariff',params:{
         'p_pin':SessionPinStore.pin??pin.text.trim(),'p_id':row['id'],
         'p_base_price_kzt':int.parse(e['base']!.text),
@@ -649,8 +539,6 @@ class _Tariffs extends State<TariffsPage>{
         SizedBox(width:145,child:TextField(controller:e['base'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Подача · ₸'))),
         SizedBox(width:145,child:TextField(controller:e['km'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'За км · ₸'))),
         SizedBox(width:145,child:TextField(controller:e['min'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Минимум · ₸'))),
-        if(const ['econom','economy','comfort','comfort_plus','intercity'].contains(row['id'].toString()))
-          SizedBox(width:170,child:TextField(controller:e['year'],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Мин. год выпуска авто'))),
       ]),
       Align(alignment:Alignment.centerRight,child:FilledButton.tonal(onPressed:()=>saveTariff(row),child:const Text('Сохранить тариф'))),
     ])));
