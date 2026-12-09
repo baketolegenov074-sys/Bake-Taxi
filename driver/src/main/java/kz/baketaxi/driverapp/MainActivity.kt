@@ -2981,7 +2981,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
         val scrollCard = android.widget.ScrollView(this).apply {
             isFillViewport = false
-            addView(card, android.widget.ScrollView.LayoutParams(-1, -2))
+            addView(card, android.widget.FrameLayout.LayoutParams(-1, -2))
         }
         ordersContainer.addView(scrollCard, LinearLayout.LayoutParams(-1, -2))
 
