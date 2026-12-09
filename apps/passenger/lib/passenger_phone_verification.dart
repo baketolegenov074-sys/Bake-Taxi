@@ -16,10 +16,16 @@ Future<bool> ensurePassengerPhoneVerified(BuildContext context) async {
     if (client.auth.currentSession == null) await client.auth.signInAnonymously();
     final user = client.auth.currentUser;
     if (user == null) return false;
-    final profile = await client.from('taxi_passengers').select('phone_verified')
+    final profile = await client.from('taxi_passengers').select('phone_verified,name,phone')
         .eq('user_id', user.id).maybeSingle();
-    if (profile?['phone_verified'] == true) return true;
     final prefs = await SharedPreferences.getInstance();
+    if (profile?['phone_verified'] == true) {
+      final verifiedName = (profile?['name'] ?? '').toString().trim();
+      final verifiedPhone = (profile?['phone'] ?? '').toString().trim();
+      if (verifiedName.isNotEmpty) await prefs.setString('bake_passenger_name', verifiedName);
+      if (verifiedPhone.isNotEmpty) await prefs.setString('bake_passenger_phone', verifiedPhone);
+      return true;
+    }
     final name = TextEditingController(text: prefs.getString('bake_passenger_name') ?? '');
     final phone = TextEditingController(text: prefs.getString('bake_passenger_phone') ?? '');
     final code = TextEditingController();
