@@ -134,6 +134,8 @@ class MainActivity : ComponentActivity(), LocationListener {
     private var online = false
     private var presenceSynced = false
     private var verificationStatus = "draft"
+    private var pendingVehicleApplicationDraft: JSONObject? = null
+    private var ownerAllowedTariffs: Set<String> = emptySet()
     private var selectedDocumentSlot: String? = null
     private var pendingDocumentPhotoUri: Uri? = null
     private var documentsDialog: AlertDialog? = null
@@ -1023,7 +1025,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 card("Статус водителя", if (online) "На линии · принимаете заказы" else "Не на линии")
                 card("Услуги и тарифы", activeTariffs.mapNotNull { serviceLabels[it] }
                     .ifEmpty { listOf("Тарифы не выбраны") }.joinToString(" · ")) { showServicesDialog() }
-                card("Автомобиль и документы", "Имя, телефон и данные машины для пассажира") { editDriverProfile() }
+                card("Автомобиль · сменить или зарегистрировать", "Новая машина поступит владельцу на проверку; старая останется активной до решения") { editDriverProfile() }
                 card("Навигация", "Выбран: " + when (navigator) {
                     "2gis" -> "2ГИС"
                     "yandex" -> "Яндекс Навигатор"
@@ -3465,13 +3467,20 @@ class MainActivity : ComponentActivity(), LocationListener {
         screenScope.launch {
             try {
                 repository.ensureAnonymousSession()
+                val driverProfile = repository.driverProfile()
+                ownerAllowedTariffs = linkedSetOf<String>().apply {
+                    val values = driverProfile.optJSONArray("allowed_tariffs") ?: JSONArray()
+                    for (i in 0 until values.length()) {
+                        val key = values.optString(i)
+                        add(if (key == "economy") "econom" else key)
+                    }
+                }
                 val verification = repository.driverVerificationInfo()
                 verificationStatus = verification.optString("verification_status", "draft")
                 if (verificationStatus == "pending") {
                     Toast.makeText(this@MainActivity, "Документы на проверке. Ожидайте одобрения администратора Bake Taxi.", Toast.LENGTH_LONG).show()
                 } else if (verificationStatus != "approved") {
-                    Toast.makeText(this@MainActivity, "Для выхода на линию загрузите документы. Откройте раздел «Профиль».", Toast.LENGTH_LONG).show()
-                    showDriverDocumentsDialog()
+                    Toast.makeText(this@MainActivity, "Для выхода на линию заполните автомобиль и отправьте три фото через раздел «Профиль».", Toast.LENGTH_LONG).show()
                 }
                 refreshDriverBalance()
                 // Restore an assigned trip even if Android killed the process while the
@@ -3819,14 +3828,12 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun isOrderAllowedBySearchSettings(order: JSONObject): Boolean {
-        if (order.optString("service") == "intercity") return intercityOrderMatches(order)
-        // City dispatch is service-based (cityTaxi), not vehicle_class/tariff-based.
-        // A driver's active tariff selection must not hide an open city order.
         val service = order.optString("service")
+        val tariffKey = orderTariffKey(order)
+        if (tariffKey.isNotBlank() && tariffKey !in ownerAllowedTariffs) return false
+        if (service == "intercity") return intercityOrderMatches(order)
         if (service !in activeServices) return false
-        // City orders must remain visible to every online driver subscribed to cityTaxi.
-        // Personal search modes (home/work/my_area/intercity) apply only to special
-        // search flows and must never hide ordinary city dispatch orders.
+        // City orders are shown only when the owner has approved this vehicle's tariff.
         if (service == "cityTaxi") return true
         val mode = prefs.getString("search_mode", "") ?: ""
         if (mode.isBlank()) return true
@@ -4307,10 +4314,14 @@ class MainActivity : ComponentActivity(), LocationListener {
         screenScope.launch {
             val info = runCatching { repository.driverVerificationInfo() }.getOrElse { JSONObject() }
             documentPaths.clear()
-            for (key in documentSlots.keys) {
-                val serverPath = info.optString(key).takeIf { it.isNotBlank() && it != "null" }
-                val localPath = prefs.getString("driver_doc_" + key, null)
-                (serverPath ?: localPath)?.let { documentPaths[key] = it }
+            if (pendingVehicleApplicationDraft != null) {
+                for (key in documentSlots.keys) prefs.edit().remove("driver_doc_" + key).apply()
+            } else {
+                for (key in documentSlots.keys) {
+                    val serverPath = info.optString(key).takeIf { it.isNotBlank() && it != "null" }
+                    val localPath = prefs.getString("driver_doc_" + key, null)
+                    (serverPath ?: localPath)?.let { documentPaths[key] = it }
+                }
             }
             val content = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -4345,6 +4356,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             updateButtons()
             val status = info.optString("verification_status", verificationStatus)
             val rejectionReason = info.optString("rejection_reason")
+            val isVehicleApplication = pendingVehicleApplicationDraft != null
             val submittedOnServer = documentSlots.keys.all { key ->
                 info.optString(key).let { it.isNotBlank() && it != "null" }
             }
@@ -4372,7 +4384,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 })
             }
             val dialog = AlertDialog.Builder(this@MainActivity)
-                .setTitle("Документы водителя")
+                .setTitle(if (isVehicleApplication) "Документы нового автомобиля" else "Документы водителя")
                 .setView(content)
                 .setNegativeButton("Закрыть", null)
                 .setPositiveButton("Отправить на проверку", null)
@@ -4381,7 +4393,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             dialog.setOnShowListener {
                 val submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 val allPhotosReady = documentSlots.keys.all { !documentPaths[it].isNullOrBlank() }
-                val canSubmit = status == "draft" || status == "rejected" || (status == "pending" && !submittedOnServer)
+                val canSubmit = isVehicleApplication || status == "draft" || status == "rejected" || (status == "pending" && !submittedOnServer)
                 submit.isEnabled = allPhotosReady && canSubmit
                 submit.setOnClickListener {
                     if (!documentSlots.keys.all { !documentPaths[it].isNullOrBlank() }) {
@@ -4479,33 +4491,76 @@ class MainActivity : ComponentActivity(), LocationListener {
             val make = field("Марка и модель автомобиля", value("vehicle_make"))
             val color = field("Цвет автомобиля", value("vehicle_color"))
             val plate = field("Госномер автомобиля", value("vehicle_plate"))
+            val year = field("Год выпуска (например, 2018)", value("vehicle_year").takeUnless { it == "0" } ?: "")
+            val category = Spinner(this@MainActivity).apply {
+                adapter = ArrayAdapter(
+                    this@MainActivity,
+                    android.R.layout.simple_spinner_dropdown_item,
+                    listOf("Легковой автомобиль", "Эвакуатор")
+                )
+                setSelection(if (value("vehicle_category") == "tow_truck") 1 else 0)
+            }
             val content = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(18), dp(8), dp(18), dp(4))
-                addView(name); addView(phone); addView(make); addView(color); addView(plate)
+                addView(name); addView(phone)
+                addView(TextView(this@MainActivity).apply {
+                    text = "Данные нового автомобиля"
+                    textSize = 13f
+                    setTextColor(muted)
+                    setPadding(0, dp(12), 0, dp(2))
+                })
+                addView(make); addView(color); addView(plate); addView(year)
+                addView(TextView(this@MainActivity).apply {
+                    text = "Категория автомобиля"
+                    textSize = 12f
+                    setTextColor(muted)
+                })
+                addView(category)
             }
             AlertDialog.Builder(this@MainActivity)
-                .setTitle("Профиль водителя")
-                .setMessage("Эти данные увидит пассажир после принятия заказа.")
+                .setTitle("Профиль и автомобиль")
+                .setMessage("Изменение автомобиля отправляется владельцу на одобрение. До решения активная машина не заменяется.")
                 .setView(content)
                 .setNegativeButton("ОТМЕНА", null)
-                .setPositiveButton("СОХРАНИТЬ") { _, _ ->
+                .setPositiveButton("СОХРАНИТЬ И ПЕРЕДАТЬ НА ПРОВЕРКУ") { _, _ ->
                     val profileName = name.text.toString()
                     val profilePhone = phone.text.toString()
-                    val profileMake = make.text.toString()
-                    val profileColor = color.text.toString()
-                    val profilePlate = plate.text.toString()
-                    // Persist locally before any network request; values survive
-                    // server/RLS errors and are reused on the next dialog open.
-                    repository.saveLocalDriverProfile(profileName, profilePhone, profileMake, profileColor, profilePlate)
+                    val newMake = make.text.toString().trim()
+                    val newColor = color.text.toString().trim()
+                    val newPlate = plate.text.toString().trim()
+                    val newYear = year.text.toString().trim().toIntOrNull()
+                    val newCategory = if (category.selectedItemPosition == 1) "tow_truck" else "passenger"
+                    val changedVehicle = newMake != value("vehicle_make") ||
+                        newColor != value("vehicle_color") ||
+                        newPlate != value("vehicle_plate") ||
+                        newYear?.toString().orEmpty() != value("vehicle_year").takeUnless { it == "0" }.orEmpty() ||
+                        newCategory != value("vehicle_category").ifBlank { "passenger" }
+                    if (changedVehicle && (newMake.isBlank() || newColor.isBlank() || newPlate.isBlank() ||
+                        newYear == null || newYear !in 1900..2100)) {
+                        Toast.makeText(this@MainActivity, "Заполните марку, цвет, госномер и корректный год выпуска.", Toast.LENGTH_LONG).show()
+                        return@setPositiveButton
+                    }
+                    val oldMake = value("vehicle_make")
+                    val oldColor = value("vehicle_color")
+                    val oldPlate = value("vehicle_plate")
+                    repository.saveLocalDriverProfile(profileName, profilePhone, oldMake, oldColor, oldPlate)
                     screenScope.launch {
                         try {
-                            repository.saveDriverProfile(
-                                profileName, profilePhone, profileMake, profileColor, profilePlate
-                            )
-                            Toast.makeText(this@MainActivity, "Профиль сохранён на телефоне и сервере", Toast.LENGTH_SHORT).show()
+                            repository.saveDriverProfile(profileName, profilePhone, oldMake, oldColor, oldPlate)
+                            if (changedVehicle) {
+                                pendingVehicleApplicationDraft = JSONObject()
+                                    .put("vehicle_make", newMake)
+                                    .put("vehicle_color", newColor)
+                                    .put("vehicle_plate", newPlate)
+                                    .put("vehicle_year", newYear)
+                                    .put("vehicle_category", newCategory)
+                                showDriverDocumentsDialog()
+                            } else {
+                                Toast.makeText(this@MainActivity, "Данные профиля сохранены.", Toast.LENGTH_SHORT).show()
+                            }
                         } catch (error: Exception) {
-                            Toast.makeText(this@MainActivity, "Сохранено на телефоне. Ошибка синхронизации: " + (error.message ?: "Supabase"), Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@MainActivity, "Не удалось сохранить профиль: " + (error.message ?: "Supabase"), Toast.LENGTH_LONG).show()
                         }
                     }
                 }.show()
