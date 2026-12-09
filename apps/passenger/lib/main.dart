@@ -1500,6 +1500,7 @@ out center tags;
 
   Future<void> _loadActiveDriverDetails(BakeOrderRequest order) async {
     if (!{
+      BakeOrderStatus.reserved,
       BakeOrderStatus.accepted,
       BakeOrderStatus.driverArriving,
       BakeOrderStatus.arrived,
@@ -3127,7 +3128,7 @@ out center tags;
           Map<String,Object?>.from(jsonDecode(cachedRaw) as Map),
         );
         if(cached.service==BakeServiceType.intercity&&{
-          BakeOrderStatus.searching,BakeOrderStatus.accepted,
+          BakeOrderStatus.searching,BakeOrderStatus.reserved,BakeOrderStatus.accepted,
           BakeOrderStatus.driverArriving,BakeOrderStatus.arrived,
           BakeOrderStatus.inProgress,
         }.contains(cached.status))cachedIntercityOrder=cached;
@@ -3156,7 +3157,7 @@ out center tags;
             .select()
             .eq('passenger_id', userId)
             .inFilter('status', [
-              'new', 'searching', 'pending', 'accepted', 'driverArriving',
+              'new', 'searching', 'pending', 'reserved', 'accepted', 'driverArriving',
               'arrived', 'inProgress', 'in_progress',
             ])
             .order('created_at', ascending: false)
@@ -3668,13 +3669,19 @@ out center tags;
           )),
           const SizedBox(height: 18),
           Text(
-            order.status == BakeOrderStatus.searching
-                ? passengerText(context, 'Ищем ближайшего водителя...', 'Жақын жүргізушіні іздеп жатырмыз...')
-                : _activeOrderStatusTitle(context, order.status),
+            order.service == BakeServiceType.intercity &&
+                    {BakeOrderStatus.reserved, BakeOrderStatus.accepted}.contains(order.status)
+                ? 'Водитель принял заказ! Можете позвонить водителю'
+                : order.status == BakeOrderStatus.searching
+                    ? passengerText(context, 'Ищем ближайшего водителя...', 'Жақын жүргізушіні іздеп жатырмыз...')
+                    : _activeOrderStatusTitle(context, order.status),
             style: TextStyle(
               fontSize: order.status == BakeOrderStatus.arrived ? 23 : 20,
               fontWeight: FontWeight.w900,
-              color: order.status == BakeOrderStatus.arrived ? const Color(0xFF16834A) : const Color(0xFF172B3A),
+              color: order.status == BakeOrderStatus.arrived ||
+                      (order.service == BakeServiceType.intercity &&
+                       {BakeOrderStatus.reserved, BakeOrderStatus.accepted}.contains(order.status))
+                  ? const Color(0xFF16834A) : const Color(0xFF172B3A),
             ),
           ),
           if (order.status == BakeOrderStatus.arrived) ...[
@@ -3714,7 +3721,8 @@ out center tags;
           const SizedBox(height: 5),
           Text('${passengerText(context, 'Стоимость:', 'Бағасы:')} ${order.priceKzt} ₸',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-          if (order.status == BakeOrderStatus.accepted ||
+          if ((order.service == BakeServiceType.intercity && order.status == BakeOrderStatus.reserved) ||
+              order.status == BakeOrderStatus.accepted ||
               order.status == BakeOrderStatus.driverArriving ||
               order.status == BakeOrderStatus.arrived ||
               order.status == BakeOrderStatus.inProgress) ...[
@@ -3727,90 +3735,51 @@ out center tags;
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(driverName.isEmpty ? passengerText(context, 'Данные водителя', 'Жүргізуші туралы мәлімет') : driverName,
-                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
-                  if (_loadingDriverDetails && _activeDriverDetails == null)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 6),
-                      child: LinearProgressIndicator(minHeight: 2),
-                    ),
-                  if (vehicleMake.isNotEmpty || vehicleColor.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text([vehicleMake, vehicleColor].where((v) => v.isNotEmpty).join(' • ')),
-                    ),
-                  if (vehiclePlate.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text('${passengerText(context, 'Госномер:', 'Мемлекеттік нөмір:')} $vehiclePlate',
-                          style: const TextStyle(fontWeight: FontWeight.w800)),
-                    ),
-                  const SizedBox(height: 9),
-                  Row(children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 48,
-                        child: OutlinedButton.icon(
-                          onPressed: driverPhone.isEmpty ? null : () => _callDriver(driverPhone),
-                          icon: const Icon(Icons.call_rounded, size: 18),
-                          label: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              passengerText(context, 'Позвонить', 'Қоңырау шалу'),
-                              maxLines: 1,
-                              softWrap: false,
-                            ),
-                          ),
+              child: order.service == BakeServiceType.intercity
+                  ? SizedBox(
+                      width: double.infinity,
+                      height: 54,
+                      child: FilledButton.icon(
+                        onPressed: driverPhone.isEmpty ? null : () => _callDriver(driverPhone),
+                        icon: const Icon(Icons.call_rounded, size: 21),
+                        label: const Text('Позвонить водителю', maxLines: 1, softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF168B50),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: SizedBox(
-                        height: 48,
-                        child: FilledButton.icon(
-                        onPressed: () => _openOrderChat(order),
-                        icon: Stack(clipBehavior: Clip.none, children: [
-                          const Icon(Icons.chat_bubble_outline_rounded, size: 18),
-                          if (_unreadDriverMessages > 0)
-                            Positioned(
-                              right: -11,
-                              top: -9,
-                              child: Container(
-                                constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFFE53935),
-                                  shape: BoxShape.circle,
-                                ),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  _unreadDriverMessages > 99 ? '99+' : '$_unreadDriverMessages',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                              ),
-                            ),
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(driverName.isEmpty ? passengerText(context, 'Данные водителя', 'Жүргізуші туралы мәлімет') : driverName,
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                        if (_loadingDriverDetails && _activeDriverDetails == null)
+                          const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator(minHeight: 2)),
+                        if (vehicleMake.isNotEmpty || vehicleColor.isNotEmpty)
+                          Padding(padding: const EdgeInsets.only(top: 4),
+                            child: Text([vehicleMake, vehicleColor].where((v) => v.isNotEmpty).join(' • '))),
+                        if (vehiclePlate.isNotEmpty)
+                          Padding(padding: const EdgeInsets.only(top: 2),
+                            child: Text('${passengerText(context, 'Госномер:', 'Мемлекеттік нөмір:')} $vehiclePlate',
+                                style: const TextStyle(fontWeight: FontWeight.w800))),
+                        const SizedBox(height: 9),
+                        Row(children: [
+                          Expanded(child: OutlinedButton.icon(
+                            onPressed: driverPhone.isEmpty ? null : () => _callDriver(driverPhone),
+                            icon: const Icon(Icons.call_rounded, size: 18),
+                            label: Text(passengerText(context, 'Позвонить', 'Қоңырау шалу')))),
+                          const SizedBox(width: 8),
+                          Expanded(child: FilledButton.icon(
+                            onPressed: () => _openOrderChat(order),
+                            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+                            label: Text(passengerText(context, 'Чат', 'Чат')))),
                         ]),
-                        label: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            passengerText(context, 'Чат', 'Чат'),
-                            maxLines: 1,
-                            softWrap: false,
-                          ),
-                        ),
-                      ),
-                      ),
+                      ],
                     ),
-                  ]),
-                ],
               ),
             ),
           ],
