@@ -2070,6 +2070,9 @@ class _IntercityPageState extends State<IntercityPage> {
                         ),
                         child: const Text(
                           'Условия поездки с попутчиками: выезд осуществляется при наборе минимум 3 пассажиров. Ожидание сбора группы — до 1 часа',
+                          maxLines: null,
+                          softWrap: true,
+                          overflow: TextOverflow.visible,
                           style: TextStyle(fontSize: 12, height: 1.35, color: _ink),
                         ),
                       ),
@@ -2237,6 +2240,9 @@ class _IntercityPageState extends State<IntercityPage> {
                       ),
                       child: const Text(
                         'Условия поездки с попутчиками: выезд осуществляется при наборе минимум 3 пассажиров. Ожидание сбора группы — до 1 часа',
+                        maxLines: null,
+                        softWrap: true,
+                        overflow: TextOverflow.visible,
                         style: TextStyle(fontSize: 12, height: 1.35, color: _ink),
                       ),
                     ),
