@@ -101,6 +101,8 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
           .select()
           .eq('driver_id', userId)
           .inFilter('status', ['reserved', 'accepted', 'driverArriving', 'arrived', 'inProgress'])
+          .order('created_at', ascending: false)
+          .limit(1)
           .maybeSingle();
       return row == null ? null : _fromRow(row);
     } on PostgrestException catch (error) {
