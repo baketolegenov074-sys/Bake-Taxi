@@ -23,6 +23,11 @@ abstract interface class BakeOrderRepository {
 
   Future<BakeOrderRequest> acceptOrder({required String orderId});
 
+  Future<BakeOrderRequest> cancelDriverOrder({
+    required String orderId,
+    required bool intercityReservation,
+  });
+
   Future<BakeOrderRequest> boostOrder({required String orderId, int amountKzt = 250});
 
   Future<BakeOrderRequest> updateOrderStatus({
@@ -228,6 +233,16 @@ class DevBakeApiRepository implements BakeOrderRepository {
       ),
     );
     return _orderFromApi(json);
+  }
+
+  @override
+  Future<BakeOrderRequest> cancelDriverOrder({
+    required String orderId,
+    required bool intercityReservation,
+  }) async {
+    throw const BakeApiException(
+      'Отмена заказа доступна через Supabase.',
+    );
   }
 
   @override
