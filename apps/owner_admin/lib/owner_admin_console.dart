@@ -447,8 +447,6 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
             decoration:const InputDecoration(labelText:'Категория'),
             items:const [
               DropdownMenuItem(value:'passenger',child:Text('Легковой автомобиль')),
-              DropdownMenuItem(value:'cargo',child:Text('Грузовой автомобиль')),
-              DropdownMenuItem(value:'moped',child:Text('Мопед / мотоцикл')),
               DropdownMenuItem(value:'tow_truck',child:Text('Эвакуатор')),
             ],
             onChanged:(value)=>setDialogState((){
