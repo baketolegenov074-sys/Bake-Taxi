@@ -370,10 +370,8 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
     } finally {if(mounted)setState(()=>loading=false);}
   }
 
-  Future<String> signedPhoto(String path) async {
-    if(path.isEmpty)return null;
-    return db.storage.from('driver-docs').createSignedUrl(path,3600);
-  }
+  Future<String> signedPhoto(String path) =>
+      db.storage.from('driver-docs').createSignedUrl(path,3600);
 
   Widget photo(String label,String path) {
     if(path.isEmpty)return const SizedBox.shrink();
