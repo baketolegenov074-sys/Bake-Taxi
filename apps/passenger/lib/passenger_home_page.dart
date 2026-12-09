@@ -1886,10 +1886,12 @@ class _IntercityPageState extends State<IntercityPage> {
     final basePrice = salon
         ? (_route?['full_salon_price_kzt'] as num?)?.toInt()
         : (_route?['seat_price_kzt'] as num?)?.toInt();
-    final formatAvailable = salon
-        ? _salonFormatActive(_route)
-        : _sharedFormatActive(_route);
-    final shownPrice = !formatAvailable || basePrice == null || basePrice <= 0
+    final destinationChosen = (_selectedRouteToCity ??
+        _canonicalRouteCity(_toCity.text) ?? '').trim().isNotEmpty;
+    final formatAvailable = !destinationChosen ||
+        (salon ? _salonFormatActive(_route) : _sharedFormatActive(_route));
+    final shownPrice = !destinationChosen || !formatAvailable ||
+            basePrice == null || basePrice <= 0
         ? '—'
         : '${salon ? basePrice : basePrice * _seats} ₸';
     return Expanded(
@@ -1915,11 +1917,12 @@ class _IntercityPageState extends State<IntercityPage> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(child: Text(
-                !formatAvailable
+                destinationChosen && !formatAvailable
                     ? 'Скоро подключится'
                     : salon ? 'Весь салон' : 'С попутчиками',
-                maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900,
+                maxLines: 1, softWrap: false, overflow: TextOverflow.visible,
+                style: TextStyle(fontSize: salon ? 13 : 12,
+                  letterSpacing: -.25, fontWeight: FontWeight.w900,
                   color: formatAvailable ? _ink : const Color(0xFF9299A2)),
               )),
               if (formatAvailable)
@@ -1930,14 +1933,15 @@ class _IntercityPageState extends State<IntercityPage> {
             Text(shownPrice, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: _ink)),
             const Spacer(),
             if (salon)
-              const Text('Только ваша компания', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: _muted)),
-            Row(children: [
-              const Text('Мест:', style: TextStyle(fontSize: 11, color: _muted, fontWeight: FontWeight.w700)),
-              const SizedBox(width: 4),
-              _seatButton(Icons.remove, formatAvailable && !salon && _seats > 1 ? () => setState(() => _seats--) : null),
-              Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text('$_seats', style: const TextStyle(fontWeight: FontWeight.w900))),
-              _seatButton(Icons.add, formatAvailable && !salon && _seats < 4 ? () => setState(() => _seats++) : null),
-            ]),
+              const Text('Только ваша компания', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: _muted))
+            else
+              Row(children: [
+                const Text('Мест:', style: TextStyle(fontSize: 11, color: _muted, fontWeight: FontWeight.w700)),
+                const SizedBox(width: 4),
+                _seatButton(Icons.remove, formatAvailable && _seats > 1 ? () => setState(() => _seats--) : null),
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text('$_seats', style: const TextStyle(fontWeight: FontWeight.w900))),
+                _seatButton(Icons.add, formatAvailable && _seats < 4 ? () => setState(() => _seats++) : null),
+              ]),
           ]),
         ),
       ),
