@@ -111,6 +111,8 @@ Future<bool> ensurePassengerPhoneVerified(BuildContext context) async {
               child: const Text('Позже')),
             if (!requested) FilledButton(onPressed: busy ? null : requestCode,
               child: Text(busy ? 'Запрос…' : 'Получить код в WhatsApp')),
+            if (requested) TextButton(onPressed: busy ? null : requestCode,
+              child: const Text('Отправить код повторно')),
             if (requested) FilledButton(onPressed: busy ? null : verifyCode,
               child: Text(busy ? 'Проверка…' : 'Подтвердить')),
           ],
