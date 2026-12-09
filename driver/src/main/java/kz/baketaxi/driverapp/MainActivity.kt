@@ -149,6 +149,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         "car_photo_url" to "Автомобиль с государственным номером"
     )
     private val documentPaths = mutableMapOf<String,String>()
+    private val vehicleApplicationPhotoSlots = linkedSetOf<String>()
+    private val vehicleApplicationDocumentButtons = mutableMapOf<String, Button>()
     private val profileDocumentButtons = mutableMapOf<String, Button>()
     private var profileDocumentStatus: TextView? = null
     private var profileDocumentSubmitButton: Button? = null
@@ -1334,6 +1336,8 @@ class MainActivity : ComponentActivity(), LocationListener {
                         val remotePath = repository.uploadDriverDocument(slot.removeSuffix("_url"), bytes, mime)
                         documentPaths[slot] = remotePath
                         prefs.edit().putString("driver_doc_" + slot, remotePath).apply()
+                        vehicleApplicationPhotoSlots.add(slot)
+                        updateVehicleApplicationDocumentControls()
                         updateProfileDocumentControls()
                         Toast.makeText(this@MainActivity, "Фото загружено: " + (documentSlots[slot] ?: slot), Toast.LENGTH_SHORT).show()
                         if (pickerWasFromDialog) {
@@ -4314,6 +4318,13 @@ class MainActivity : ComponentActivity(), LocationListener {
         else -> "Добавьте удостоверение, техпаспорт и фото автомобиля с госномером."
     }
 
+    private fun updateVehicleApplicationDocumentControls() {
+        for ((key, label) in documentSlots) {
+            vehicleApplicationDocumentButtons[key]?.text =
+                (if (key in vehicleApplicationPhotoSlots) "✓ " else "＋ ") + label
+        }
+    }
+
     private fun updateProfileDocumentControls() {
         for ((key, label) in documentSlots) {
             val hasPhoto = !documentPaths[key].isNullOrBlank() ||
@@ -4569,6 +4580,8 @@ class MainActivity : ComponentActivity(), LocationListener {
             } catch (_: Exception) {
                 repository.localDriverProfile()
             }
+            vehicleApplicationPhotoSlots.clear()
+            vehicleApplicationDocumentButtons.clear()
             fun field(hintText: String, value: String): EditText = EditText(this@MainActivity).apply {
                 hint = hintText
                 setSingleLine(true)
@@ -4584,14 +4597,15 @@ class MainActivity : ComponentActivity(), LocationListener {
             val make = field("Марка и модель автомобиля", value("vehicle_make"))
             val color = field("Цвет автомобиля", value("vehicle_color"))
             val plate = field("Госномер автомобиля", value("vehicle_plate"))
-            val year = field("Год выпуска (например, 2018)", value("vehicle_year").takeUnless { it == "0" } ?: "")
+            val year = field("Год выпуска (например, 2018)", value("vehicle_year").takeUnless { it == "0" } ?: "").apply {
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                filters = arrayOf(android.text.InputFilter.LengthFilter(4))
+            }
+            val categories = listOf("Легковой автомобиль", "Грузовой автомобиль", "Мопед / мотоцикл", "Эвакуатор")
+            val categoryCodes = listOf("passenger", "cargo", "moped", "tow_truck")
             val category = Spinner(this@MainActivity).apply {
-                adapter = ArrayAdapter(
-                    this@MainActivity,
-                    android.R.layout.simple_spinner_dropdown_item,
-                    listOf("Легковой автомобиль", "Эвакуатор")
-                )
-                setSelection(if (value("vehicle_category") == "tow_truck") 1 else 0)
+                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, categories)
+                setSelection(categoryCodes.indexOf(value("vehicle_category")).takeIf { it >= 0 } ?: 0)
             }
             val content = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -4610,29 +4624,57 @@ class MainActivity : ComponentActivity(), LocationListener {
                     setTextColor(muted)
                 })
                 addView(category)
+                addView(TextView(this@MainActivity).apply {
+                    text = "Фотографии нового автомобиля"
+                    textSize = 13f
+                    setTextColor(muted)
+                    setPadding(0, dp(14), 0, dp(4))
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = "Загрузите все три фото прямо здесь. Старый автомобиль останется активным до одобрения владельца."
+                    textSize = 12f
+                    setTextColor(muted)
+                })
+                for ((key, label) in documentSlots) {
+                    val photoButton = Button(this@MainActivity).apply {
+                        isAllCaps = false
+                        setOnClickListener { openDriverDocumentPicker(key, label) }
+                    }
+                    vehicleApplicationDocumentButtons[key] = photoButton
+                    addView(photoButton)
+                }
+                updateVehicleApplicationDocumentControls()
             }
-            AlertDialog.Builder(this@MainActivity)
+            val dialog = AlertDialog.Builder(this@MainActivity)
                 .setTitle("Профиль и автомобиль")
                 .setMessage("Изменение автомобиля отправляется владельцу на одобрение. До решения активная машина не заменяется.")
-                .setView(content)
+                .setView(android.widget.ScrollView(this@MainActivity).apply { addView(content) })
                 .setNegativeButton("ОТМЕНА", null)
-                .setPositiveButton("СОХРАНИТЬ И ПЕРЕДАТЬ НА ПРОВЕРКУ") { _, _ ->
+                .setPositiveButton("СОХРАНИТЬ И ПЕРЕДАТЬ НА ПРОВЕРКУ", null)
+                .create()
+            dialog.setOnShowListener {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                     val profileName = name.text.toString()
                     val profilePhone = phone.text.toString()
                     val newMake = make.text.toString().trim()
                     val newColor = color.text.toString().trim()
                     val newPlate = plate.text.toString().trim()
-                    val newYear = year.text.toString().trim().toIntOrNull()
-                    val newCategory = if (category.selectedItemPosition == 1) "tow_truck" else "passenger"
+                    val yearText = year.text.toString().trim()
+                    val newYear = yearText.toIntOrNull()
+                    val newCategory = categoryCodes.getOrElse(category.selectedItemPosition) { "passenger" }
                     val changedVehicle = newMake != value("vehicle_make") ||
                         newColor != value("vehicle_color") ||
                         newPlate != value("vehicle_plate") ||
-                        newYear?.toString().orEmpty() != value("vehicle_year").takeUnless { it == "0" }.orEmpty() ||
+                        yearText != value("vehicle_year").takeUnless { it == "0" }.orEmpty() ||
                         newCategory != value("vehicle_category").ifBlank { "passenger" }
                     if (changedVehicle && (newMake.isBlank() || newColor.isBlank() || newPlate.isBlank() ||
-                        newYear == null || newYear !in 1900..2100)) {
-                        Toast.makeText(this@MainActivity, "Заполните марку, цвет, госномер и корректный год выпуска.", Toast.LENGTH_LONG).show()
-                        return@setPositiveButton
+                        yearText.length != 4 || newYear == null || newYear !in 1900..2100)) {
+                        Toast.makeText(this@MainActivity, "Укажите марку, цвет, госномер и год из четырёх цифр (1900–2100).", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    if (changedVehicle && !documentSlots.keys.all { it in vehicleApplicationPhotoSlots && !documentPaths[it].isNullOrBlank() }) {
+                        Toast.makeText(this@MainActivity, "Загрузите в этой форме все три фотографии нового автомобиля.", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
                     }
                     val oldMake = value("vehicle_make")
                     val oldColor = value("vehicle_color")
@@ -4642,21 +4684,26 @@ class MainActivity : ComponentActivity(), LocationListener {
                         try {
                             repository.saveDriverProfile(profileName, profilePhone, oldMake, oldColor, oldPlate)
                             if (changedVehicle) {
-                                pendingVehicleApplicationDraft = JSONObject()
-                                    .put("vehicle_make", newMake)
-                                    .put("vehicle_color", newColor)
-                                    .put("vehicle_plate", newPlate)
-                                    .put("vehicle_year", newYear)
-                                    .put("vehicle_category", newCategory)
-                                showDriverDocumentsDialog()
+                                val payload = JSONObject()
+                                for (key in documentSlots.keys) payload.put(key, documentPaths[key])
+                                repository.submitVehicleApplication(newMake, newColor, newPlate, newYear!!, newCategory, payload)
+                                online = false
+                                presenceSynced = false
+                                prefs.edit().putBoolean("online", false).apply()
+                                updateTripChrome()
+                                dialog.dismiss()
+                                Toast.makeText(this@MainActivity, "Заявка с тремя фото отправлена владельцу. Старый автомобиль останется активным до одобрения.", Toast.LENGTH_LONG).show()
                             } else {
+                                dialog.dismiss()
                                 Toast.makeText(this@MainActivity, "Данные профиля сохранены.", Toast.LENGTH_SHORT).show()
                             }
                         } catch (error: Exception) {
-                            Toast.makeText(this@MainActivity, "Не удалось сохранить профиль: " + (error.message ?: "Supabase"), Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@MainActivity, "Не удалось сохранить: " + (error.message ?: "Supabase"), Toast.LENGTH_LONG).show()
                         }
                     }
-                }.show()
+                }
+            }
+            dialog.show()
         }
     }
 
