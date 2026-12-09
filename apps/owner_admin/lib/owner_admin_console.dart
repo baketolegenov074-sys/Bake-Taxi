@@ -413,13 +413,18 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
 
     String category=(app['vehicle_category']??'passenger').toString();
     final selected=<String>{
-      ...tariffs.where((t)=>t['id']!='tow_truck').map((t)=>(t['id']??'').toString()),
+      if(tariffs.any((t)=>t['id']=='econom')) 'econom',
     };
+    if(category=='tow_truck'&&tariffs.any((t)=>t['id']=='tow_truck')) {
+      selected
+        ..clear()
+        ..add('tow_truck');
+    }
     final confirmed=await showDialog<bool>(context:context,builder:(dialogContext)=>StatefulBuilder(
       builder:(dialogContext,setDialogState)=>AlertDialog(
         title:const Text('Одобрение автомобиля'),
         content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text('\${app['vehicle_make']} · \${app['vehicle_year']} г. · \${app['vehicle_plate']}'),
+          Text('${app['vehicle_make']} · ${app['vehicle_year']} г. · ${app['vehicle_plate']}'),
           const SizedBox(height:12),
           DropdownButtonFormField<String>(
             value:category,
@@ -447,7 +452,7 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
             return CheckboxListTile(
               dense:true,contentPadding:EdgeInsets.zero,
               title:Text((t['title']??id).toString()),
-              subtitle:Text('Минимальный год: \${t['min_vehicle_year']}'),
+              subtitle:Text('Минимальный год: ${t['min_vehicle_year']}'),
               value:selected.contains(id),
               onChanged:(checked)=>setDialogState((){
                 if(checked==true)selected.add(id);else selected.remove(id);
@@ -477,7 +482,7 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
 
   Widget applicationCard(Map<String,dynamic> app) {
     final pending=app['status']=='pending';
-    final current='\${app['current_vehicle_make']??'—'} \${app['current_vehicle_year']??''} · \${app['current_vehicle_plate']??'—'}';
+    final current='${app['current_vehicle_make']??'—'} ${app['current_vehicle_year']??''} · ${app['current_vehicle_plate']??'—'}';
     return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
@@ -487,12 +492,12 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
         Text((app['driver_phone']??'Телефон не указан').toString()),
         const Divider(height:20),
         Text('Заявленный автомобиль',style:const TextStyle(fontWeight:FontWeight.w800)),
-        Text('\${app['vehicle_make']} · \${app['vehicle_color']} · \${app['vehicle_plate']}'),
-        Text('Год: \${app['vehicle_year']} · Категория: \${app['vehicle_category']=='tow_truck'?'Эвакуатор':'Легковой'}'),
+        Text('${app['vehicle_make']} · ${app['vehicle_color']} · ${app['vehicle_plate']}'),
+        Text('Год: ${app['vehicle_year']} · Категория: ${app['vehicle_category']=='tow_truck'?'Эвакуатор':'Легковой'}'),
         if((app['current_vehicle_make']??'').toString().isNotEmpty)
           Padding(padding:const EdgeInsets.only(top:6),child:Text('Сейчас активен: $current',style:const TextStyle(color:muted))),
         if((app['rejection_reason']??'').toString().isNotEmpty)
-          Padding(padding:const EdgeInsets.only(top:6),child:Text('Причина: \${app['rejection_reason']}',style:const TextStyle(color:Colors.red))),
+          Padding(padding:const EdgeInsets.only(top:6),child:Text('Причина: ${app['rejection_reason']}',style:const TextStyle(color:Colors.red))),
         const SizedBox(height:12),
         photo('Водительское удостоверение',(app['driver_license_front_url']??'').toString()),
         photo('Техпаспорт автомобиля',(app['car_reg_front_url']??'').toString()),
@@ -510,7 +515,7 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
     return RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
       head('Контроль автомобилей','Каждая новая машина проходит вашу проверку до допуска к тарифам.'),
       Wrap(spacing:6,children:['На проверке','Все','Одобрено','Отклонено'].map((x)=>ChoiceChip(
-        label:Text('$x${x=='На проверке'?' · \${rows.where((r)=>r['status']=='pending').length}':''}'),
+        label:Text('$x${x=='На проверке'?' · ${rows.where((r)=>r['status']=='pending').length}':''}'),
         selected:filter==x,onSelected:(_)=>setState(()=>filter=x))).toList()),
       if(loading)const LinearProgressIndicator(),
       if(visible.isEmpty&&!loading)const Padding(padding:EdgeInsets.all(24),child:Center(child:Text('Заявок в этом разделе нет.'))),
