@@ -437,22 +437,6 @@ class NativeSupabaseRepository(private val context: Context) {
 
     suspend fun joinIntercityCarpool(orderId: String): JSONObject =
         rpc("taxi_driver_join_intercity_carpool", JSONObject().put("p_order_id", orderId))
-
-    suspend fun myIntercityOrders(): JSONArray = withContext(Dispatchers.IO) {
-        val id = ensureAnonymousSession()
-        val path = "/rest/v1/taxi_orders?driver_id=eq.$id&service=eq.intercity&status=in.(reserved,accepted,driverArriving,arrived,inProgress)&select=*&order=scheduled_at.asc.nullslast,created_at.desc&limit=100"
-        JSONArray(execute(authRequest(path).get().build()))
-    }
-
-    suspend fun reserveIntercityOrder(orderId: String): JSONObject = rpc(
-        "taxi_driver_reserve_intercity_order", JSONObject().put("p_order_id", orderId)
-    )
-
-    suspend fun startIntercityOrder(orderId: String): JSONObject = rpc(
-        "taxi_driver_start_intercity_order", JSONObject().put("p_order_id", orderId)
-    )
-
-    suspend fun joinIntercityCarpool(orderId: String): JSONObject = rpc(
         "taxi_driver_join_intercity_carpool", JSONObject().put("p_order_id", orderId)
     )
     suspend fun skipExclusiveOrder(orderId: String) {
