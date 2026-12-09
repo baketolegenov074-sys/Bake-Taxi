@@ -439,8 +439,8 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
               if(category=='tow_truck') {
                 selected.clear();
                 if(tariffs.any((t)=>t['id']=='tow_truck'))selected.add('tow_truck');
-              } else if(selected.isEmpty) {
-                selected.addAll(tariffs.where((t)=>t['id']!='tow_truck').map((t)=>(t['id']??'').toString()));
+              } else if(selected.isEmpty && tariffs.any((t)=>t['id']=='econom')) {
+                selected.add('econom');
               }
             }),
           ),
