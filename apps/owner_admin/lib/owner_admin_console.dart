@@ -209,6 +209,14 @@ Future<void>block(Map d,bool allowed)async{
   try{await db.rpc('taxi_owner_set_access',params:{'p_pin':pin,'p_target_role':'driver','p_target_id':d['user_id'],'p_allowed':allowed,'p_reason':reason??'Решение администрации'});await load();}
   catch(e){if(mounted)sayOwnerError(context,e);}
 }
+Future<void>deleteDriver(Map d)async{
+  if(await confirmOwnerDelete(context,'Удалить профиль водителя? Заказы и финансовая история сохранятся.')!=true)return;
+  try{
+    await db.rpc('taxi_owner_delete_driver',params:{'p_id':d['user_id']});
+    await load();
+    if(mounted)say(context,'Профиль водителя удалён');
+  }catch(e){if(mounted)sayOwnerError(context,e,action:'Удаление водителя');}
+}
 Future<void>takeOffline(Map d)async{
   final pin=await askOwnerPin(context);if(pin==null)return;
   try{await db.rpc('taxi_owner_take_driver_offline',params:{'p_pin':pin,'p_driver_id':d['user_id']});await load();}
@@ -266,6 +274,7 @@ Widget driverCard(Map d){
       TextButton(onPressed:()=>block(d,false),child:const Text('Закрыть доступ')),
       TextButton(onPressed:()=>block(d,true),child:const Text('Открыть доступ')),
       TextButton(onPressed:()=>takeOffline(d),child:const Text('Снять с линии')),
+      TextButton.icon(onPressed:()=>deleteDriver(d),icon:const Icon(Icons.delete_outline,color:Colors.red),label:const Text('Удалить профиль')),
     ]),
   ])));
 }
