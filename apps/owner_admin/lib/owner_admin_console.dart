@@ -438,9 +438,13 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
     String category=(app['vehicle_category']??'passenger').toString();
     bool eligibleForCategory(Map<String,dynamic> tariff,String vehicleCategory) {
       final id=(tariff['id']??'').toString();
-      return vehicleCategory=='tow_truck'
-        ? id=='tow_truck'
-        : id!='tow_truck'&&id!='moped_courier'&&id!='mobile_tire';
+      return switch(vehicleCategory) {
+        'tow_truck' => id=='tow_truck',
+        'moped' => id=='moped_courier'||id=='delivery',
+        'cargo' => id=='freight'||id=='delivery',
+        'minivan' => id=='minivan'||id=='delivery'||id=='intercity',
+        _ => id=='econom'||id=='comfort'||id=='comfort_plus'||id=='sober_driver'||id=='delivery'||id=='intercity',
+      };
     }
     final selected=<String>{
       ...tariffs.where((t)=>eligibleForCategory(t,category)).map((t)=>(t['id']??'').toString()),
@@ -456,6 +460,9 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
             decoration:const InputDecoration(labelText:'Категория'),
             items:const [
               DropdownMenuItem(value:'passenger',child:Text('Легковой автомобиль')),
+              DropdownMenuItem(value:'minivan',child:Text('Минивэн')),
+              DropdownMenuItem(value:'cargo',child:Text('Грузовой автомобиль')),
+              DropdownMenuItem(value:'moped',child:Text('Мопед / мотокурьер')),
               DropdownMenuItem(value:'tow_truck',child:Text('Эвакуатор')),
             ],
             onChanged:(value)=>setDialogState((){
@@ -469,7 +476,7 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
           const SizedBox(height:12),
           const Text('Разрешённые тарифы',style:TextStyle(fontWeight:FontWeight.w800)),
           if(tariffs.isEmpty)const Padding(padding:EdgeInsets.all(8),child:Text('Нет включённых тарифов, подходящих по году выпуска.')),
-          ...tariffs.where((t)=>category=='tow_truck'?t['id']=='tow_truck':t['id']!='tow_truck').map((t){
+          ...tariffs.where((t)=>eligibleForCategory(t,category)).map((t){
             final id=(t['id']??'').toString();
             return CheckboxListTile(
               dense:true,contentPadding:EdgeInsets.zero,
