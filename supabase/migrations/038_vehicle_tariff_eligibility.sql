@@ -219,7 +219,7 @@ $function$;
 
 DROP TRIGGER IF EXISTS taxi_order_guard_driver_tariff_eligibility ON public.taxi_orders;
 CREATE TRIGGER taxi_order_guard_driver_tariff_eligibility
-BEFORE INSERT OR UPDATE ON public.taxi_orders
+BEFORE UPDATE ON public.taxi_orders
 FOR EACH ROW
 EXECUTE FUNCTION public.taxi_order_guard_driver_tariff_eligibility();
 
@@ -279,6 +279,7 @@ BEGIN
   END IF;
 
   IF p_driver_id IS NULL
+     OR p_vehicle_category IS NULL
      OR p_vehicle_category NOT IN ('passenger', 'tow_truck')
      OR p_allowed_tariffs IS NULL
      OR array_position(p_allowed_tariffs, NULL) IS NOT NULL
