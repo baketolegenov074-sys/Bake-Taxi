@@ -114,7 +114,7 @@ $function$;
 
 DROP TRIGGER IF EXISTS taxi_driver_guard_online_verification ON public.taxi_drivers;
 CREATE TRIGGER taxi_driver_guard_online_verification
-BEFORE INSERT OR UPDATE ON public.taxi_drivers
+BEFORE INSERT OR UPDATE OF is_online, verification_status, approval_status, is_blocked, vehicle_category, vehicle_year, allowed_tariffs ON public.taxi_drivers
 FOR EACH ROW
 EXECUTE FUNCTION public.taxi_driver_guard_online_verification();
 
@@ -141,7 +141,7 @@ BEGIN
      AND NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id
      AND NOT (
        OLD.status IN ('searching', 'reserved')
-       AND NEW.status IN ('accepted', 'reserved')
+       AND NEW.status = 'accepted'
      ) THEN
     RETURN NEW;
   END IF;
@@ -219,7 +219,7 @@ $function$;
 
 DROP TRIGGER IF EXISTS taxi_order_guard_driver_tariff_eligibility ON public.taxi_orders;
 CREATE TRIGGER taxi_order_guard_driver_tariff_eligibility
-BEFORE UPDATE ON public.taxi_orders
+BEFORE UPDATE OF driver_id, status ON public.taxi_orders
 FOR EACH ROW
 EXECUTE FUNCTION public.taxi_order_guard_driver_tariff_eligibility();
 
