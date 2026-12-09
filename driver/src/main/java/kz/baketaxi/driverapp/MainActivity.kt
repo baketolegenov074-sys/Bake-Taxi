@@ -3831,6 +3831,10 @@ class MainActivity : ComponentActivity(), LocationListener {
         // A driver's active tariff selection must not hide an open city order.
         val service = order.optString("service")
         if (service !in activeServices) return false
+        // City orders must remain visible to every online driver subscribed to cityTaxi.
+        // Personal search modes (home/work/my_area/intercity) apply only to special
+        // search flows and must never hide ordinary city dispatch orders.
+        if (service == "cityTaxi") return true
         val mode = prefs.getString("search_mode", "") ?: ""
         if (mode.isBlank()) return true
         val pickup = orderCoordinates(order, "pickup", "pickup") ?: return false
