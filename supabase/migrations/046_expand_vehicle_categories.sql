@@ -119,7 +119,13 @@ BEGIN
   WHEN 'parcel' THEN CASE WHEN v_class LIKE '%мопед%' OR v_class LIKE '%moped%' THEN 'moped_courier' ELSE 'delivery' END
   WHEN 'freight' THEN 'freight' WHEN 'towTruck' THEN 'tow_truck' WHEN 'mobileTire' THEN 'mobile_tire' ELSE NULL END;
  IF v_tariff IS NULL THEN RETURN NEW; END IF;
- IF NOT(v_tariff=ANY(v_allowed)) OR NOT (\n  (v_category='passenger' AND v_tariff IN ('econom','comfort','comfort_plus','sober_driver','delivery','intercity','mobile_tire')) OR\n  (v_category='minivan' AND v_tariff IN ('minivan','delivery','intercity')) OR\n  (v_category='cargo' AND v_tariff IN ('freight','delivery')) OR\n  (v_category='moped' AND v_tariff IN ('moped_courier','delivery')) OR\n  (v_category='tow_truck' AND v_tariff='tow_truck')\n ) OR v_year IS NULL OR NOT EXISTS(
+ IF NOT(v_tariff=ANY(v_allowed)) OR NOT (
+  (v_category='passenger' AND v_tariff IN ('econom','comfort','comfort_plus','sober_driver','delivery','intercity','mobile_tire')) OR
+  (v_category='minivan' AND v_tariff IN ('minivan','delivery','intercity')) OR
+  (v_category='cargo' AND v_tariff IN ('freight','delivery')) OR
+  (v_category='moped' AND v_tariff IN ('moped_courier','delivery')) OR
+  (v_category='tow_truck' AND v_tariff='tow_truck')
+ ) OR v_year IS NULL OR NOT EXISTS(
   SELECT 1 FROM public.taxi_service_tariffs t WHERE t.id=v_tariff AND t.is_enabled AND v_year>=t.min_vehicle_year
  ) THEN RAISE EXCEPTION 'Тип транспорта или год выпуска не допускает тариф %',v_tariff USING errcode='42501'; END IF;
  RETURN NEW;
