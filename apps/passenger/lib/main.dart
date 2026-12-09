@@ -3149,7 +3149,7 @@ out center tags;
                           child: Text('${passengerText(historyContext, 'История поездок', 'Сапарлар тарихы')} (${completedHistory.length})'),
                         ),
                         TextButton.icon(
-                          onPressed: completedHistory.isEmpty ? null : clearPassengerHistory,
+                          onPressed: passengerHistory.isEmpty ? null : clearPassengerHistory,
                           icon: const Icon(Icons.delete_sweep_outlined, size: 18),
                           label: Text(passengerText(historyContext, 'Очистить историю', 'Тарихты тазалау')),
                         ),
