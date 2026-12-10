@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'owner_admin_documents.dart';
+import 'driver_ui_builder_page.dart';
 final db=Supabase.instance.client;
 const ink=Color(0xFF172B3A),muted=Color(0xFF718096),yellow=Color(0xFFFFC928),center=LatLng(42.3417,69.5901);
 String cash(dynamic x)=>((x as num?)?.round()??0).toString()+' ₸';
@@ -151,6 +152,7 @@ class _OwnerQuickTilesState extends State<OwnerQuickTiles>{
       (title:'Пассажиры',key:'passengers',icon:Icons.people_alt,color:Colors.teal,page:const PassengersPage()),
       (title:'Заказы',key:'orders',icon:Icons.receipt_long,color:Colors.indigo,page:const OrdersPage()),
       (title:'Тарифы',key:'',icon:Icons.price_change,color:Colors.purple,page:const TariffsPage()),
+      (title:'Конструктор водителя',key:'',icon:Icons.dashboard_customize_rounded,color:Colors.blueGrey,page:const DriverUiBuilderPage()),
       (title:'Межгород',key:'',icon:Icons.route_rounded,color:Colors.deepPurple,page:const IntercityRoutesPage()),
       (title:'Метки и камеры',key:'points',icon:Icons.traffic,color:Colors.red,page:const ModerationPage()),
       (title:'Поддержка',key:'',icon:Icons.support_agent,color:Colors.cyan,page:const SupportPage()),
