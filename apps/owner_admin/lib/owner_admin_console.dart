@@ -838,7 +838,7 @@ class _Tariffs extends State<TariffsPage>{
     final passenger=clientUpdateUrl.text.trim().isNotEmpty
         ?clientUpdateUrl.text.trim():'https://baketolegenov074-sys.github.io/Bake/';
     final driver=driverUpdateUrl.text.trim().isNotEmpty
-        ?driverUpdateUrl.text.trim():'https://github.com/baketolegenov074-sys/Bake/releases/latest/download/DriverTaxi.apk';
+        ?driverUpdateUrl.text.trim():'https://github.com/baketolegenov074-sys/Bake-Taxi/releases/latest/download/DriverTaxi.apk';
     await showDialog<void>(context:context,builder:(dialog)=>AlertDialog(
       title:const Text('QR-коды для скачивания'),
       content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
