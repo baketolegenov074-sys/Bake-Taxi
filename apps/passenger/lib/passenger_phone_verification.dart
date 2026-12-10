@@ -14,8 +14,11 @@ String _normalizeKzPhone(String raw) {
 Future<bool> ensurePassengerPhone(BuildContext context) async {
   final client = Supabase.instance.client;
   try {
+    if (client.auth.currentUser == null) {
+      await client.auth.signInAnonymously();
+    }
     final user = client.auth.currentUser;
-    if (user == null || user.isAnonymous) return false;
+    if (user == null) return false;
 
     final profile = await client
         .from('taxi_passengers')
