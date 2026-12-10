@@ -84,7 +84,40 @@ Deno.serve(async (req: Request) => {
       return json({ error: "invalid_phone" }, 422);
     }
 
-    const endpoint = `${cfg.api_url.replace(/\/$/, "")}/waInstance${cfg.instance_id}/sendMessage/${cfg.instance_token}`;
+    const baseUrl = cfg.api_url.replace(/\\/$/, "");
+    const stateEndpoint = `${baseUrl}/waInstance${cfg.instance_id}/getStateInstance/${cfg.instance_token}`;
+    let instanceState: string;
+    try {
+      const stateResponse = await fetch(stateEndpoint, {
+        method: "GET",
+        signal: AbortSignal.timeout(10000),
+      });
+      const stateText = await stateResponse.text();
+      if (!stateResponse.ok) {
+        throw new Error(`GREEN-API state check HTTP ${stateResponse.status}`);
+      }
+      const stateData = JSON.parse(stateText) as { stateInstance?: string };
+      instanceState = String(stateData.stateInstance ?? "unknown");
+    } catch (stateError) {
+      const message = String(stateError).slice(0, 500);
+      await admin.from("whatsapp_outbox").update({
+        status: "failed",
+        last_error: `GREEN-API state check failed: ${message}`,
+        processed_at: new Date().toISOString(),
+      }).eq("id", outboxId);
+      return json({ error: "green_api_state_check_failed" }, 503);
+    }
+
+    if (instanceState !== "authorized") {
+      await admin.from("whatsapp_outbox").update({
+        status: "failed",
+        last_error: `GREEN-API instance is not authorized (state: ${instanceState})`,
+        processed_at: new Date().toISOString(),
+      }).eq("id", outboxId);
+      return json({ error: "green_api_instance_not_authorized", state: instanceState }, 503);
+    }
+
+    const endpoint = `${baseUrl}/waInstance${cfg.instance_id}/sendMessage/${cfg.instance_token}`;
     let response: Response;
     try {
       response = await fetch(endpoint, {
