@@ -515,6 +515,9 @@ class MainActivity : ComponentActivity(), LocationListener {
     private lateinit var panelToggle: Button
     private lateinit var onlineButton: Button
     private val driverTabButtons = linkedMapOf<String, Button>()
+    private val driverTabButtonActions = linkedMapOf<String, String>()
+    private val driverTabLabels = linkedMapOf<String, String>()
+    private lateinit var driverTabsContainer: LinearLayout
     private var selectedDriverTab = "orders"
     private var intercityRoutes = JSONArray()
     private var intercityOrders = JSONArray()
@@ -969,27 +972,11 @@ class MainActivity : ComponentActivity(), LocationListener {
             gravity = Gravity.CENTER
             setPadding(0, dp(3), 0, 0)
         }
-        fun tab(icon: String, label: String, id: String) = Button(this).apply {
-            text = if (icon.isBlank()) label else "$icon  $label"
-            textSize = 9f
-            letterSpacing = 0f
-            includeFontPadding = false
-            gravity = Gravity.CENTER
-            isAllCaps = false
-            isSingleLine = true
-            maxLines = 1
-            minWidth = 0
-            minHeight = dp(46)
-            setPadding(0, 0, 0, 0)
-            elevation = 0f
-            setTextColor(navy)
-            background = panel(Color.rgb(246, 248, 251), 16)
-            setOnClickListener { selectDriverTab(id) }
-        }.also { driverTabButtons[id] = it }
-        tabs.addView(tab("▣", "Заказы", "orders"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(3) })
-        tabs.addView(tab("₸", "Доход", "money"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(3) })
-        tabs.addView(tab("", "Межгород", "intercity"), LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(3) })
-        tabs.addView(tab("●", "Профиль", "profile"), LinearLayout.LayoutParams(0, dp(52), 1f))
+        driverTabsContainer = tabs
+        renderDriverTabs(null)
+        prefs.getString("driver_ui_layout_cache", null)?.let { cached ->
+            runCatching { renderDriverTabs(JSONArray(cached)) }
+        }
         bottomPanel.addView(tabs)
         root.addView(bottomPanel, FrameLayout.LayoutParams(-1,dp(62),Gravity.BOTTOM).apply { setMargins(dp(8),0,dp(8),dp(5)) })
 
@@ -1180,10 +1167,75 @@ class MainActivity : ComponentActivity(), LocationListener {
         ViewCompat.requestApplyInsets(root)
     }
 
+    private fun renderDriverTabs(configured: JSONArray?) {
+        if (!::driverTabsContainer.isInitialized) return
+        data class TabSpec(val id: String, val label: String, val action: String, val icon: String)
+        val defaults = listOf(
+            TabSpec("orders", "Заказы", "orders", "▣"),
+            TabSpec("money", "Доход", "money", "₸"),
+            TabSpec("intercity", "Межгород", "intercity", "⇄"),
+            TabSpec("profile", "Профиль", "profile", "●")
+        )
+        val allowedActions = defaults.map { it.action }.toSet()
+        val parsed = mutableListOf<TabSpec>()
+        if (configured != null) {
+            for (index in 0 until configured.length()) {
+                val item = configured.optJSONObject(index) ?: continue
+                val action = item.optString("action")
+                if (action !in allowedActions || !item.optBoolean("visible", true)) continue
+                val id = item.optString("id").ifBlank { "custom_$index" }
+                val label = item.optString("label").trim().ifBlank {
+                    defaults.first { it.action == action }.label
+                }.take(18)
+                val icon = item.optString("icon").trim().ifBlank {
+                    defaults.first { it.action == action }.icon
+                }.take(3)
+                parsed.add(TabSpec(id, label, action, icon))
+            }
+        }
+        val specs = if (parsed.isNotEmpty() && parsed.any { it.action == "orders" }) {
+            parsed.take(5)
+        } else {
+            defaults
+        }
+        driverTabsContainer.removeAllViews()
+        driverTabButtons.clear()
+        driverTabButtonActions.clear()
+        driverTabLabels.clear()
+        specs.forEachIndexed { index, spec ->
+            val button = Button(this).apply {
+                text = if (spec.icon.isBlank()) spec.label else "${spec.icon}  ${spec.label}"
+                textSize = 9f
+                letterSpacing = 0f
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                isAllCaps = false
+                isSingleLine = true
+                maxLines = 1
+                minWidth = 0
+                minHeight = dp(46)
+                setPadding(0, 0, 0, 0)
+                elevation = 0f
+                setTextColor(navy)
+                background = panel(Color.rgb(246, 248, 251), 16)
+                setOnClickListener { selectDriverTab(spec.action) }
+            }
+            driverTabButtons[spec.id] = button
+            driverTabButtonActions[spec.id] = spec.action
+            driverTabLabels[spec.id] = spec.label
+            driverTabsContainer.addView(
+                button,
+                LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                    if (index < specs.lastIndex) rightMargin = dp(3)
+                }
+            )
+        }
+    }
+
     private fun selectDriverTab(tab: String) {
         selectedDriverTab = tab
         driverTabButtons.forEach { (id, button) ->
-            val selected = id == selectedDriverTab
+            val selected = driverTabButtonActions[id] == selectedDriverTab
             button.background = panel(
                 if (selected) Color.rgb(16, 39, 69) else Color.rgb(244, 246, 249), 15
             )
@@ -2304,7 +2356,11 @@ class MainActivity : ComponentActivity(), LocationListener {
                 knownIntercityOrderIds.addAll(ids)
                 intercityOrders = filtered
                 intercityOrderCount = filtered.length()
-                driverTabButtons["intercity"]?.text = uiText("⇄  Межгород · $intercityOrderCount")
+                driverTabButtons.forEach { (id, button) ->
+                    if (driverTabButtonActions[id] == "intercity") {
+                        button.text = uiText("⇄  ${driverTabLabels[id] ?: "Межгород"} · $intercityOrderCount")
+                    }
+                }
                 if (canShowIntercityOnMain) {
                     val first = (0 until filtered.length()).mapNotNull { filtered.optJSONObject(it) }.firstOrNull {
                         val id = it.optString("id")
@@ -3803,6 +3859,13 @@ class MainActivity : ComponentActivity(), LocationListener {
         screenScope.launch {
             try {
                 repository.ensureAnonymousSession()
+                screenScope.launch {
+                    val remoteLayout = runCatching { repository.fetchDriverUiLayout() }.getOrNull()
+                    if (remoteLayout != null && remoteLayout.length() > 0) {
+                        prefs.edit().putString("driver_ui_layout_cache", remoteLayout.toString()).apply()
+                        renderDriverTabs(remoteLayout)
+                    }
+                }
                 val driverProfile = runCatching { repository.driverProfile() }.getOrElse { JSONObject() }
                 ownerAllowedTariffs = linkedSetOf<String>().apply {
                     val values = driverProfile.optJSONArray("allowed_tariffs") ?: JSONArray()
