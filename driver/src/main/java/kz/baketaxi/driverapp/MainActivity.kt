@@ -2778,6 +2778,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                         if (price > 0) "$tariff • $price ₸" else "$tariff • Цена уточняется",
                         16f, navy, true
                     ))
+                    card.addView(text("Оплата: ${orderPaymentLabel(order)}", 12f, muted, true))
                     card.addView(text("ОТКУДА", 10f, muted, true).apply { setPadding(0, dp(7), 0, 0) })
                     card.addView(text(pickupAddress, 14f, ink, true))
                     card.addView(text(
@@ -3240,6 +3241,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         card.addView(pickupAddressLabel)
         card.addView(text("↓", 12f, muted, true))
         card.addView(destinationAddressLabel)
+        card.addView(text("Оплата: ${orderPaymentLabel(order)}", 12f, muted, true).apply { setPadding(0, dp(7), 0, 0) })
         card.addView(text(if (price > 0) "$price ₸" else "Цена уточняется", 25f, navy, true).apply {
             setPadding(0, dp(12), 0, dp(4))
         })
@@ -5196,6 +5198,15 @@ class MainActivity : ComponentActivity(), LocationListener {
             delay(5_000L)
             banner.visibility = View.GONE
         }
+    }
+
+    private fun orderPaymentLabel(order: JSONObject): String = when (
+        order.optString("payment_method").ifBlank { order.optString("payment_type") }
+    ) {
+        "cash", "Наличные" -> "Наличные"
+        "card", "Карта" -> "Карта"
+        "transfer", "Перевод" -> "Перевод"
+        else -> "Не указан"
     }
 
     private fun serviceLabel(service: String) = uiText(when (service) {
