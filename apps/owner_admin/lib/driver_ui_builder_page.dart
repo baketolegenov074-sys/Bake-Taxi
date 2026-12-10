@@ -54,12 +54,17 @@ class _DriverUiBuilderPageState extends State<DriverUiBuilderPage> {
       if (!valid.any((item) => item['action'] == 'orders')) {
         valid.insert(0, _defaults().first);
       }
+      for (final item in valid) {
+        if (item['action'] == 'orders') item['visible'] = true;
+      }
       if (mounted) {
         setState(() {
           _items = valid.isEmpty ? _defaults() : valid;
           _loadedFromServer = row != null;
           _loading = false;
-          if (row == null) _loadError = 'Настройка на сервере ещё не создана. Примените миграцию 048.';
+          _loadError = row == null
+              ? 'Настройка на сервере ещё не создана. Примените миграцию 048.'
+              : null;
         });
       }
     } catch (error) {
