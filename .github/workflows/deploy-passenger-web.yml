@@ -2,6 +2,14 @@ name: BAKE Taxi Passenger PWA
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - flutter-migration
+    paths:
+      - 'apps/passenger/**'
+      - 'apps/passenger_icon.png'
+      - 'packages/bake_shared/**'
+      - '.github/workflows/deploy-passenger-web.yml'
 
 permissions:
   contents: read
