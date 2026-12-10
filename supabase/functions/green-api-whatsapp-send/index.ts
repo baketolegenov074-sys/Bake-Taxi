@@ -84,7 +84,7 @@ Deno.serve(async (req: Request) => {
       return json({ error: "invalid_phone" }, 422);
     }
 
-    const baseUrl = cfg.api_url.replace(/\\/$/, "");
+    const baseUrl = cfg.api_url.replace(/\/+$/, "");
     const stateEndpoint = `${baseUrl}/waInstance${cfg.instance_id}/getStateInstance/${cfg.instance_token}`;
     let instanceState: string;
     try {
