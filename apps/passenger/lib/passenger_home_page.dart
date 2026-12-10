@@ -286,7 +286,9 @@ class _PassengerSupportPageState extends State<PassengerSupportPage> {
     setState(() => _sending = true);
     try {
       final client = Supabase.instance.client;
-      if (client.auth.currentSession == null) await client.auth.signInAnonymously();
+      if (client.auth.currentUser == null || client.auth.currentUser!.isAnonymous) {
+        throw Exception('Сначала войдите через Google.');
+      }
       final platform = kIsWeb ? 'ios_web' : 'android';
       await client.rpc('taxi_submit_support_ticket', params: {'p_sender_role':'passenger','p_sender_name':_name.text.trim(),'p_sender_phone':_phone.text.trim(),'p_message':message});
       await client.rpc('taxi_passenger_touch', params: {'p_name':_name.text.trim(),'p_phone':_phone.text.trim(),'p_platform':platform});
@@ -361,7 +363,7 @@ class _PassengerProfilePageState extends State<PassengerProfilePage> {
         setSheet(()=>sending=true);
         try {
           final client=Supabase.instance.client;
-          if(client.auth.currentSession==null)await client.auth.signInAnonymously();
+          if(client.auth.currentUser==null || client.auth.currentUser!.isAnonymous) throw Exception('Сначала войдите через Google.');
           await client.rpc('taxi_submit_support_ticket',params:{'p_sender_role':'passenger','p_sender_name':name.text.trim(),'p_sender_phone':phone.text.trim(),'p_message':message.text.trim()});
           await client.rpc('taxi_passenger_touch',params:{'p_name':name.text.trim(),'p_phone':phone.text.trim(),'p_platform':kIsWeb?'ios_web':'android'});
           if(sheet.mounted)Navigator.pop(sheet);
