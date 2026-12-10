@@ -1404,7 +1404,17 @@ class MainActivity : ComponentActivity(), LocationListener {
             val dialogContent = tabContent
             (dialogContent.parent as? android.view.ViewGroup)?.removeView(dialogContent)
             val dialog = Dialog(this)
-            val shell = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(10),dp(12),dp(10));background=panel(Color.WHITE,20) }
+            val isIntercityFullScreen = tab == "intercity"
+            val shell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                if (isIntercityFullScreen) {
+                    setPadding(0, 0, 0, 0)
+                    background = android.graphics.drawable.ColorDrawable(Color.WHITE)
+                } else {
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = panel(Color.WHITE, 20)
+                }
+            }
             val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL }
             header.addView(text(when(tab){"orders"->"Заказы";"money"->"Доход";"intercity"->"Межгород";else->"Профиль"},19f,navy,true),LinearLayout.LayoutParams(0,dp(48),1f))
             header.addView(Button(this).apply { text = uiText("✕");textSize=20f;isAllCaps=false;setTextColor(navy);background=panel(Color.rgb(242,244,247),24);setOnClickListener{dialog.dismiss()} },LinearLayout.LayoutParams(dp(46),dp(46)))
@@ -1429,7 +1439,17 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
             dialog.show()
             dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-            dialog.window?.setLayout((resources.displayMetrics.widthPixels*.94f).toInt(),(resources.displayMetrics.heightPixels*.82f).toInt())
+            if (isIntercityFullScreen) {
+                dialog.window?.setLayout(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            } else {
+                dialog.window?.setLayout(
+                    (resources.displayMetrics.widthPixels * .94f).toInt(),
+                    (resources.displayMetrics.heightPixels * .82f).toInt()
+                )
+            }
         }
     }
 
