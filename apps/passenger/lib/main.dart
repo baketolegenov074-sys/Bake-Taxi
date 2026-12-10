@@ -23,13 +23,14 @@ import 'passenger_app_settings.dart';
 import 'passenger_chat_page.dart';
 import 'passenger_home_page.dart';
 import 'passenger_phone_verification.dart';
+import 'passenger_google_auth_gate.dart';
 import 'widgets/bake_taxi_splash.dart';
 import 'admin_notices_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializePassengerAppSettings();
-  await initializeBakeSupabase();
+  await initializeBakeSupabase(createAnonymousSession: false);
   runApp(const BakePassengerApp());
 }
 
@@ -46,11 +47,11 @@ class BakePassengerApp extends StatelessWidget {
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           debugShowCheckedModeBanner: false,
           theme: BakeTheme.light(),
-          home: AdminNoticesGate(child: BakeTaxiSplash(
+          home: PassengerGoogleAuthGate(child: AdminNoticesGate(child: BakeTaxiSplash(
             gifAsset: 'assets/bake_intro.gif',
             subtitle: locale.languageCode == 'kk' ? 'Шымкенттегі сенімді жолыңыз' : 'Ваш надёжный путь по Шымкенту',
             child: PassengerMapPage(),
-          )),
+          ))),
         ),
       );
 }
