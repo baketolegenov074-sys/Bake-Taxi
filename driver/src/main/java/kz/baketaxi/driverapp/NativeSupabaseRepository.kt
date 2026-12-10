@@ -65,6 +65,13 @@ class NativeSupabaseRepository(private val context: Context) {
         id
     }
 
+    suspend fun fetchDriverUiLayout(): JSONArray = withContext(Dispatchers.IO) {
+        ensureAnonymousSession()
+        val path = "/rest/v1/taxi_driver_ui_config?config_id=eq.true&select=layout&limit=1"
+        val rows = JSONArray(execute(authRequest(path).get().build()))
+        rows.optJSONObject(0)?.optJSONArray("layout") ?: JSONArray()
+    }
+
     suspend fun setPresence(
         isOnline: Boolean,
         services: Set<String>,
