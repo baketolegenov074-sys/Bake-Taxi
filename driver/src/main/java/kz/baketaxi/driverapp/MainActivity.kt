@@ -1874,7 +1874,7 @@ class MainActivity : ComponentActivity(), LocationListener {
         if (routeDestinationLabel.isBlank()) routeDestinationLabel = "Определяем адрес…"
         routePreviewTitle.text = routeDestinationLabel
         resolveRouteDestinationAddress(points.last())
-        routePreviewMeta.text = uiText("${")%.1f".format(route.distanceMeters / 1000.0)} км • ${kotlin.math.round(route.durationSeconds / 60.0).toInt()} мин"
+        routePreviewMeta.text = uiText("%.1f км • %d мин".format(route.distanceMeters / 1000.0, kotlin.math.round(route.durationSeconds / 60.0).toInt()))
         navigationCard.visibility = if (isGuidanceActive || currentOrderId.isNotBlank()) View.VISIBLE else View.GONE
         isRoutePreview = currentOrderId.isBlank() && !isGuidanceActive
         updateTripChrome()
