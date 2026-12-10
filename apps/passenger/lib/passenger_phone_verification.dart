@@ -38,12 +38,12 @@ Future<bool> ensurePassengerPhone(BuildContext context) async {
       return true;
     }
 
-    final googleName = (user.userMetadata?['full_name'] ??
+    final metadataName = (user.userMetadata?['full_name'] ??
             user.userMetadata?['name'] ?? '')
         .toString().trim();
     final name = TextEditingController(
       text: (profile?['name'] ?? prefs.getString('bake_passenger_name') ??
-              googleName).toString(),
+              metadataName).toString(),
     );
     final phone = TextEditingController(
       text: prefs.getString('bake_passenger_phone') ?? '',
@@ -65,7 +65,7 @@ Future<bool> ensurePassengerPhone(BuildContext context) async {
         builder: (sheetContext, setSheetState) {
           Future<void> savePhone() async {
             final cleanName = name.text.trim().isEmpty
-                ? googleName
+                ? metadataName
                 : name.text.trim();
             final normalized = _normalizeKzPhone(phone.text);
             if (!RegExp(r'^\+7[0-9]{10}$').hasMatch(normalized)) {
