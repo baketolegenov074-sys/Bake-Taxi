@@ -2591,6 +2591,35 @@ class MainActivity : ComponentActivity(), LocationListener {
                     }
                 }
             },LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(8) })
+            if(status=="reserved") card.addView(Button(this).apply {
+                text = uiText("Отменить бронь и вернуть заказ в ленту")
+                textSize=12f
+                isAllCaps=false
+                setTextColor(Color.WHITE)
+                background=panel(Color.rgb(190,55,55),12)
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Отменить межгород?")
+                        .setMessage("Заказ останется у пассажира и снова появится в ленте других водителей. Если это поездка с попутчиками, связанные брони этого водителя тоже вернутся в ленту.")
+                        .setNegativeButton("Назад", null)
+                        .setPositiveButton("Отменить бронь") { _, _ ->
+                            isEnabled=false
+                            screenScope.launch {
+                                try {
+                                    repository.cancelIntercityReservation(id)
+                                    intercitySubtab="feed"
+                                    refreshMyIntercityOrders()
+                                    refreshIntercityFeed(false)
+                                    Toast.makeText(this@MainActivity, uiText("Заказ возвращён в общую ленту"), Toast.LENGTH_LONG).show()
+                                } catch(e:Exception) {
+                                    isEnabled=true
+                                    Toast.makeText(this@MainActivity, e.message ?: "Не удалось отменить бронь", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                        .show()
+                }
+            },LinearLayout.LayoutParams(-1,dp(44)).apply { topMargin=dp(7) })
             intercityFeedContainer.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         }
     }
