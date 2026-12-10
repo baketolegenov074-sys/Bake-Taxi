@@ -937,6 +937,51 @@ class _IntercityRoutesPageState extends State<IntercityRoutesPage>{
     if(rows.any((x)=>(x['to_city']??'').toString().toLowerCase()==city.toLowerCase())){if(mounted)say(context,'Такое направление уже есть');return;}
     final row=starter(city,rows.length+1);setState(()=>rows=[...rows,row]);syncControllers();
   }
+  Future<void> editCity(Map<String,dynamic> row)async{
+    final oldCity=(row['to_city']??'').toString();
+    final controller=TextEditingController(text:oldCity);
+    final city=await showDialog<String>(context:context,builder:(d)=>AlertDialog(
+      title:const Text('Изменить название города'),
+      content:TextField(controller:controller,autofocus:true,decoration:const InputDecoration(labelText:'Новое название города')),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(d),child:const Text('Отмена')),
+        FilledButton.icon(onPressed:()=>Navigator.pop(d,controller.text.trim()),icon:const Icon(Icons.save),label:const Text('Сохранить')),
+      ]));
+    controller.dispose();
+    if(city==null||city.isEmpty||city==oldCity)return;
+    if(rows.any((x)=>!identical(x,row)&&(x['to_city']??'').toString().toLowerCase()==city.toLowerCase())){
+      if(mounted)say(context,'Такое направление уже есть');return;
+    }
+    final oldKey=keyOf(row);
+    final id=row['id'];
+    final pin=id==null?null:await askOwnerPin(context);
+    if(id!=null&&pin==null)return;
+    try{
+      if(id!=null){
+        await db.rpc('taxi_owner_upsert_intercity_route',params:{
+          'p_pin':pin,'p_id':id,'p_from_city':row['from_city'],'p_to_city':city,
+          'p_seat_price_kzt':row['seat_price_kzt']??0,
+          'p_full_salon_price_kzt':row['full_salon_price_kzt']??0,
+          'p_is_active':row['is_active']==true,
+          'p_sort_order':row['sort_order']??rows.indexOf(row)+1,
+          'p_allow_shared':row['allow_shared']==true,
+          'p_allow_full_salon':row['allow_full_salon']==true,
+        });
+      }
+      setState((){
+        row['to_city']=city;
+        final newKey=keyOf(row);
+        if(seatControllers.containsKey(oldKey)){
+          seatControllers[newKey]=seatControllers.remove(oldKey)!;
+        }
+        if(salonControllers.containsKey(oldKey)){
+          salonControllers[newKey]=salonControllers.remove(oldKey)!;
+        }
+      });
+      if(mounted)say(context,'Название города изменено');
+      await load();
+    }catch(e){if(mounted)sayOwnerError(context,e,action:'Изменение города');}
+  }
   Future<void> saveRoute(Map<String,dynamic> row)async{
     final key=keyOf(row),seat=int.tryParse(seatControllers[key]?.text.trim()??''),salon=int.tryParse(salonControllers[key]?.text.trim()??'');
     if(seat==null||salon==null||seat<=0||salon<=0){say(context,'Укажите обе цены больше нуля');return;}
@@ -972,7 +1017,10 @@ class _IntercityRoutesPageState extends State<IntercityRoutesPage>{
   Widget routeCard(Map<String,dynamic> row){
     final key=keyOf(row);
     return Card(margin:const EdgeInsets.only(bottom:12),child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('${row['from_city']} — ${row['to_city']}',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
+      Row(children:[
+        Expanded(child:Text('${row['from_city']} — ${row['to_city']}',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16))),
+        IconButton(tooltip:'Изменить название города',onPressed:()=>editCity(row),icon:const Icon(Icons.edit_rounded)),
+      ]),
       const SizedBox(height:12),
       Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
         formatTile(title:'С попутчиками',enabled:row['allow_shared']==true,onChanged:(v)=>setState(()=>row['allow_shared']=v),controller:seatControllers[key]!,priceLabel:'За 1 место (₸)'),
