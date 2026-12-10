@@ -394,7 +394,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
 
 
   double _surgeMultiplier = 1.0;
-  String _payment = 'Наличные';
+  String _payment = 'cash';
+  Set<String> _enabledPaymentMethods = {'cash', 'card', 'transfer'};
   bool _addStop = false;
   bool _searching = false;
   bool _locating = false;
@@ -457,6 +458,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _service = widget.initialService;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadEnabledTariffs();
+      _loadPaymentMethods();
       _checkPassengerAppVersion();
       _loadTrafficSegments();
       _trafficRefreshTimer ??= Timer.periodic(const Duration(seconds: 60), (_) => _loadTrafficSegments());
@@ -500,6 +502,65 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _driverMarkerController.dispose();
     _locationSubscription?.cancel();
     super.dispose();
+  }
+
+  Future<void> _loadPaymentMethods() async {
+    try {
+      final row = await Supabase.instance.client
+          .from('taxi_payment_config')
+          .select()
+          .eq('config_id', true)
+          .maybeSingle();
+      if (row == null || !mounted) return;
+      final enabled = <String>{
+        if (row['cash_enabled'] == true) 'cash',
+        if (row['card_enabled'] == true) 'card',
+        if (row['transfer_enabled'] == true) 'transfer',
+      };
+      setState(() {
+        _enabledPaymentMethods = enabled;
+        if (!enabled.contains(_payment) && enabled.isNotEmpty) {
+          _payment = enabled.first;
+        }
+      });
+    } catch (error) {
+      debugPrint('Passenger payment methods load failed: $error');
+    }
+  }
+
+  String _paymentTitle(String method) => switch (method) {
+    'card' => 'Карта',
+    'transfer' => 'Перевод',
+    _ => 'Наличные',
+  };
+
+  Future<void> _choosePaymentMethod() async {
+    if (_enabledPaymentMethods.isEmpty) {
+      _message('Способы оплаты временно недоступны');
+      return;
+    }
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(title: Text('Способ оплаты', style: TextStyle(fontWeight: FontWeight.w900))),
+            for (final method in const ['cash', 'card', 'transfer'])
+              if (_enabledPaymentMethods.contains(method))
+                ListTile(
+                  leading: Icon(method == 'cash' ? Icons.payments_outlined : method == 'card' ? Icons.credit_card_rounded : Icons.account_balance_outlined),
+                  title: Text(_paymentTitle(method)),
+                  trailing: _payment == method ? const Icon(Icons.check_circle, color: Colors.green) : null,
+                  onTap: () => Navigator.pop(sheetContext, method),
+                ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (selected != null && mounted) setState(() => _payment = selected);
   }
 
   Future<void> _checkPassengerAppVersion() async {
@@ -2272,6 +2333,10 @@ out center tags;
   }
 
   Future<void> _submitOrder() async {
+    if (_enabledPaymentMethods.isEmpty || !_enabledPaymentMethods.contains(_payment)) {
+      _message('Выберите доступный способ оплаты');
+      return;
+    }
     if (!_isTariffEnabled(_vehicleClass)) {
       await _showSoonService(_vehicleClass);
       return;
@@ -2316,6 +2381,7 @@ out center tags;
         passengerName: passengerName.isEmpty ? null : passengerName,
         passengerPhone: passengerPhone.isEmpty ? null : passengerPhone,
         priceKzt: _fare,
+        paymentMethod: _payment,
         boostCount: 0,
       ));
       await prefs.setString('active_order_id', order.id);
@@ -3305,6 +3371,7 @@ out center tags;
             'toCity': row['to_city'],
             'bookingMode': row['booking_mode'],
             'seatsCount': row['seats_count'],
+            'paymentMethod': row['payment_method'] ?? 'cash',
           });
         }
       }
@@ -3563,6 +3630,7 @@ out center tags;
           passengerName: order.passengerName,
           passengerPhone: order.passengerPhone,
           priceKzt: order.priceKzt,
+          paymentMethod: order.paymentMethod,
           boostCount: 0,
         ));
         final prefs = await SharedPreferences.getInstance();
@@ -4099,9 +4167,9 @@ out center tags;
             child: Row(children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () => setState(() => _payment = _payment == 'Наличные' ? passengerText(context, 'Карта', 'Карта') : passengerText(context, 'Наличные', 'Қолма-қол')),
-                  icon: Icon(_payment == 'Наличные' ? Icons.payments_outlined : Icons.credit_card_rounded, size: 15),
-                  label: Text(_payment, maxLines: 1, softWrap: false, overflow: TextOverflow.clip,
+                  onPressed: _enabledPaymentMethods.isEmpty ? null : _choosePaymentMethod,
+                  icon: Icon(_payment == 'cash' ? Icons.payments_outlined : _payment == 'card' ? Icons.credit_card_rounded : Icons.account_balance_outlined, size: 15),
+                  label: Text(_paymentTitle(_payment), maxLines: 1, softWrap: false, overflow: TextOverflow.clip,
                       style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: const Color(0xFF263445),

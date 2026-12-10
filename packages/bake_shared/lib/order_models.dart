@@ -69,6 +69,7 @@ class BakeOrderRequest {
     this.toCity,
     this.bookingMode = 'seats',
     this.seatsCount = 1,
+    this.paymentMethod = 'cash',
   });
 
   final String id;
@@ -94,6 +95,7 @@ class BakeOrderRequest {
   final String? toCity;
   final String bookingMode;
   final int seatsCount;
+  final String paymentMethod;
   bool get isBoosted => boostCount > 0;
 
   String? validate() {
@@ -157,6 +159,7 @@ class BakeOrderRequest {
         if (toCity != null) 'toCity': toCity,
         'bookingMode': bookingMode,
         'seatsCount': seatsCount,
+        'paymentMethod': paymentMethod,
       };
 
   factory BakeOrderRequest.fromJson(Map<String, Object?> json) =>
@@ -192,5 +195,6 @@ class BakeOrderRequest {
         toCity: json['toCity'] as String?,
         bookingMode: json['bookingMode'] as String? ?? 'seats',
         seatsCount: (json['seatsCount'] as num?)?.toInt() ?? 1,
+        paymentMethod: json['paymentMethod'] as String? ?? 'cash',
       );
 }

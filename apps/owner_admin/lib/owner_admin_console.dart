@@ -152,6 +152,7 @@ class _OwnerQuickTilesState extends State<OwnerQuickTiles>{
       (title:'Пассажиры',key:'passengers',icon:Icons.people_alt,color:Colors.teal,page:const PassengersPage()),
       (title:'Заказы',key:'orders',icon:Icons.receipt_long,color:Colors.indigo,page:const OrdersPage()),
       (title:'Тарифы',key:'',icon:Icons.price_change,color:Colors.purple,page:const TariffsPage()),
+      (title:'Способы оплаты',key:'',icon:Icons.payments_outlined,color:Colors.green,page:const PaymentMethodsPage()),
       (title:'Конструктор водителя',key:'',icon:Icons.dashboard_customize_rounded,color:Colors.blueGrey,page:const DriverUiBuilderPage()),
       (title:'Межгород',key:'',icon:Icons.route_rounded,color:Colors.deepPurple,page:const IntercityRoutesPage()),
       (title:'Метки и камеры',key:'points',icon:Icons.traffic,color:Colors.red,page:const ModerationPage()),
@@ -671,6 +672,51 @@ class _VehicleApplicationsPageState extends State<VehicleApplicationsPage> {
       if(filter!='Текущие авто')...visible.map(applicationCard),
     ]));
   }
+}
+
+class PaymentMethodsPage extends StatefulWidget{
+  const PaymentMethodsPage({super.key});
+  @override State<PaymentMethodsPage> createState()=>_PaymentMethodsPageState();
+}
+class _PaymentMethodsPageState extends State<PaymentMethodsPage>{
+  bool cashEnabled=true,cardEnabled=true,transferEnabled=true,busy=true,saving=false;
+  @override void initState(){super.initState();load();}
+  Future<void> load() async {
+    try{
+      final row=await db.from('taxi_payment_config').select().eq('config_id',true).maybeSingle();
+      if(row!=null&&mounted)setState((){
+        cashEnabled=row['cash_enabled']==true;
+        cardEnabled=row['card_enabled']==true;
+        transferEnabled=row['transfer_enabled']==true;
+      });
+    }catch(e){if(mounted)sayOwnerError(context,e,action:'Загрузка способов оплаты');}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> save() async {
+    final pin=await askOwnerPin(context);if(pin==null)return;
+    setState(()=>saving=true);
+    try{
+      final verified=await db.rpc('taxi_owner_verify_pin',params:{'p_pin':pin});
+      if(verified!=true){if(mounted)say(context,'Неверный PIN');return;}
+      await db.from('taxi_payment_config').update({
+        'cash_enabled':cashEnabled,
+        'card_enabled':cardEnabled,
+        'transfer_enabled':transferEnabled,
+        'updated_at':DateTime.now().toUtc().toIso8601String(),
+      }).eq('config_id',true);
+      if(mounted)say(context,'Способы оплаты сохранены');
+    }catch(e){if(mounted)sayOwnerError(context,e,action:'Сохранение способов оплаты');}
+    finally{if(mounted)setState(()=>saving=false);}
+  }
+  @override Widget build(BuildContext context)=>ListView(padding:const EdgeInsets.all(16),children:[
+    head('Способы оплаты','В пассажирском приложении отображаются только включённые варианты'),
+    if(busy)const LinearProgressIndicator(),
+    SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Наличные'),subtitle:const Text('Оплата водителю наличными'),value:cashEnabled,onChanged:busy||saving?null:(v)=>setState(()=>cashEnabled=v)),
+    SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Карта'),subtitle:const Text('Оплата картой напрямую водителю'),value:cardEnabled,onChanged:busy||saving?null:(v)=>setState(()=>cardEnabled=v)),
+    SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Перевод'),subtitle:const Text('Перевод на карту или счёт любого банка'),value:transferEnabled,onChanged:busy||saving?null:(v)=>setState(()=>transferEnabled=v)),
+    const SizedBox(height:12),
+    FilledButton.icon(onPressed:busy||saving?null:save,icon:const Icon(Icons.save),label:Text(saving?'Сохранение…':'Сохранить через PIN')),
+  ]);
 }
 
 class TariffsPage extends StatefulWidget{const TariffsPage({super.key});@override State<TariffsPage>createState()=>_Tariffs();}
