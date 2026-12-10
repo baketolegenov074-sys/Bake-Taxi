@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -74,7 +75,7 @@ Future<bool> ensurePassengerPhone(BuildContext context) async {
               await client.rpc('taxi_passenger_touch', params: {
                 'p_name': cleanName,
                 'p_phone': normalized,
-                'p_platform': 'android',
+                'p_platform': kIsWeb ? 'ios_web' : 'android',
               });
               await prefs.setString('bake_passenger_name', cleanName);
               await prefs.setString('bake_passenger_phone', normalized);
