@@ -709,7 +709,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
         _tariffConfig = {for(final row in allRows) (row['vehicle_class'] ?? row['title']).toString(): row};
         if (surge != null) _surgeMultiplier = surge!;
         final ordered = _taxiTariffOrder.where(enabled.contains).toList();
-        if (!enabled.contains(_vehicleClass)) {
+        if (_service == BakeServiceType.freight && gazelleRows.isNotEmpty && !gazelleRows.any((row) => row['title'] == _vehicleClass)) {
+          _vehicleClass = gazelleRows.first['title'].toString();
+        } else if (!enabled.contains(_vehicleClass)) {
           _vehicleClass = ordered.contains('Эконом') ? 'Эконом' : (ordered.isNotEmpty ? ordered.first : 'Эконом');
         }
       });
