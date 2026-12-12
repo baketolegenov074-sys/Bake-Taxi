@@ -115,6 +115,9 @@ class DriverPresenceUpdate(BaseModel):
             raise ValueError("Выберите хотя бы одну услугу")
         return list(dict.fromkeys(value))
 
+class ParcelServiceToggle(BaseModel):
+    enabled: bool
+
 app = FastAPI(title="BAKE TAXI API", version="0.1.0")
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
@@ -157,6 +160,12 @@ def init_db():
         if "driver_bearing" not in columns:
             db.execute("ALTER TABLE orders ADD COLUMN driver_bearing REAL")
         db.execute("CREATE INDEX IF NOT EXISTS idx_orders_status_service ON orders(status, service)")
+        db.execute("""CREATE TABLE IF NOT EXISTS service_settings (
+          setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_at TEXT NOT NULL
+        )""")
+        db.execute("""INSERT OR IGNORE INTO service_settings(setting_key,setting_value,updated_at)
+                      VALUES('parcel_enabled','true',?)""",
+                   (datetime.now(timezone.utc).isoformat(),))
         db.execute("""
         CREATE TABLE IF NOT EXISTS driver_presence (
           driver_id TEXT PRIMARY KEY,
@@ -174,6 +183,17 @@ def dev_identity(x_dev_user_id: str | None) -> str:
     if not x_dev_user_id or not x_dev_user_id.strip() or len(x_dev_user_id) > 100:
         raise HTTPException(401, "Требуется авторизация")
     return x_dev_user_id.strip()
+
+def admin_identity(x_dev_user_id: str | None) -> str:
+    user_id = dev_identity(x_dev_user_id)
+    allowed = {item.strip() for item in os.getenv("BAKE_TAXI_ADMIN_IDS", "").split(",") if item.strip()}
+    if not allowed or user_id not in allowed:
+        raise HTTPException(403, "Нет прав администратора")
+    return user_id
+
+def parcel_service_enabled(db: sqlite3.Connection) -> bool:
+    row = db.execute("SELECT setting_value FROM service_settings WHERE setting_key='parcel_enabled'").fetchone()
+    return row is None or row["setting_value"].lower() == "true"
 
 def row_to_order(row: sqlite3.Row) -> dict:
     return {
@@ -193,9 +213,37 @@ def row_to_order(row: sqlite3.Row) -> dict:
 def health():
     return {"status": "ok", "service": "bake-taxi-api"}
 
+@app.get("/v1/config/services")
+def public_service_config():
+    with connection() as db:
+        return {"parcelEnabled": parcel_service_enabled(db)}
+
+@app.put("/v1/admin/services/parcel")
+def set_parcel_service(body: ParcelServiceToggle, x_dev_user_id: str | None = Header(default=None)):
+    admin_id = admin_identity(x_dev_user_id)
+    updated = datetime.now(timezone.utc).isoformat()
+    with _LOCK, connection() as db:
+        db.execute("""INSERT INTO service_settings(setting_key,setting_value,updated_at)
+                      VALUES('parcel_enabled',?,?)
+                      ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,
+                      updated_at=excluded.updated_at""", (str(body.enabled).lower(), updated))
+    return {"parcelEnabled": body.enabled, "updatedAt": updated, "updatedBy": admin_id}
+
+@app.get("/v1/admin/parcels")
+def admin_parcel_orders(x_dev_user_id: str | None = Header(default=None)):
+    admin_identity(x_dev_user_id)
+    with connection() as db:
+        rows = db.execute("""SELECT * FROM orders WHERE service='parcel'
+                             ORDER BY created_at DESC LIMIT 500""").fetchall()
+    return [row_to_order(row) for row in rows]
+
 @app.post("/v1/orders", response_model=OrderOut, status_code=201)
 def create_order(body: OrderCreate, x_dev_user_id: str | None = Header(default=None)):
     passenger_id = dev_identity(x_dev_user_id)
+    if body.service == "parcel":
+        with connection() as db:
+            if not parcel_service_enabled(db):
+                raise HTTPException(409, "Приём заказов на посылки временно отключён")
     try:
         body.validate_points_differ()
     except ValueError as exc:
@@ -277,6 +325,11 @@ def available_orders(
             return []
         enabled_services = set(json.loads(presence["services_json"]))
         allowed_services = [service for service in services if service in enabled_services]
+        # Parcel requests are published in the same intercity feed.
+        if "intercity" in allowed_services and "parcel" not in allowed_services:
+            allowed_services.append("parcel")
+        if "parcel" in allowed_services and not parcel_service_enabled(db):
+            allowed_services.remove("parcel")
         if not allowed_services:
             return []
         marks = ",".join("?" for _ in allowed_services)
