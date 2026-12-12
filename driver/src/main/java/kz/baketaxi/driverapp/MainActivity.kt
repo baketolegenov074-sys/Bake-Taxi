@@ -2523,7 +2523,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                             intercitySubtab="mine"
                             refreshMyIntercityOrders()
                             refreshIntercityFeed(false)
-                            Toast.makeText(this@MainActivity, uiText("Рейс добавлен в «Мои заказы»"),Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@MainActivity, uiText(if (isParcelOrder(order)) "Посылка закреплена. Свяжитесь с отправителем." else "Рейс добавлен в «Мои заказы»"),Toast.LENGTH_SHORT).show()
                         } catch(e:Exception) { isEnabled=true; Toast.makeText(this@MainActivity,e.message ?: "Ошибка бронирования",Toast.LENGTH_LONG).show() }
                     }
                 }
@@ -2594,7 +2594,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun renderMyIntercityOrders() {
-        if(myIntercityOrders.length()==0) { intercityFeedContainer.addView(text("Забронированных рейсов пока нет",14f,muted,false)); return }
+        if(myIntercityOrders.length()==0) { intercityFeedContainer.addView(text("Ваших заказов пока нет",14f,muted,false)); return }
         for(i in 0 until myIntercityOrders.length()) {
             val order=myIntercityOrders.optJSONObject(i) ?: continue
             val id=order.optString("id"); val status=order.optString("status")
