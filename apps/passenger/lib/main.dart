@@ -921,7 +921,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
         BakeTaxiOrderStatus.searching => 'Ищем водителя',
         BakeTaxiOrderStatus.accepted => 'Водитель принял заказ',
         BakeTaxiOrderStatus.driverArriving => 'Водитель едет к вам',
-        BakeTaxiOrderStatus.inProgress => 'Поездка началась',
+        BakeTaxiOrderStatus.inProgress => _createdOrder?.service == BakeTaxiServiceType.intercityParcel ? 'Посылка в пути' : 'Поездка началась',
         BakeTaxiOrderStatus.completed => 'Поездка завершена',
         BakeTaxiOrderStatus.cancelled => 'Заказ отменён',
         BakeTaxiOrderStatus.draft => 'Черновик',
