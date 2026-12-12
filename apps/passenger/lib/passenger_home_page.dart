@@ -2409,6 +2409,8 @@ class _IntercityParcelPageState extends State<IntercityParcelPage> {
     final repository = SupabaseBakeOrderRepository();
     try {
       final pickup = await _geocode(_pickup.text.trim(), fromCity);
+      // Nominatim public service policy: keep requests at or below 1 per second.
+      await Future<void>.delayed(const Duration(seconds: 1));
       final destination = await _geocode(_destination.text.trim(), toCity);
       if (pickup == null || destination == null) {
         throw Exception('Не удалось найти адрес. Уточните улицу и номер дома.');
