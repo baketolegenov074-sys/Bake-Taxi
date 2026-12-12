@@ -18,7 +18,7 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 DB_PATH = Path(os.getenv("BAKE_TAXI_DB_PATH", os.getenv("JIBEK_DB_PATH", BASE_DIR / "jibek.sqlite3")))
 _LOCK = threading.RLock()
 
-Service = Literal["cityTaxi", "intercity", "parcel", "freight", "towTruck", "mobileTire"]
+Service = Literal["cityTaxi", "intercity", "parcel", "intercityParcel", "freight", "towTruck", "mobileTire"]
 Status = Literal["searching", "accepted", "driverArriving", "inProgress", "completed", "cancelled"]
 ALLOWED_TRANSITIONS = {
     "accepted": {"driverArriving", "cancelled"},
@@ -53,9 +53,10 @@ class OrderCreate(BaseModel):
     @classmethod
     def require_details_for_assistance_services(cls, value, info):
         service = info.data.get("service")
-        if service in {"parcel", "freight", "towTruck", "mobileTire"} and not (value or "").strip():
+        if service in {"parcel", "intercityParcel", "freight", "towTruck", "mobileTire"} and not (value or "").strip():
             messages = {
                 "parcel": "Опишите посылку и что нужно доставить",
+                "intercityParcel": "Опишите посылку и что нужно доставить",
                 "freight": "Опишите груз, габариты и адрес доставки",
                 "towTruck": "Укажите автомобиль и характер поломки",
                 "mobileTire": "Укажите размер колёс и проблему",
@@ -233,14 +234,14 @@ def set_parcel_service(body: ParcelServiceToggle, x_dev_user_id: str | None = He
 def admin_parcel_orders(x_dev_user_id: str | None = Header(default=None)):
     admin_identity(x_dev_user_id)
     with connection() as db:
-        rows = db.execute("""SELECT * FROM orders WHERE service='parcel'
+        rows = db.execute("""SELECT * FROM orders WHERE service='intercityParcel'
                              ORDER BY created_at DESC LIMIT 500""").fetchall()
     return [row_to_order(row) for row in rows]
 
 @app.post("/v1/orders", response_model=OrderOut, status_code=201)
 def create_order(body: OrderCreate, x_dev_user_id: str | None = Header(default=None)):
     passenger_id = dev_identity(x_dev_user_id)
-    if body.service == "parcel":
+    if body.service == "intercityParcel":
         with connection() as db:
             if not parcel_service_enabled(db):
                 raise HTTPException(409, "Приём заказов на посылки временно отключён")
@@ -326,10 +327,10 @@ def available_orders(
         enabled_services = set(json.loads(presence["services_json"]))
         allowed_services = [service for service in services if service in enabled_services]
         # Parcel requests are published in the same intercity feed.
-        if "intercity" in allowed_services and "parcel" not in allowed_services:
-            allowed_services.append("parcel")
-        if "parcel" in allowed_services and not parcel_service_enabled(db):
-            allowed_services.remove("parcel")
+        if "intercity" in allowed_services and "intercityParcel" not in allowed_services:
+            allowed_services.append("intercityParcel")
+        if "intercityParcel" in allowed_services and not parcel_service_enabled(db):
+            allowed_services.remove("intercityParcel")
         if not allowed_services:
             return []
         marks = ",".join("?" for _ in allowed_services)
