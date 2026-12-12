@@ -31,7 +31,7 @@ begin
 
   if not found
      or v_order.service <> 'intercity'
-     or v_order.booking_mode <> 'parcel'
+     or v_order.booking_mode is distinct from 'parcel'
      or v_order.driver_id is distinct from v_driver
      or v_order.status <> 'reserved' then
     raise exception 'Можно указать время только для закреплённой за вами посылки'
