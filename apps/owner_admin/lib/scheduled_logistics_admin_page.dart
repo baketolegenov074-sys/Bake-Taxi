@@ -52,7 +52,9 @@ class _ScheduledLogisticsAdminPageState extends State<ScheduledLogisticsAdminPag
     String? zoneId;
     final selected=<String>{};
     DateTime departure=DateTime.now().add(const Duration(days:1));
-    departure=DateTime(departure.year,departure.month,departure.day,8);
+    final firstSchedule=_schedules.where((s)=>s['city_id']==cityId).firstOrNull;
+    final firstTime=(firstSchedule?['departure_time']??'08:00').toString().split(':');
+    departure=DateTime(departure.year,departure.month,departure.day,int.tryParse(firstTime[0])??8,firstTime.length>1?(int.tryParse(firstTime[1])??0):0);
     final eligible=_queue.where((p)=>['awaiting_collection','collection_day','prepared'].contains(p['status'])).toList();
     if(eligible.isEmpty){_message('Очередь пока пуста');return;}
     final ok=await showDialog<bool>(context:context,builder:(dialogContext)=>StatefulBuilder(builder:(context,setDialogState){
@@ -60,7 +62,7 @@ class _ScheduledLogisticsAdminPageState extends State<ScheduledLogisticsAdminPag
       return AlertDialog(
         title:const Text('Создать рейс'),
         content:SizedBox(width:520,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-          DropdownButtonFormField<String>(value:cityId,decoration:const InputDecoration(labelText:'Город доставки'),items:_cities.map((c)=>DropdownMenuItem(value:c.id,child:Text(c.name))).toList(),onChanged:(v)=>setDialogState(()=>cityId=v??cityId)),
+          DropdownButtonFormField<String>(value:cityId,decoration:const InputDecoration(labelText:'Город доставки'),items:_cities.map((c)=>DropdownMenuItem(value:c.id,child:Text(c.name))).toList(),onChanged:(v)=>setDialogState((){cityId=v??cityId;zoneId=null;final schedule=_schedules.where((s)=>s['city_id']==cityId).firstOrNull;final t=(schedule?['departure_time']??'08:00').toString().split(':');departure=DateTime(departure.year,departure.month,departure.day,int.tryParse(t[0])??8,t.length>1?(int.tryParse(t[1])??0):0);})),
           const SizedBox(height:8),
           DropdownButtonFormField<String>(value:zoneId,decoration:const InputDecoration(labelText:'Геозона / сектор'),items:[const DropdownMenuItem<String>(value:null,child:Text('Все сектора')),..._zones.where((z)=>z['city_id']==cityId).map((z)=>DropdownMenuItem(value:z['id'].toString(),child:Text(z['name'].toString())))],onChanged:(v)=>setDialogState(()=>zoneId=v)),
           const SizedBox(height:8),
