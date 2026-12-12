@@ -90,14 +90,19 @@ begin
     end if;
   end if;
 
+  -- Preserve the existing driver and vehicle-approval safeguards.
   if not exists (
     select 1 from public.taxi_drivers d
      where d.user_id = v_driver
        and d.approval_status = 'approved'
-       and coalesce(d.is_blocked, false) = false
-       and 'intercity' = any(d.services)
+       and d.verification_status = 'approved'
+       and not coalesce(d.is_blocked, false)
+       and not exists (
+         select 1 from public.taxi_driver_vehicle_applications a
+          where a.driver_id = d.user_id and a.status = 'pending'
+       )
   ) then
-    raise exception 'Водитель не одобрен или межгород не подключён'
+    raise exception 'Водитель не одобрен или ожидает одобрения автомобиля'
       using errcode = '42501';
   end if;
 
