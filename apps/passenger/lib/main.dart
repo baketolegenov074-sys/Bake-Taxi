@@ -627,6 +627,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
                     ])),
                   ],
                   if (_service == BakeTaxiServiceType.freight || _service == BakeTaxiServiceType.parcel ||
+                      _service == BakeTaxiServiceType.intercityParcel ||
                       _service == BakeTaxiServiceType.towTruck || _service == BakeTaxiServiceType.mobileTire) ...[
                     const SizedBox(height: 10),
                     Text((_service == BakeTaxiServiceType.parcel || _service == BakeTaxiServiceType.intercityParcel) ? 'Доставка посылки' :
@@ -842,7 +843,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
         note: orderNote.isEmpty ? null : orderNote,
         priceKzt: _service == BakeTaxiServiceType.cityTaxi
             ? (_fareForClass(_class) ?? 450)
-            : (_service == BakeTaxiServiceType.parcel
+            : (_service == BakeTaxiServiceType.intercityParcel
                 ? (widget.initialPriceKzt ?? 250)
                 : 250),
       );
