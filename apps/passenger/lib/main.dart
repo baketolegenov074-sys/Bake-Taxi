@@ -356,6 +356,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   final TextEditingController _to = TextEditingController();
   final TextEditingController _stop = TextEditingController();
   final TextEditingController _note = TextEditingController();
+  final TextEditingController _cargoWeight = TextEditingController();
+  final TextEditingController _cargoVolume = TextEditingController();
 
   LatLng? _fromPoint;
   LatLng? _toPoint;
@@ -381,7 +383,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       case BakeServiceType.cityTaxi:
         return _orderedTaxiTariffs;
       case BakeServiceType.freight:
-        return const ['Курьер (Мопед)', 'Доставка (Авто)', 'Грузовой'];
+        return const ['Малый груз', 'Средний груз', 'Большой груз'];
       case BakeServiceType.towTruck:
       case BakeServiceType.mobileTire:
         return const ['Эвакуатор', 'Шиномонтаж'];
@@ -491,6 +493,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
     _to.dispose();
     _stop.dispose();
     _note.dispose();
+    _cargoWeight.dispose();
+    _cargoVolume.dispose();
     _orderRefreshTimer?.cancel();
     _arrivalCountdownTimer?.cancel();
     _arrivalBannerTimer?.cancel();
@@ -679,7 +683,14 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
           .select('*')
           .order('sort_order');
       final enabledRows = (rows as List).map((row) => Map<String,dynamic>.from(row as Map)).toList();
-      await prefs.setString('bake_enabled_tariffs_v1', jsonEncode(enabledRows));
+      final gazelleRaw = await Supabase.instance.client.from('taxi_gazelle_tariffs').select('*').eq('is_enabled', true);
+      final gazelleRows = (gazelleRaw as List).map((raw) {
+        final row = Map<String,dynamic>.from(raw as Map);
+        return <String,dynamic>{...row,'service':'freight','vehicle_class':row['title'],'is_enabled':true,
+          'minimum_price_kzt':row['base_price_kzt'],'multiplier':((row['weight_coefficient'] as num?)?.toDouble() ?? 1) * ((row['volume_coefficient'] as num?)?.toDouble() ?? 1)};
+      }).toList();
+      final allRows = [...enabledRows, ...gazelleRows];
+      await prefs.setString('bake_enabled_tariffs_v1', jsonEncode(allRows));
       final enabled = enabledRows.where((row)=>row['service']=='cityTaxi' && (row['is_active'] ?? row['is_enabled']) == true)
           .map((row) => (row['vehicle_class'] ?? row['title']).toString()).toSet();
       double? surge;
@@ -695,7 +706,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
       if (!mounted) return;
       setState(() {
         _enabledTariffClasses = enabled;
-        _tariffConfig = {for(final row in enabledRows) (row['vehicle_class'] ?? row['title']).toString(): row};
+        _tariffConfig = {for(final row in allRows) (row['vehicle_class'] ?? row['title']).toString(): row};
         if (surge != null) _surgeMultiplier = surge!;
         final ordered = _taxiTariffOrder.where(enabled.contains).toList();
         if (!enabled.contains(_vehicleClass)) {
@@ -2345,6 +2356,12 @@ out center tags;
       _message('Укажите адреса отправления и назначения');
       return;
     }
+    final cargoWeight = _service == BakeServiceType.freight ? double.tryParse(_cargoWeight.text.trim().replaceAll(',','.')) : null;
+    final cargoVolume = _service == BakeServiceType.freight ? double.tryParse(_cargoVolume.text.trim().replaceAll(',','.')) : null;
+    if (_service == BakeServiceType.freight && (cargoWeight == null || cargoVolume == null || cargoWeight <= 0 || cargoVolume <= 0)) { _message('Укажите положительный вес и объём груза'); return; }
+    final selectedGazelle = _tariffConfig[_vehicleClass];
+    if (_service == BakeServiceType.freight && selectedGazelle != null &&
+        (cargoWeight! > (selectedGazelle['max_weight_kg'] as num).toDouble() || cargoVolume! > (selectedGazelle['max_volume_m3'] as num).toDouble())) { _message('Груз превышает лимиты выбранного тарифа'); return; }
     if (!await ensurePassengerPhoneVerified(context)) return;
     if (!await _ensurePassengerContact()) return;
     setState(() => _sending = true);
@@ -2381,6 +2398,9 @@ out center tags;
         passengerName: passengerName.isEmpty ? null : passengerName,
         passengerPhone: passengerPhone.isEmpty ? null : passengerPhone,
         priceKzt: _fare,
+        cargoWeightKg: cargoWeight,
+        cargoVolumeM3: cargoVolume,
+        routeDistanceKm: _routeDistanceMeters > 0 ? _routeDistanceMeters / 1000 : null,
         paymentMethod: _payment,
         boostCount: 0,
       ));
@@ -4132,6 +4152,14 @@ out center tags;
                     ),
                     style: const TextStyle(fontSize: 12),
                   ),
+                  if (_service == BakeServiceType.freight) ...[
+                    const SizedBox(height: 8),
+                    Row(children:[
+                      Expanded(child:TextField(controller:_cargoWeight,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Вес груза · кг',isDense:true))),
+                      const SizedBox(width:8),
+                      Expanded(child:TextField(controller:_cargoVolume,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Объём · м³',isDense:true))),
+                    ]),
+                  ],
                 ],
                 const SizedBox(height: 5),
                 Row(children: [
@@ -5163,12 +5191,14 @@ class ServiceSelectionPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final options = <(String, String, String, BakeServiceType, String?)>[
-      ('Доставка (Авто)', 'delivery.png', 'от 1 000 ₸', BakeServiceType.parcel, 'Доставка (Авто)'),
-      ('Грузовой', 'cargo.png', '100 ₸/км', BakeServiceType.freight, 'Грузовой'),
-      ('Эвакуатор', 'tow.png', 'По тарифу', BakeServiceType.towTruck, 'Эвакуатор'),
-      ('Шиномонтаж', 'tire.png', 'По тарифу', BakeServiceType.mobileTire, 'Шиномонтаж'),
-    ];
+    final options = initialService == BakeServiceType.freight
+      ? tariffs.entries.where((entry) => entry.value['service'] == 'freight' && (entry.value['is_enabled'] ?? entry.value['is_active']) == true)
+          .map((entry) => (entry.key, 'cargo.png', 'До ${entry.value['max_weight_kg']} кг · ${entry.value['max_volume_m3']} м³', BakeServiceType.freight, entry.key)).toList()
+      : <(String, String, String, BakeServiceType, String?)>[
+          ('Доставка (Авто)', 'delivery.png', 'от 1 000 ₸', BakeServiceType.parcel, 'Доставка (Авто)'),
+          ('Эвакуатор', 'tow.png', 'По тарифу', BakeServiceType.towTruck, 'Эвакуатор'),
+          ('Шиномонтаж', 'tire.png', 'По тарифу', BakeServiceType.mobileTire, 'Шиномонтаж'),
+        ];
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
