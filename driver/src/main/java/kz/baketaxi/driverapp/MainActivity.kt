@@ -2357,7 +2357,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                         button.text = uiText("⇄  ${driverTabLabels[id] ?: "Межгород"} · $intercityOrderCount")
                     }
                 }
-                if (canShowIntercityOnMain) {
+                if ("intercity" in activeServices) {
                     val first = (0 until filtered.length()).mapNotNull { filtered.optJSONObject(it) }.firstOrNull {
                         val id = it.optString("id")
                         id.isNotBlank() && !skippedOrderIds.contains(id)
