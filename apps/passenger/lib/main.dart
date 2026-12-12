@@ -2217,6 +2217,9 @@ out center tags;
   }
 
   Future<void> _openServicePicker(BakeServiceType service) async {
+    if (service == BakeServiceType.freight) {
+      await _loadEnabledTariffs();
+    }
     if (service == BakeServiceType.intercity && !_isTariffEnabled('Межгород')) {
       await _showSoonService('Межгород');
       return;
@@ -2540,6 +2543,10 @@ out center tags;
           _showSoonService(title);
           return;
         }
+        if (title == 'Грузовой') {
+          _openServicePicker(BakeServiceType.freight);
+          return;
+        }
         if (_service == BakeServiceType.cityTaxi) {
           _openTariff(title, asset, price);
         } else {
@@ -2605,7 +2612,8 @@ out center tags;
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: () {
-            if (service == BakeServiceType.intercity) {
+            if (service == BakeServiceType.intercity ||
+                service == BakeServiceType.freight) {
               _openServicePicker(service);
               return;
             }
@@ -5207,7 +5215,9 @@ class ServiceSelectionPage extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        title: const Text('Выбор услуги'),
+        title: Text(initialService == BakeServiceType.freight
+            ? 'Газель · выбор грузоподъёмности'
+            : 'Выбор услуги'),
         backgroundColor: Colors.white,
         foregroundColor: const Color(0xFF172B3A),
         elevation: 0,
