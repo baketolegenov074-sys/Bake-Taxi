@@ -2539,12 +2539,12 @@ out center tags;
     final isEnabled = _isTariffEnabled(title);
     return GestureDetector(
       onTap: () {
-        if (!isEnabled) {
-          _showSoonService(title);
-          return;
-        }
         if (title == 'Грузовой') {
           _openServicePicker(BakeServiceType.freight);
+          return;
+        }
+        if (!isEnabled) {
+          _showSoonService(title);
           return;
         }
         if (_service == BakeServiceType.cityTaxi) {
