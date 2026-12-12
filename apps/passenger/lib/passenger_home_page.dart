@@ -2366,26 +2366,222 @@ class _IntercityParcelPageState extends State<IntercityParcelPage> {
     super.dispose();
   }
 
-  Future<PlaceResult?> _geocode(String address, String city) async {
-    final query = '$address, $city, Казахстан';
-    final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-      'q': query, 'format': 'jsonv2', 'limit': '1', 'countrycodes': 'kz',
-      'accept-language': 'ru',
-    });
-    final response = await http.get(uri, headers: const {
+  PlaceResult? _pickupPlace;
+  PlaceResult? _destinationPlace;
+  DateTime? _lastNominatimRequest;
+
+  Future<void> _respectNominatimLimit() async {
+    final now = DateTime.now();
+    final last = _lastNominatimRequest;
+    if (last != null) {
+      final wait = const Duration(seconds: 1) - now.difference(last);
+      if (wait > Duration.zero) await Future<void>.delayed(wait);
+    }
+    _lastNominatimRequest = DateTime.now();
+  }
+
+  String _addressTitle(Map<String, dynamic> address, String fallback) {
+    String first(List<String> keys) {
+      for (final key in keys) {
+        final value = address[key]?.toString().trim() ?? '';
+        if (value.isNotEmpty) return value;
+      }
+      return '';
+    }
+    final street = first(['road', 'pedestrian', 'residential', 'street', 'path']);
+    final house = first(['house_number', 'housenumber']);
+    if (street.isNotEmpty) return '$street${house.isEmpty ? '' : ', $house'}';
+    return first(['name']).isNotEmpty ? first(['name']) : fallback;
+  }
+
+  Future<List<PlaceResult>> _searchAddresses(String value, String city) async {
+    final query = value.trim();
+    if (query.length < 3) return const [];
+    final searchText = '$query, $city, Казахстан';
+    final headers = const {
       'User-Agent': 'BakeTaxiPassenger/1.0',
       'Accept': 'application/json',
-    }).timeout(const Duration(seconds: 15));
-    if (response.statusCode != 200) throw Exception('Сервис поиска адресов недоступен');
-    final rows = jsonDecode(response.body) as List<dynamic>;
-    if (rows.isEmpty) return null;
-    final row = Map<String, dynamic>.from(rows.first as Map);
-    final lat = double.tryParse(row['lat']?.toString() ?? '');
-    final lon = double.tryParse(row['lon']?.toString() ?? '');
-    if (lat == null || lon == null || !lat.isFinite || !lon.isFinite) return null;
-    return PlaceResult((row['display_name'] ?? query).toString(),
-      LatLng(lat, lon));
+    };
+    final results = <PlaceResult>[];
+    final seen = <String>{};
+    try {
+      final uri = Uri.https('photon.komoot.io', '/api/', {
+        'q': searchText, 'limit': '10', 'lang': 'ru',
+      });
+      final response = await http.get(uri, headers: headers)
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 200) {
+        final payload = jsonDecode(response.body) as Map<String, dynamic>;
+        for (final feature in payload['features'] as List<dynamic>? ?? const []) {
+          if (feature is! Map<String, dynamic>) continue;
+          final props = feature['properties'] as Map<String, dynamic>? ?? {};
+          final coords = (feature['geometry'] as Map<String, dynamic>?)?['coordinates'] as List<dynamic>?;
+          if (coords == null || coords.length < 2) continue;
+          final lon = (coords[0] as num).toDouble();
+          final lat = (coords[1] as num).toDouble();
+          if (!lat.isFinite || !lon.isFinite) continue;
+          final street = props['street']?.toString().trim() ?? '';
+          final house = props['housenumber']?.toString().trim() ?? '';
+          final title = street.isNotEmpty
+              ? '$street${house.isEmpty ? '' : ', $house'}'
+              : (props['name']?.toString().trim() ?? '');
+          if (title.isEmpty) continue;
+          final key = '${lat.toStringAsFixed(5)}:${lon.toStringAsFixed(5)}';
+          if (seen.add(key)) {
+            final district = (props['district'] ?? props['city'] ?? props['town'] ?? city).toString();
+            results.add(PlaceResult(title, LatLng(lat, lon), subtitle: district));
+          }
+        }
+      }
+    } catch (_) {}
+    if (results.length < 3) {
+      try {
+        await _respectNominatimLimit();
+        final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+          'q': searchText, 'format': 'jsonv2', 'limit': '8',
+          'countrycodes': 'kz', 'addressdetails': '1',
+          'accept-language': 'ru,kk',
+        });
+        final response = await http.get(uri, headers: headers)
+            .timeout(const Duration(seconds: 12));
+        if (response.statusCode == 200) {
+          for (final raw in jsonDecode(response.body) as List<dynamic>) {
+            if (raw is! Map<String, dynamic>) continue;
+            final lat = double.tryParse(raw['lat']?.toString() ?? '');
+            final lon = double.tryParse(raw['lon']?.toString() ?? '');
+            if (lat == null || lon == null || !lat.isFinite || !lon.isFinite) continue;
+            final address = raw['address'] as Map<String, dynamic>? ?? {};
+            final fallback = raw['name']?.toString() ??
+                raw['display_name']?.toString().split(',').first ?? query;
+            final title = _addressTitle(address, fallback);
+            final key = '${lat.toStringAsFixed(5)}:${lon.toStringAsFixed(5)}';
+            if (title.isNotEmpty && seen.add(key)) {
+              final district = (address['city'] ?? address['town'] ??
+                  address['village'] ?? city).toString();
+              results.add(PlaceResult(title, LatLng(lat, lon), subtitle: district));
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    return results.take(10).toList(growable: false);
   }
+
+  Future<PlaceResult?> _geocode(String address, String city) async {
+    final results = await _searchAddresses(address, city);
+    return results.isEmpty ? null : results.first;
+  }
+
+  Future<PlaceResult?> _reverseParcelPoint(LatLng point, String city) async {
+    try {
+      await _respectNominatimLimit();
+      final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
+        'lat': point.latitude.toString(), 'lon': point.longitude.toString(),
+        'format': 'jsonv2', 'addressdetails': '1', 'accept-language': 'ru,kk',
+      });
+      final response = await http.get(uri, headers: const {
+        'User-Agent': 'BakeTaxiPassenger/1.0', 'Accept': 'application/json',
+      }).timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) return null;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final address = data['address'] as Map<String, dynamic>? ?? {};
+      final fallback = data['name']?.toString() ??
+          data['display_name']?.toString().split(',').first ?? 'Точка на карте';
+      return PlaceResult(_addressTitle(address, fallback), point,
+        subtitle: (address['city'] ?? address['town'] ?? address['village'] ??
+            address['municipality'] ?? city).toString());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<PlaceResult?> _pickParcelPoint(String city) async {
+    PlaceResult? center;
+    try {
+      await _respectNominatimLimit();
+      final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+        'q': '$city, Казахстан', 'format': 'jsonv2', 'limit': '1',
+        'countrycodes': 'kz', 'accept-language': 'ru,kk',
+      });
+      final response = await http.get(uri, headers: const {
+        'User-Agent': 'BakeTaxiPassenger/1.0', 'Accept': 'application/json',
+      }).timeout(const Duration(seconds: 12));
+      if (response.statusCode == 200) {
+        final rows = jsonDecode(response.body) as List<dynamic>;
+        if (rows.isNotEmpty) {
+          final row = Map<String, dynamic>.from(rows.first as Map);
+          final lat = double.tryParse(row['lat']?.toString() ?? '');
+          final lon = double.tryParse(row['lon']?.toString() ?? '');
+          if (lat != null && lon != null && lat.isFinite && lon.isFinite) {
+            center = PlaceResult(city, LatLng(lat, lon));
+          }
+        }
+      }
+    } catch (_) {}
+    center ??= city.toLowerCase() == 'шымкент'
+        ? PlaceResult(city, const LatLng(42.3417, 69.5901)) : null;
+    if (center == null || !mounted) {
+      throw Exception('Не удалось открыть карту для города $city');
+    }
+    final selected = await Navigator.of(context).push<PlaceResult>(
+      MaterialPageRoute(fullscreenDialog: true, builder: (_) => MapPointPickerPage(
+        initialPoint: center!.point, title: 'Точка в городе $city')),
+    );
+    if (selected == null) return null;
+    return await _reverseParcelPoint(selected.point, city) ??
+        PlaceResult('Точка на карте', selected.point, subtitle: city);
+  }
+
+  Future<void> _openParcelAddressPicker(bool destination) async {
+    final city = (destination ? _toCity : _fromCity).text.trim();
+    if (city.isEmpty) {
+      setState(() => _error = destination
+          ? 'Сначала укажите город доставки' : 'Укажите город отправления');
+      return;
+    }
+    final controller = destination ? _destination : _pickup;
+    final selected = await Navigator.of(context).push<PlaceResult>(
+      MaterialPageRoute(fullscreenDialog: true, builder: (_) => _IntercityAddressPickerPage(
+        city: city, initialText: controller.text,
+        search: (query) => _searchAddresses(query, city),
+        resolveManual: (query) async => await _geocode(query, city),
+        pickOnMap: () => _pickParcelPoint(city))),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      controller.text = selected.title;
+      if (destination) { _destinationPlace = selected; } else { _pickupPlace = selected; }
+      _error = null;
+    });
+  }
+
+  Widget _parcelAddressField(String label, TextEditingController controller,
+      {required bool destination}) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Material(color: Colors.white, borderRadius: BorderRadius.circular(12),
+      child: InkWell(borderRadius: BorderRadius.circular(12),
+        onTap: () => _openParcelAddressPicker(destination),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 15),
+          child: Row(children: [
+            Icon(destination ? Icons.location_on_rounded : Icons.trip_origin_rounded,
+              color: destination ? const Color(0xFFDA8B37) : const Color(0xFF31866B)),
+            const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: const TextStyle(fontSize: 11, color: _muted)),
+              const SizedBox(height: 4),
+              Text(controller.text.isEmpty ? 'Нажмите, чтобы найти адрес или выбрать на карте' : controller.text,
+                maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
+                  color: controller.text.isEmpty ? _muted : _ink)),
+            ])),
+            const Icon(Icons.search_rounded, color: _muted),
+            const SizedBox(width: 5),
+            const Icon(Icons.map_outlined, color: _muted),
+          ]),
+        ),
+      ),
+    ),
+  );
 
   Future<void> _send() async {
     final fromCity = _fromCity.text.trim();
@@ -2409,12 +2605,11 @@ class _IntercityParcelPageState extends State<IntercityParcelPage> {
     setState(() { _sending = true; _error = null; });
     final repository = SupabaseBakeOrderRepository();
     try {
-      final pickup = await _geocode(_pickup.text.trim(), fromCity);
-      // Nominatim public service policy: keep requests at or below 1 per second.
-      await Future<void>.delayed(const Duration(seconds: 1));
-      final destination = await _geocode(_destination.text.trim(), toCity);
+      final pickup = _pickupPlace ?? await _geocode(_pickup.text.trim(), fromCity);
+      final destination = _destinationPlace ??
+          await _geocode(_destination.text.trim(), toCity);
       if (pickup == null || destination == null) {
-        throw Exception('Не удалось найти адрес. Уточните улицу и номер дома.');
+        throw Exception('Адрес не найден. Выберите подсказку или укажите точку на карте.');
       }
       final note = 'МЕЖГОРОД · ПОСЫЛКА\n'
           + 'Отправитель: ' + _senderName.text.trim() + ' · ' + _senderPhone.text.trim() + '\n'
@@ -2455,10 +2650,11 @@ class _IntercityParcelPageState extends State<IntercityParcelPage> {
 
   Widget _field(TextEditingController controller, String label, {
     TextInputType keyboard = TextInputType.text, int lines = 1, int maxLength = 120,
+    ValueChanged<String>? onChanged,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: TextField(controller: controller, keyboardType: keyboard,
-      minLines: lines, maxLines: lines, maxLength: maxLength,
+      minLines: lines, maxLines: lines, maxLength: maxLength, onChanged: onChanged,
       decoration: InputDecoration(labelText: label, filled: true, fillColor: Colors.white,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
     ),
@@ -2471,10 +2667,12 @@ class _IntercityParcelPageState extends State<IntercityParcelPage> {
       backgroundColor: Colors.white, foregroundColor: _ink),
     body: ListView(padding: const EdgeInsets.all(14), children: [
       const Text('Маршрут', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
-      _field(_fromCity, 'Город отправления', maxLength: 100),
-      _field(_pickup, 'Адрес забора посылки', maxLength: 120),
-      _field(_toCity, 'Город доставки', maxLength: 100),
-      _field(_destination, 'Адрес получателя', maxLength: 120),
+      _field(_fromCity, 'Город отправления', maxLength: 100,
+        onChanged: (_) { _pickupPlace = null; _pickup.clear(); }),
+      _parcelAddressField('Адрес забора посылки', _pickup, destination: false),
+      _field(_toCity, 'Город доставки', maxLength: 100,
+        onChanged: (_) { _destinationPlace = null; _destination.clear(); }),
+      _parcelAddressField('Адрес получателя', _destination, destination: true),
       const SizedBox(height: 4),
       const Text('Отправитель', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
       _field(_senderName, 'Имя отправителя', maxLength: 80),
