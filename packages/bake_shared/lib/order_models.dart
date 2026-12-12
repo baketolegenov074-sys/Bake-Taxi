@@ -70,6 +70,9 @@ class BakeOrderRequest {
     this.bookingMode = 'seats',
     this.seatsCount = 1,
     this.paymentMethod = 'cash',
+    this.cargoWeightKg,
+    this.cargoVolumeM3,
+    this.routeDistanceKm,
   });
 
   final String id;
@@ -96,6 +99,9 @@ class BakeOrderRequest {
   final String bookingMode;
   final int seatsCount;
   final String paymentMethod;
+  final double? cargoWeightKg;
+  final double? cargoVolumeM3;
+  final double? routeDistanceKm;
   bool get isBoosted => boostCount > 0;
   bool get isIntercityParcel => service == BakeServiceType.intercity && bookingMode == 'parcel';
 
@@ -162,6 +168,9 @@ class BakeOrderRequest {
         'bookingMode': bookingMode,
         'seatsCount': seatsCount,
         'paymentMethod': paymentMethod,
+        if (cargoWeightKg != null) 'cargoWeightKg': cargoWeightKg,
+        if (cargoVolumeM3 != null) 'cargoVolumeM3': cargoVolumeM3,
+        if (routeDistanceKm != null) 'routeDistanceKm': routeDistanceKm,
       };
 
   factory BakeOrderRequest.fromJson(Map<String, Object?> json) =>
@@ -198,5 +207,8 @@ class BakeOrderRequest {
         bookingMode: json['bookingMode'] as String? ?? 'seats',
         seatsCount: (json['seatsCount'] as num?)?.toInt() ?? 1,
         paymentMethod: json['paymentMethod'] as String? ?? 'cash',
+        cargoWeightKg: (json['cargoWeightKg'] as num?)?.toDouble(),
+        cargoVolumeM3: (json['cargoVolumeM3'] as num?)?.toDouble(),
+        routeDistanceKm: (json['routeDistanceKm'] as num?)?.toDouble(),
       );
 }
