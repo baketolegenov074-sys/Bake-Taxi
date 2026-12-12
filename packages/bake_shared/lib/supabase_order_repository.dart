@@ -164,6 +164,30 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
     }).eq('user_id', userId);
   }
 
+  Future<BakeOrderRequest> reserveIntercityOrder({required String orderId}) async {
+    try {
+      final row = await _client.rpc(
+        'taxi_driver_reserve_intercity_order',
+        params: {'p_order_id': orderId},
+      );
+      return _fromRow(Map<String, dynamic>.from(row as Map));
+    } on PostgrestException catch (error) {
+      throw BakeApiException(error.message);
+    }
+  }
+
+  Future<BakeOrderRequest> startIntercityOrder({required String orderId}) async {
+    try {
+      final row = await _client.rpc(
+        'taxi_driver_start_intercity_order',
+        params: {'p_order_id': orderId},
+      );
+      return _fromRow(Map<String, dynamic>.from(row as Map));
+    } on PostgrestException catch (error) {
+      throw BakeApiException(error.message);
+    }
+  }
+
   @override
   Future<BakeOrderRequest> acceptOrder({required String orderId}) async {
     try {
