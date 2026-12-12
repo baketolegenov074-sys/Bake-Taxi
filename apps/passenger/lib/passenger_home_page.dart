@@ -1814,7 +1814,8 @@ class _IntercityPageState extends State<IntercityPage> {
       final client=Supabase.instance.client;
       final userId=await requireBakeUserId();
       final staleRows=await client.from('taxi_orders').select('id')
-          .eq('passenger_id',userId).eq('service','intercity').eq('status','searching');
+          .eq('passenger_id',userId).eq('service','intercity').eq('status','searching')
+          .or('booking_mode.is.null,booking_mode.neq.parcel');
       for(final stale in (staleRows as List)){
         final staleId=stale['id']?.toString();
         if(staleId==null||staleId.isEmpty)continue;
