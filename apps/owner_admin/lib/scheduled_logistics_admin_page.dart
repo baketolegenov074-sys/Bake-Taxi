@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:bake_shared/bake_shared.dart';
 
-class ScheduledLogisticsAdminPage extends StatefulWidget {
+extension _ScheduledFirstOrNull<T> on Iterable<T> { T? get firstOrNull { final it=iterator; return it.moveNext()?it.current:null; } }\n\nclass ScheduledLogisticsAdminPage extends StatefulWidget {
   const ScheduledLogisticsAdminPage({super.key,required this.pinProvider});
   final String Function() pinProvider;
   @override State<ScheduledLogisticsAdminPage> createState()=>_ScheduledLogisticsAdminPageState();
@@ -34,7 +34,7 @@ class _ScheduledLogisticsAdminPageState extends State<ScheduledLogisticsAdminPag
 
   Future<void> _createTrip()async{
     if(_cities.isEmpty||_drivers.isEmpty){_message('Нет городов или проверенных водителей');return;}
-    String cityId=_cities.first.id,driverId=_drivers.first['user_id'].toString(),?zoneId;
+    String cityId=_cities.first.id,driverId=_drivers.first['user_id'].toString();\n    String? zoneId;
     final selected=<String>{};
     DateTime departure=DateTime.now().add(const Duration(days:1));
     departure=DateTime(departure.year,departure.month,departure.day,8);
