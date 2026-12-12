@@ -1298,17 +1298,10 @@ class MainActivity : ComponentActivity(), LocationListener {
             }
             "intercity" -> {
                 heading("МЕЖГОРОД", "Заказы на междугородние поездки", "Выберите направления и условия поездки")
-                val mainSwitch = CheckBox(this).apply {
-                    text = uiText("Показывать Межгород на главном экране")
-                    isChecked = intercityMainOfferEnabled
-                    setTextColor(navy)
-                    setOnCheckedChangeListener { _, checked ->
-                        intercityMainOfferEnabled = checked
-                        prefs.edit().putBoolean("intercity_main_offer_enabled", checked).apply()
-                        if (checked && online) refreshIntercityFeed(false)
-                    }
-                }
-                tabContent.addView(mainSwitch)
+                tabContent.addView(text(
+                    "Межгород и посылки также отображаются в общей ленте «Заказы».",
+                    12f, muted, false
+                ).apply { setPadding(0, dp(3), 0, dp(8)) })
                 val notificationSwitch = CheckBox(this).apply {
                     text = uiText("Верхние уведомления о заказах Межгорода")
                     isChecked = intercityTopNotificationsEnabled
