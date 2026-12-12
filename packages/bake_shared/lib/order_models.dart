@@ -73,6 +73,7 @@ class BakeOrderRequest {
     this.cargoWeightKg,
     this.cargoVolumeM3,
     this.routeDistanceKm,
+    this.cargoPhotoUrl,
   });
 
   final String id;
@@ -102,6 +103,7 @@ class BakeOrderRequest {
   final double? cargoWeightKg;
   final double? cargoVolumeM3;
   final double? routeDistanceKm;
+  final String? cargoPhotoUrl;
   bool get isBoosted => boostCount > 0;
   bool get isIntercityParcel => service == BakeServiceType.intercity && bookingMode == 'parcel';
 
@@ -171,6 +173,7 @@ class BakeOrderRequest {
         if (cargoWeightKg != null) 'cargoWeightKg': cargoWeightKg,
         if (cargoVolumeM3 != null) 'cargoVolumeM3': cargoVolumeM3,
         if (routeDistanceKm != null) 'routeDistanceKm': routeDistanceKm,
+        if (cargoPhotoUrl != null) 'cargoPhotoUrl': cargoPhotoUrl,
       };
 
   factory BakeOrderRequest.fromJson(Map<String, Object?> json) =>
@@ -210,5 +213,6 @@ class BakeOrderRequest {
         cargoWeightKg: (json['cargoWeightKg'] as num?)?.toDouble(),
         cargoVolumeM3: (json['cargoVolumeM3'] as num?)?.toDouble(),
         routeDistanceKm: (json['routeDistanceKm'] as num?)?.toDouble(),
+        cargoPhotoUrl: json['cargoPhotoUrl'] as String?,
       );
 }
