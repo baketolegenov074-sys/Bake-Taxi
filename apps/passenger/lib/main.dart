@@ -641,7 +641,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
                     maxLines: 2,
                     maxLength: 500,
                     decoration: InputDecoration(
-                      labelText: _service == BakeTaxiServiceType.parcel
+                      labelText: (_service == BakeTaxiServiceType.parcel || _service == BakeTaxiServiceType.intercityParcel)
                           ? 'Что нужно доставить?'
                            : _service == BakeTaxiServiceType.freight
                               ? 'Опишите груз, габариты и адрес доставки'
@@ -1100,7 +1100,11 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
     }
     setState(() => _searching = true);
     try {
-      final result = await _geocode('$query, Шымкент, Казахстан');
+      final result = await _geocode(_service == BakeTaxiServiceType.intercity ||
+              _service == BakeTaxiServiceType.parcel ||
+              _service == BakeTaxiServiceType.intercityParcel
+          ? '$query, Казахстан'
+          : '$query, Шымкент, Казахстан');
       if (result == null) {
         _message('Адрес отправления не найден');
         return;
