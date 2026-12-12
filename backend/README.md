@@ -42,3 +42,17 @@ A driver cannot accept another order while an accepted, arriving or in-progress 
 
 The current `X-Dev-User-Id` identity is still a development shim; it does not establish passenger/driver roles or verify a driver's eligibility. Do not expose these endpoints to the public internet. No real
 SMS login, payments, push notifications, live GPS or production dispatch exists.
+
+
+## Intercity parcel dispatch (development)
+
+- Passenger intercity screen offers two order types: a passenger trip or an intercity parcel.
+- Intercity parcels use the separate `intercityParcel` service type, so local `parcel` deliveries remain unchanged.
+- Drivers who select `intercity` receive `intercityParcel` orders in the same available-orders feed.
+- The passenger sets the requested delivery price; the driver accepts the order through the existing atomic acceptance endpoint.
+- `GET /v1/config/services` exposes the public parcel-service availability flag.
+- `GET /v1/admin/parcels` lists intercity parcel orders.
+- `PUT /v1/admin/services/parcel` enables or pauses new intercity parcel orders with JSON `{"enabled":true|false}`.
+- Admin endpoints require the temporary `X-Dev-User-Id` to be included in the server environment variable `BAKE_TAXI_ADMIN_IDS` (comma-separated). This is a development-only allowlist, not production authentication.
+
+Pausing the service blocks new `intercityParcel` orders and removes them from the intercity driver feed. Existing orders remain stored and visible in the admin history.
