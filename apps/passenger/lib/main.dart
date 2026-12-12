@@ -2346,6 +2346,7 @@ out center tags;
   }
 
   Future<void> _submitOrder() async {
+    if (_service == BakeServiceType.freight) await _loadEnabledTariffs();
     if (_enabledPaymentMethods.isEmpty || !_enabledPaymentMethods.contains(_payment)) {
       _message('Выберите доступный способ оплаты');
       return;
