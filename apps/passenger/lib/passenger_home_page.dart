@@ -13,6 +13,7 @@ const _gold = Color(0xFFE3BD70);
 const _surface = Colors.white;
 const _page = Color(0xFFF7F7F5);
 const _muted = Color(0xFF687386);
+const _intercityApiUrl = String.fromEnvironment('BAKE_TAXI_API_URL', defaultValue: String.fromEnvironment('JIBEK_API_URL'));
 
 class PassengerHomePage extends StatefulWidget {
   const PassengerHomePage({super.key});
@@ -550,6 +551,29 @@ class _IntercityPageState extends State<IntercityPage> {
   int _seats = 1;
   String _tripType = 'Место в машине';
   String _mode = 'Поездка';
+  bool _parcelEnabled = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadParcelAvailability();
+  }
+
+  Future<void> _loadParcelAvailability() async {
+    if (_intercityApiUrl.isEmpty) return;
+    try {
+      final response = await http.get(Uri.parse(_intercityApiUrl).resolve('/v1/config/services'));
+      if (response.statusCode != 200) return;
+      final config = jsonDecode(response.body) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _parcelEnabled = config['parcelEnabled'] == true;
+        if (!_parcelEnabled) _mode = 'Поездка';
+      });
+    } catch (_) {
+      // The server enforces availability when submitting; keep the form usable offline.
+    }
+  }
 
   @override
   void dispose() {
@@ -651,9 +675,10 @@ class _IntercityPageState extends State<IntercityPage> {
       const Text('Междугородние заказы', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: _ink)),
       const SizedBox(height: 14),
       SegmentedButton<String>(
-        segments: const [
-          ButtonSegment(value: 'Поездка', label: Text('Поездка'), icon: Icon(Icons.directions_car_rounded)),
-          ButtonSegment(value: 'Посылка', label: Text('Посылка'), icon: Icon(Icons.inventory_2_rounded)),
+        segments: [
+          const ButtonSegment(value: 'Поездка', label: Text('Поездка'), icon: Icon(Icons.directions_car_rounded)),
+          if (_parcelEnabled)
+            const ButtonSegment(value: 'Посылка', label: Text('Посылка'), icon: Icon(Icons.inventory_2_rounded)),
         ],
         selected: {_mode},
         onSelectionChanged: (value) => setState(() => _mode = value.first),
