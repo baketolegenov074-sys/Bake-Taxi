@@ -34,6 +34,18 @@ class _ScheduledLogisticsAdminPageState extends State<ScheduledLogisticsAdminPag
   String _parcelStatus(String s)=>switch(s){'awaiting_collection'=>'Ожидает сбора','collection_day'=>'День сбора','prepared'=>'Подготовлена','assigned_to_trip'=>'Назначена в рейс','in_transit'=>'В пути','at_door'=>'У двери','delivered'=>'Получена','failed_delivery'=>'Не доставлена','returning'=>'Возврат','returned'=>'Возвращена','cancelled'=>'Отменена',_=>s};
   List<Map<String,dynamic>> get _filteredQueue=>_queue.where((p)=>_filter=='Все'||p['status']==_filter).toList();
 
+  Future<void> _assignZone(Map<String,dynamic> parcel)async{
+    final options=_zones.where((z)=>z['city_id']==parcel['destination_city_id']&&z['is_enabled']!=false).toList();
+    if(options.isEmpty){_message('Сначала создайте геозону для этого города');return;}
+    String zoneId=options.first['id'].toString();
+    final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,setD)=>AlertDialog(
+      title:const Text('Назначить сектор'),
+      content:DropdownButtonFormField<String>(value:zoneId,items:options.map((z)=>DropdownMenuItem(value:z['id'].toString(),child:Text(z['name'].toString()))).toList(),onChanged:(v)=>setD(()=>zoneId=v??zoneId)),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Отмена')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Сохранить'))],
+    )));
+    if(ok==true){try{await _repo.assignZone(widget.pinProvider(),parcel['id'].toString(),zoneId);await _load();}catch(e){_message('Не удалось назначить сектор: $e');}}
+  }
+
   Future<void> _createTrip()async{
     if(_cities.isEmpty||_drivers.isEmpty){_message('Нет городов или проверенных водителей');return;}
     String cityId=_cities.first.id,driverId=_drivers.first['user_id'].toString();\n    String? zoneId;
@@ -125,12 +137,16 @@ class _ScheduledLogisticsAdminPageState extends State<ScheduledLogisticsAdminPag
     FilledButton.icon(onPressed:_createTrip,icon:const Icon(Icons.route),label:const Text('Сформировать рейс из очереди')),
     const SizedBox(height:8),
     if(_filteredQueue.isEmpty)const Padding(padding:EdgeInsets.all(20),child:Text('Посылок нет')),
-    ..._filteredQueue.map((p)=>Card(child:ListTile(
-      leading:const Icon(Icons.inventory_2_outlined),
-      title:Text((p['recipient_name']??'Получатель').toString(),style:const TextStyle(fontWeight:FontWeight.w800)),
-      subtitle:Text('${_city(p['destination_city_id']?.toString())} · ${_zone(p['zone_id']?.toString())}\n${p['recipient_address']??''}\nСбор: ${p['collection_date']??'—'}',maxLines:4,overflow:TextOverflow.ellipsis),
-      isThreeLine:true,trailing:Text(_parcelStatus((p['status']??'').toString()),style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700)),
-    ))),
+    ..._filteredQueue.map((p)=>Card(child:Column(children:[
+      ListTile(
+        leading:const Icon(Icons.inventory_2_outlined),
+        title:Text((p['recipient_name']??'Получатель').toString(),style:const TextStyle(fontWeight:FontWeight.w800)),
+        subtitle:Text('${_city(p['destination_city_id']?.toString())} · ${_zone(p['zone_id']?.toString())}\n${p['recipient_address']??''}\nСбор: ${p['collection_date']??'—'}',maxLines:4,overflow:TextOverflow.ellipsis),
+        isThreeLine:true,trailing:Text(_parcelStatus((p['status']??'').toString()),style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700)),
+      ),
+      if(['awaiting_collection','collection_day','prepared'].contains(p['status']))
+        Align(alignment:Alignment.centerRight,child:TextButton.icon(onPressed:()=>_assignZone(p),icon:const Icon(Icons.grid_view,size:16),label:const Text('Назначить сектор'))),
+    ]))),
   ]));
 
   Widget _tripsTab()=>RefreshIndicator(onRefresh:_load,child:ListView(padding:const EdgeInsets.all(14),children:[
