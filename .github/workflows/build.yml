@@ -5,11 +5,13 @@ on:
     branches:
       - safe-rename-bake-taxi
       - passenger-yandex-screen
+      - feature/intercity-parcels
     tags:
       - 'v*'
   pull_request:
     branches:
       - safe-rename-bake-taxi
+      - passenger-yandex-screen
   workflow_dispatch:
 
 permissions:
@@ -25,8 +27,9 @@ jobs:
       - name: Verify selected branch
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" != "refs/heads/safe-rename-bake-taxi" && "$GITHUB_REF" != "refs/heads/passenger-yandex-screen" ]]; then
-            echo "::error::Select safe-rename-bake-taxi or passenger-yandex-screen in Run workflow. No files were changed."
+          selected_branch="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
+          if [[ "$selected_branch" != "safe-rename-bake-taxi" && "$selected_branch" != "passenger-yandex-screen" && "$selected_branch" != "feature/intercity-parcels" ]]; then
+            echo "::error::Select a supported BAKE Taxi application branch. No files were changed."
             exit 1
           fi
 

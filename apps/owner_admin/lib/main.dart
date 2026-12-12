@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'permissions/startup_permissions.dart';
 
 void main() => runApp(const BakeTaxiOwnerApp());
@@ -7,6 +9,8 @@ const _ink = Color(0xFF172B3A);
 const _muted = Color(0xFF718096);
 const _yellow = Color(0xFFFFC928);
 const _surface = Color(0xFFF5F7FA);
+const _apiUrl = String.fromEnvironment('BAKE_TAXI_API_URL');
+const _adminUserId = String.fromEnvironment('BAKE_TAXI_ADMIN_USER_ID');
 
 class BakeTaxiOwnerApp extends StatelessWidget {
   const BakeTaxiOwnerApp({super.key});
@@ -49,10 +53,10 @@ class _OwnerShellState extends State<OwnerShell> {
       requestBakeTaxiPermissions();
     });
   }
-  final pages = const [OverviewPage(), DriversPage(), OrdersPage(), TariffsPage(), CashSosPage()];
-  final labels = const ['Обзор', 'Водители', 'Заказы', 'Тарифы', 'Касса / SOS'];
+  final pages = const [OverviewPage(), DriversPage(), OrdersPage(), ParcelAdminPage(), TariffsPage(), CashSosPage()];
+  final labels = const ['Обзор', 'Водители', 'Заказы', 'Посылки', 'Тарифы', 'Касса / SOS'];
   final icons = const [Icons.dashboard_rounded, Icons.groups_rounded, Icons.receipt_long_rounded,
-    Icons.tune_rounded, Icons.account_balance_wallet_rounded];
+    Icons.inventory_2_rounded, Icons.tune_rounded, Icons.account_balance_wallet_rounded];
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -190,6 +194,154 @@ class OrdersPage extends StatelessWidget {
     const EmptyPanel(icon: Icons.receipt_long_outlined, title: 'Заказы не загружены',
       detail: 'Здесь будут текущие и завершённые поездки, доставки, грузовые и дорожные заявки.'),
   ]);
+}
+
+class ParcelAdminPage extends StatefulWidget {
+  const ParcelAdminPage({super.key});
+  @override
+  State<ParcelAdminPage> createState() => _ParcelAdminPageState();
+}
+
+class _ParcelAdminPageState extends State<ParcelAdminPage> {
+  bool? _enabled;
+  bool _loading = false;
+  String? _error;
+  List<Map<String, dynamic>> _orders = [];
+
+  Map<String, String> get _headers => {
+    'Content-Type': 'application/json',
+    if (_adminUserId.isNotEmpty) 'X-Dev-User-Id': _adminUserId,
+  };
+
+  Uri _uri(String path) => Uri.parse(_apiUrl).resolve(path);
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (_apiUrl.isEmpty || _adminUserId.isEmpty) {
+      setState(() => _error = 'Не настроены BAKE_TAXI_API_URL и BAKE_TAXI_ADMIN_USER_ID. Сервер также должен включить ваш ID в BAKE_TAXI_ADMIN_IDS.');
+      return;
+    }
+    setState(() { _loading = true; _error = null; });
+    try {
+      final responses = await Future.wait([
+        http.get(_uri('/v1/config/services')),
+        http.get(_uri('/v1/admin/parcels'), headers: _headers),
+      ]);
+      if (responses[0].statusCode != 200 || responses[1].statusCode != 200) {
+        throw Exception('Сервер отклонил запрос (${responses[1].statusCode})');
+      }
+      final config = jsonDecode(responses[0].body) as Map<String, dynamic>;
+      final orders = jsonDecode(responses[1].body) as List<dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _enabled = config['parcelEnabled'] == true;
+        _orders = orders.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Не удалось загрузить посылки: $e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _setEnabled(bool value) async {
+    if (_loading) return;
+    setState(() => _loading = true);
+    try {
+      final response = await http.put(
+        _uri('/v1/admin/services/parcel'),
+        headers: _headers,
+        body: jsonEncode({'enabled': value}),
+      );
+      if (response.statusCode != 200) {
+        final body = jsonDecode(response.body);
+        throw Exception(body is Map ? body['detail'] : 'HTTP ${response.statusCode}');
+      }
+      if (!mounted) return;
+      setState(() { _enabled = value; _error = null; });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(value ? 'Приём посылок включён' : 'Приём новых посылок остановлен'),
+      ));
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Настройка не изменена: $e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  String _status(String value) => switch (value) {
+    'searching' => 'Ищет водителя',
+    'accepted' => 'Водитель назначен',
+    'driverArriving' => 'Водитель едет за посылкой',
+    'inProgress' => 'В пути',
+    'completed' => 'Доставлена',
+    'cancelled' => 'Отменена',
+    _ => value,
+  };
+
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: _load,
+    child: ListView(padding: const EdgeInsets.all(18), children: [
+      const PageTitle('Посылки', subtitle: 'Междугородние отправления и контроль сервиса'),
+      const SizedBox(height: 16),
+      Card(child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Приём новых заказов', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+          const SizedBox(height: 6),
+          const Text('При выключении новые посылки не создаются и не попадают водителям. Уже созданные заказы и история сохраняются.'),
+          const SizedBox(height: 8),
+          if (_enabled != null) SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(_enabled! ? 'Посылки включены' : 'Посылки отключены'),
+            value: _enabled!,
+            onChanged: _loading ? null : _setEnabled,
+          ) else const Text('Состояние сервиса не загружено', style: TextStyle(color: _muted)),
+        ]),
+      )),
+      const SectionTitle('Все заказы на посылки'),
+      if (_loading) const Center(child: Padding(
+        padding: EdgeInsets.all(20), child: CircularProgressIndicator(),
+      )),
+      if (_error != null) InfoBanner(_error!),
+      if (!_loading && _error == null && _orders.isEmpty)
+        const EmptyPanel(icon: Icons.inventory_2_outlined, title: 'Посылок пока нет',
+          detail: 'Новые междугородние отправления появятся здесь после создания заказа пассажиром.'),
+      ..._orders.map((order) => Card(
+        margin: const EdgeInsets.only(bottom: 10),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text('№ ${order['id']}', style: const TextStyle(fontWeight: FontWeight.w900, color: _ink))),
+              Chip(label: Text(_status('${order['status']}'))),
+            ]),
+            Text('${order['pickup']?['address'] ?? 'Точка отправления'} → ${order['destination']?['address'] ?? 'Точка доставки'}',
+              style: const TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            Text('${order['priceKzt'] ?? 0} ₸', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF16834A))),
+            if ((order['note'] ?? '').toString().isNotEmpty)
+              Text(order['note'].toString(), style: const TextStyle(color: _muted, height: 1.35)),
+            if (order['driverId'] != null) Text('Водитель: ${order['driverId']}'),
+            Text('Создан: ${order['createdAt'] ?? '—'}', style: const TextStyle(fontSize: 11, color: _muted)),
+          ]),
+        ),
+      )),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: _loading ? null : _load,
+        icon: const Icon(Icons.refresh_rounded),
+        label: const Text('Обновить список'),
+      ),
+    ]),
+  );
 }
 
 class TariffsPage extends StatefulWidget {

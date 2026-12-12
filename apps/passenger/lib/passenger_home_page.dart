@@ -13,6 +13,7 @@ const _gold = Color(0xFFE3BD70);
 const _surface = Colors.white;
 const _page = Color(0xFFF7F7F5);
 const _muted = Color(0xFF687386);
+const _intercityApiUrl = String.fromEnvironment('BAKE_TAXI_API_URL', defaultValue: String.fromEnvironment('JIBEK_API_URL'));
 
 class PassengerHomePage extends StatefulWidget {
   const PassengerHomePage({super.key});
@@ -350,7 +351,7 @@ class _PassengerProfilePageState extends State<PassengerProfilePage> {
 
   String _serviceTitle(BakeTaxiServiceType service) => switch (service) {
     BakeTaxiServiceType.cityTaxi => 'Такси', BakeTaxiServiceType.intercity => 'Межгород',
-    BakeTaxiServiceType.parcel => 'Доставка', BakeTaxiServiceType.freight => 'Грузовой',
+    BakeTaxiServiceType.parcel => 'Доставка', BakeTaxiServiceType.intercityParcel => 'Межгород · Посылка', BakeTaxiServiceType.freight => 'Грузовой',
     BakeTaxiServiceType.towTruck => 'Эвакуатор', BakeTaxiServiceType.mobileTire => 'Шиномонтаж',
   };
 
@@ -538,59 +539,217 @@ class IntercityPage extends StatefulWidget {
 }
 
 class _IntercityPageState extends State<IntercityPage> {
+  final _origin = TextEditingController(text: 'Шымкент');
   final _destination = TextEditingController();
+  final _senderName = TextEditingController();
+  final _senderPhone = TextEditingController();
+  final _recipientName = TextEditingController();
+  final _recipientPhone = TextEditingController();
+  final _parcelDescription = TextEditingController();
+  final _parcelWeight = TextEditingController();
+  final _parcelPrice = TextEditingController();
   int _seats = 1;
   String _tripType = 'Место в машине';
+  String _mode = 'Поездка';
+  bool _parcelEnabled = true;
+
   @override
-  void dispose() { _destination.dispose(); super.dispose(); }
+  void initState() {
+    super.initState();
+    _loadParcelAvailability();
+  }
+
+  Future<void> _loadParcelAvailability() async {
+    if (_intercityApiUrl.isEmpty) return;
+    try {
+      final response = await http.get(Uri.parse(_intercityApiUrl).resolve('/v1/config/services'));
+      if (response.statusCode != 200) return;
+      final config = jsonDecode(response.body) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _parcelEnabled = config['parcelEnabled'] == true;
+        if (!_parcelEnabled) _mode = 'Поездка';
+      });
+    } catch (_) {
+      // The server enforces availability when submitting; keep the form usable offline.
+    }
+  }
+
+  @override
+  void dispose() {
+    _origin.dispose();
+    _destination.dispose();
+    _senderName.dispose();
+    _senderPhone.dispose();
+    _recipientName.dispose();
+    _recipientPhone.dispose();
+    _parcelDescription.dispose();
+    _parcelWeight.dispose();
+    _parcelPrice.dispose();
+    super.dispose();
+  }
+
+  Widget _field(TextEditingController controller, String label, {TextInputType? keyboard, int lines = 1, int? maxLength}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: TextField(
+          controller: controller,
+          keyboardType: keyboard,
+          maxLines: lines,
+          maxLength: maxLength,
+          decoration: InputDecoration(labelText: label),
+        ),
+      );
+
+  void _continue() {
+    final origin = _origin.text.trim();
+    final destination = _destination.text.trim();
+    if (origin.isEmpty || destination.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Укажите город отправления и город доставки')),
+      );
+      return;
+    }
+    if (_mode == 'Посылка') {
+      final requiredFields = [
+        _senderName, _senderPhone, _recipientName, _recipientPhone,
+        _parcelDescription, _parcelWeight, _parcelPrice,
+      ];
+      if (requiredFields.any((field) => field.text.trim().isEmpty)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Заполните все данные отправления и получателя')),
+        );
+        return;
+      }
+      final price = int.tryParse(_parcelPrice.text.replaceAll(' ', '').trim());
+      final weight = double.tryParse(_parcelWeight.text.replaceAll(',', '.').trim());
+      if (price == null || price < 250 || price > 10000000) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Укажите цену от 250 ₸ до 10 000 000 ₸')),
+        );
+        return;
+      }
+      if (weight == null || weight <= 0 || weight > 1000) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Укажите корректный вес посылки')),
+        );
+        return;
+      }
+      final note = [
+        'МЕЖГОРОД • ПОСЫЛКА',
+        'Отправитель: ${_senderName.text.trim()}',
+        'Телефон отправителя: ${_senderPhone.text.trim()}',
+        'Получатель: ${_recipientName.text.trim()}',
+        'Телефон получателя: ${_recipientPhone.text.trim()}',
+        'Содержимое: ${_parcelDescription.text.trim()}',
+        'Вес: ${weight.toString()} кг',
+      ].join('; ');
+      Navigator.push(context, MaterialPageRoute(builder: (_) => PassengerMapPage(
+        initialService: BakeTaxiServiceType.intercityParcel,
+        initialPickup: origin,
+        initialDestination: destination,
+        initialNote: note,
+        initialPriceKzt: price,
+      )));
+      return;
+    }
+    Navigator.push(context, MaterialPageRoute(builder: (_) => PassengerMapPage(
+      initialService: BakeTaxiServiceType.intercity,
+      initialPickup: origin,
+      initialDestination: destination,
+      initialNote: _tripType == 'Место в машине'
+          ? 'Межгород: с попутчиками; мест: $_seats'
+          : 'Межгород: весь салон',
+    )));
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: _page,
-    appBar: AppBar(title: const Text('Межгород', style: TextStyle(fontWeight: FontWeight.w900)), backgroundColor: _surface, foregroundColor: _ink, elevation: 0),
+    appBar: AppBar(
+      title: const Text('Межгород', style: TextStyle(fontWeight: FontWeight.w900)),
+      backgroundColor: _surface,
+      foregroundColor: _ink,
+      elevation: 0,
+    ),
     body: ListView(padding: const EdgeInsets.all(18), children: [
-      const Text('Куда поедем?', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: _ink)),
+      const Text('Междугородние заказы', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: _ink)),
+      const SizedBox(height: 14),
+      SegmentedButton<String>(
+        segments: [
+          const ButtonSegment(value: 'Поездка', label: Text('Поездка'), icon: Icon(Icons.directions_car_rounded)),
+          if (_parcelEnabled)
+            const ButtonSegment(value: 'Посылка', label: Text('Посылка'), icon: Icon(Icons.inventory_2_rounded)),
+        ],
+        selected: {_mode},
+        onSelectionChanged: (value) => setState(() => _mode = value.first),
+      ),
+      const SizedBox(height: 18),
+      _field(_origin, 'Город отправления', maxLength: 80),
+      _field(_destination, 'Город доставки', maxLength: 80),
+      if (_mode == 'Поездка') ...[
+        Card(
+          color: _surface,
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0xFFEDEDE8))),
+          child: Column(children: [
+            RadioListTile<String>(
+              value: 'Место в машине',
+              groupValue: _tripType,
+              onChanged: (v) => setState(() => _tripType = v ?? 'Место в машине'),
+              title: const Text('С попутчиками', style: TextStyle(fontWeight: FontWeight.w900)),
+              subtitle: const Text('Место в машине'),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const SizedBox(height: 12),
+                Row(children: [
+                  const Expanded(child: Text('Количество мест', style: TextStyle(fontWeight: FontWeight.w700))),
+                  IconButton(onPressed: _seats > 1 ? () => setState(() => _seats--) : null, icon: const Icon(Icons.remove_circle_outline)),
+                  Text('$_seats', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                  IconButton(onPressed: _seats < 4 ? () => setState(() => _seats++) : null, icon: const Icon(Icons.add_circle_outline)),
+                ]),
+                const Text('Цена будет рассчитана по маршруту', style: TextStyle(color: _muted, fontSize: 12)),
+              ]),
+            ),
+          ]),
+        ),
+        Card(
+          color: _surface,
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0xFFEDEDE8))),
+          child: RadioListTile<String>(
+            value: 'Весь салон',
+            groupValue: _tripType,
+            onChanged: (v) => setState(() => _tripType = v ?? 'Место в машине'),
+            title: const Text('Весь салон', style: TextStyle(fontWeight: FontWeight.w900)),
+            subtitle: const Text('Отдельная машина для вашей поездки • цена рассчитывается по маршруту'),
+          ),
+        ),
+      ] else ...[
+        const Text('Данные отправления', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: _ink)),
+        _field(_senderName, 'Имя отправителя', maxLength: 50),
+        _field(_senderPhone, 'Телефон отправителя', keyboard: TextInputType.phone, maxLength: 20),
+        _field(_recipientName, 'Имя получателя', maxLength: 50),
+        _field(_recipientPhone, 'Телефон получателя', keyboard: TextInputType.phone, maxLength: 20),
+        _field(_parcelDescription, 'Что находится в посылке?', lines: 2, maxLength: 120),
+        _field(_parcelWeight, 'Вес, кг', keyboard: const TextInputType.numberWithOptions(decimal: true), maxLength: 8),
+        _field(_parcelPrice, 'Предлагаемая цена доставки, ₸', keyboard: TextInputType.number, maxLength: 10),
+        const Text(
+          'Посылка появится в общей ленте межгорода. Водители увидят ваш маршрут, описание, вес и предложенную цену.',
+          style: TextStyle(color: _muted, fontSize: 12, height: 1.4),
+        ),
+      ],
       const SizedBox(height: 16),
-      const TextField(decoration: InputDecoration(prefixIcon: Icon(Icons.trip_origin), labelText: 'Откуда', hintText: 'Шымкент'), readOnly: true),
-      const SizedBox(height: 10),
-      TextField(controller: _destination, decoration: const InputDecoration(prefixIcon: Icon(Icons.location_on), labelText: 'Куда', hintText: 'Введите город')),
-      const SizedBox(height: 20),
-      Card(color: _surface, elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0xFFEDEDE8))), child: Column(children: [
-        RadioListTile<String>(value: 'Место в машине', groupValue: _tripType, onChanged: (v) => setState(() => _tripType = v ?? 'Место в машине'), title: const Text('С попутчиками', style: TextStyle(fontWeight: FontWeight.w900)), subtitle: const Text('Место в машине')),
-        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const SizedBox(height: 12),
-        Row(children: [
-          const Expanded(child: Text('Количество мест', style: TextStyle(fontWeight: FontWeight.w700))),
-          IconButton(onPressed: _seats > 1 ? () => setState(() => _seats--) : null, icon: const Icon(Icons.remove_circle_outline)),
-          Text('$_seats', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-          IconButton(onPressed: _seats < 4 ? () => setState(() => _seats++) : null, icon: const Icon(Icons.add_circle_outline)),
-        ]),
-        const Text('Цена будет рассчитана по маршруту', style: TextStyle(color: _muted, fontSize: 12)),
-      ])),
-      ])),
-      Card(color: _surface, elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0xFFEDEDE8))), child: RadioListTile<String>(
-        value: 'Весь салон', groupValue: _tripType, onChanged: (v) => setState(() => _tripType = v ?? 'Место в машине'),
-        title: const Text('Весь салон', style: TextStyle(fontWeight: FontWeight.w900)),
-        subtitle: const Text('Отдельная машина для вашей поездки • цена рассчитывается по маршруту'),
-      )),
-      const SizedBox(height: 16),
-      SizedBox(height: 56, child: FilledButton(
-        style: FilledButton.styleFrom(backgroundColor: _gold, foregroundColor: _ink),
-        onPressed: () {
-          if (_destination.text.trim().isEmpty) {
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Укажите город назначения')));
-            return;
-          }
-          Navigator.push(context, MaterialPageRoute(builder: (_) => PassengerMapPage(
-            initialService: BakeTaxiServiceType.intercity,
-            initialDestination: _destination.text.trim(),
-            initialNote: _tripType == 'Место в машине'
-                ? 'Межгород: с попутчиками; мест: $_seats'
-                : 'Межгород: весь салон',
-          )));
-        },
-        child: const Text('Продолжить', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
-      )),
+      SizedBox(
+        height: 56,
+        child: FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: _gold, foregroundColor: _ink),
+          onPressed: _continue,
+          child: const Text('Продолжить', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+        ),
+      ),
     ]),
   );
 }

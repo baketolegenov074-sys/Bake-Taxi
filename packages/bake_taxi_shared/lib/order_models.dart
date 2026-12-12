@@ -1,5 +1,5 @@
 /// Shared domain contract used by the passenger app, driver app and API.
-enum BakeTaxiServiceType { cityTaxi, intercity, parcel, freight, towTruck, mobileTire }
+enum BakeTaxiServiceType { cityTaxi, intercity, parcel, intercityParcel, freight, towTruck, mobileTire }
 
 enum BakeTaxiOrderStatus {
   draft,
@@ -101,11 +101,13 @@ class BakeTaxiOrderRequest {
       return 'Для городского такси выберите класс автомобиля';
     }
     if ((service == BakeTaxiServiceType.parcel ||
+            service == BakeTaxiServiceType.intercityParcel ||
             service == BakeTaxiServiceType.freight ||
             service == BakeTaxiServiceType.towTruck ||
             service == BakeTaxiServiceType.mobileTire) &&
         (note == null || note!.trim().isEmpty)) {
-      return service == BakeTaxiServiceType.parcel
+      return service == BakeTaxiServiceType.parcel ||
+              service == BakeTaxiServiceType.intercityParcel
           ? 'Опишите посылку и что нужно доставить'
           : service == BakeTaxiServiceType.freight
               ? 'Опишите груз, габариты и адрес доставки'

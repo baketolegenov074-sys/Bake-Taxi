@@ -48,6 +48,7 @@ void main() {
     test('requires service details for parcel, tow truck and mobile tire', () {
       for (final service in [
         BakeTaxiServiceType.parcel,
+        BakeTaxiServiceType.intercityParcel,
         BakeTaxiServiceType.towTruck,
         BakeTaxiServiceType.mobileTire,
       ]) {

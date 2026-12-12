@@ -1,0 +1,31 @@
+name: BAKE Taxi backend tests
+
+on:
+  push:
+    branches:
+      - feature/intercity-parcels
+  pull_request:
+    branches:
+      - passenger-yandex-screen
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+          pip install pytest
+      - name: Run API tests
+        working-directory: backend
+        run: pytest -q
