@@ -39,6 +39,9 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
       'bookingMode': row['booking_mode'],
       'seatsCount': row['seats_count'],
       'paymentMethod': row['payment_method'] ?? 'cash',
+      'cargoWeightKg': row['cargo_weight_kg'],
+      'cargoVolumeM3': row['cargo_volume_m3'],
+      'routeDistanceKm': row['route_distance_km'],
     });
   }
 
@@ -53,6 +56,11 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
         'vehicle_class': order.vehicleClass,
         'note': order.note,
         'price_kzt': order.priceKzt,
+        if (order.service == BakeServiceType.freight) ...{
+          'cargo_weight_kg': order.cargoWeightKg,
+          'cargo_volume_m3': order.cargoVolumeM3,
+          'route_distance_km': order.routeDistanceKm,
+        },
         'payment_method': order.paymentMethod,
         if (order.service == BakeServiceType.intercity) ...{
           'from_city': order.fromCity,
