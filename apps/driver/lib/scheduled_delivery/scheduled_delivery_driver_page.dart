@@ -80,6 +80,21 @@ class _ScheduledDeliveryDriverPageState extends State<ScheduledDeliveryDriverPag
     try{await _repo.reportFailure(parcelId,reason);await _load();_message('Причина недоставки сохранена');}
     catch(e){_message('Ошибка: $e');}
   }
+  Future<void> _navigateTrip(List<Map<String,dynamic>> stops)async{
+    final parcels=stops.map(_parcel).whereType<ScheduledParcel>().where((p)=>p.recipientLat!=null&&p.recipientLng!=null).toList();
+    if(parcels.length<2){_message('Для общего маршрута нужны GPS-координаты минимум двух адресов');return;}
+    try{
+      final current=await Geolocator.getCurrentPosition();
+      final destination=parcels.last;
+      final waypoints=parcels.take(parcels.length-1).map((p)=>'${p.recipientLat},${p.recipientLng}').join('|');
+      final uri=Uri.https('www.google.com','/maps/dir/',{
+        'api':'1','origin':'${current.latitude},${current.longitude}',
+        'destination':'${destination.recipientLat},${destination.recipientLng}',
+        'waypoints':waypoints,'travelmode':'driving',
+      });
+      if(!await launchUrl(uri,mode:LaunchMode.externalApplication))_message('Не удалось открыть маршрут');
+    }catch(e){_message('Не удалось определить текущее местоположение: $e');}
+  }
   Future<void> _navigate(ScheduledParcel parcel)async{
     if(parcel.recipientLat==null||parcel.recipientLng==null){_message('У адреса нет GPS-координат');return;}
     final uri=Uri.parse('https://www.google.com/maps/dir/?api=1&destination=${parcel.recipientLat},${parcel.recipientLng}&travelmode=driving');
@@ -99,6 +114,7 @@ class _ScheduledDeliveryDriverPageState extends State<ScheduledDeliveryDriverPag
             Text('Выезд: ${trip['departure_at']??'—'}'),
             Text('Статус: $status · Посылок: ${stops.length}'),
             if((trip['total_distance_km'] as num?)!=null)Text('Маршрут: ${(trip['total_distance_km'] as num).toStringAsFixed(1)} км'),
+            if(stops.length>1)Align(alignment:Alignment.centerRight,child:TextButton.icon(onPressed:()=>_navigateTrip(stops),icon:const Icon(Icons.map_outlined),label:const Text('Открыть весь маршрут'))),
             if(status=='assigned'||status=='ready')Padding(padding:const EdgeInsets.only(top:10),child:SizedBox(width:double.infinity,child:FilledButton.icon(
               onPressed:_workingTrip==id?null:()=>_start(trip),icon:const Icon(Icons.play_arrow),label:Text(_workingTrip==id?'Подготовка маршрута…':'Оптимизировать и начать рейс')))),
             const Divider(height:22),
