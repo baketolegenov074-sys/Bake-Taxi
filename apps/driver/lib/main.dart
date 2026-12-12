@@ -597,6 +597,8 @@ class _DriverMapPageState extends State<DriverMapPage> {
         return 'Межгород';
       case BakeTaxiServiceType.parcel:
         return 'Доставка посылки';
+      case BakeTaxiServiceType.intercityParcel:
+        return 'Межгород · Посылка';
       case BakeTaxiServiceType.freight:
         return 'Грузовой';
       case BakeTaxiServiceType.towTruck:
