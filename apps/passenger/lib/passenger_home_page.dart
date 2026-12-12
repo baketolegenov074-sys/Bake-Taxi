@@ -2178,6 +2178,19 @@ class _IntercityPageState extends State<IntercityPage> {
                   ],
                 )
           : SafeArea(child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+                child: SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final created = await Navigator.of(context).push<bool>(
+                      MaterialPageRoute(builder: (_) => const IntercityParcelPage()),
+                    );
+                    if (created == true && mounted) await _loadActiveIntercityOrder();
+                  },
+                  icon: const Icon(Icons.inventory_2_outlined),
+                  label: const Text('Отправить посылку между городами'),
+                )),
+              ),
               Expanded(child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(12, 7, 12, 5),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -2307,6 +2320,166 @@ class _IntercityPageState extends State<IntercityPage> {
             ])),
     );
   }
+}
+
+class IntercityParcelPage extends StatefulWidget {
+  const IntercityParcelPage({super.key});
+  @override
+  State<IntercityParcelPage> createState() => _IntercityParcelPageState();
+}
+
+class _IntercityParcelPageState extends State<IntercityParcelPage> {
+  final _fromCity = TextEditingController(text: 'Шымкент');
+  final _toCity = TextEditingController();
+  final _pickup = TextEditingController();
+  final _destination = TextEditingController();
+  final _senderName = TextEditingController();
+  final _senderPhone = TextEditingController();
+  final _receiverName = TextEditingController();
+  final _receiverPhone = TextEditingController();
+  final _description = TextEditingController();
+  final _weight = TextEditingController();
+  final _price = TextEditingController();
+  bool _sending = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final c in [_fromCity, _toCity, _pickup, _destination, _senderName,
+      _senderPhone, _receiverName, _receiverPhone, _description, _weight, _price]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<PlaceResult?> _geocode(String address, String city) async {
+    final query = '$address, $city, Казахстан';
+    final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+      'q': query, 'format': 'jsonv2', 'limit': '1', 'countrycodes': 'kz',
+      'accept-language': 'ru',
+    });
+    final response = await http.get(uri, headers: const {
+      'User-Agent': 'BakeTaxiPassenger/1.0',
+      'Accept': 'application/json',
+    }).timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) throw Exception('Сервис поиска адресов недоступен');
+    final rows = jsonDecode(response.body) as List<dynamic>;
+    if (rows.isEmpty) return null;
+    final row = Map<String, dynamic>.from(rows.first as Map);
+    final lat = double.tryParse(row['lat']?.toString() ?? '');
+    final lon = double.tryParse(row['lon']?.toString() ?? '');
+    if (lat == null || lon == null || !lat.isFinite || !lon.isFinite) return null;
+    return PlaceResult(title: (row['display_name'] ?? query).toString(),
+      point: LatLng(lat, lon));
+  }
+
+  Future<void> _send() async {
+    final fromCity = _fromCity.text.trim();
+    final toCity = _toCity.text.trim();
+    final weight = double.tryParse(_weight.text.trim().replaceAll(',', '.'));
+    final price = int.tryParse(_price.text.trim().replaceAll(' ', ''));
+    if (fromCity.length < 2 || toCity.length < 2 ||
+        fromCity.toLowerCase() == toCity.toLowerCase()) {
+      setState(() => _error = 'Укажите разные города отправления и доставки');
+      return;
+    }
+    if (_pickup.text.trim().isEmpty || _destination.text.trim().isEmpty ||
+        _senderName.text.trim().isEmpty || _senderPhone.text.trim().length < 7 ||
+        _receiverName.text.trim().isEmpty || _receiverPhone.text.trim().length < 7 ||
+        _description.text.trim().isEmpty || weight == null || weight <= 0 || weight > 1000 ||
+        price == null || price < 250 || price > 10000000) {
+      setState(() => _error = 'Заполните адреса, контакты, описание, вес (до 1000 кг) и цену от 250 ₸');
+      return;
+    }
+    if (!await ensurePassengerPhoneVerified(context)) return;
+    setState(() { _sending = true; _error = null; });
+    final repository = SupabaseBakeOrderRepository();
+    try {
+      final pickup = await _geocode(_pickup.text.trim(), fromCity);
+      final destination = await _geocode(_destination.text.trim(), toCity);
+      if (pickup == null || destination == null) {
+        throw Exception('Не удалось найти адрес. Уточните улицу и номер дома.');
+      }
+      final note = 'МЕЖГОРОД · ПОСЫЛКА\n'
+          + 'Отправитель: ' + _senderName.text.trim() + ' · ' + _senderPhone.text.trim() + '\n'
+          + 'Получатель: ' + _receiverName.text.trim() + ' · ' + _receiverPhone.text.trim() + '\n'
+          + 'Вес: ' + weight.toString() + ' кг\n'
+          + 'Описание: ' + _description.text.trim();
+      final order = await repository.createOrder(BakeOrderRequest(
+        id: 'bake-intercity-parcel-\${DateTime.now().microsecondsSinceEpoch}',
+        service: BakeServiceType.intercity,
+        pickup: BakeGeoPoint(latitude: pickup.point.latitude, longitude: pickup.point.longitude,
+          address: fromCity + ', ' + _pickup.text.trim()),
+        destination: BakeGeoPoint(latitude: destination.point.latitude, longitude: destination.point.longitude,
+          address: toCity + ', ' + _destination.text.trim()),
+        createdAt: DateTime.now(),
+        vehicleClass: 'Посылка',
+        note: note,
+        passengerName: _senderName.text.trim(),
+        passengerPhone: _senderPhone.text.trim(),
+        priceKzt: price,
+        fromCity: fromCity,
+        toCity: toCity,
+        bookingMode: 'parcel',
+        seatsCount: 1,
+      ));
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('active_order_id', order.id);
+      await prefs.setString('bake_taxi_intercity_order_id', order.id);
+      await prefs.setString('bake_taxi_intercity_active_order_v1', jsonEncode(order.toJson()));
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      repository.close();
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Widget _field(TextEditingController controller, String label, {
+    TextInputType keyboard = TextInputType.text, int lines = 1,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: TextField(controller: controller, keyboardType: keyboard,
+      minLines: lines, maxLines: lines,
+      decoration: InputDecoration(labelText: label, filled: true, fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: _page,
+    appBar: AppBar(title: const Text('Межгород · Посылка'),
+      backgroundColor: Colors.white, foregroundColor: _ink),
+    body: ListView(padding: const EdgeInsets.all(14), children: [
+      const Text('Маршрут', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+      _field(_fromCity, 'Город отправления'),
+      _field(_pickup, 'Адрес забора посылки'),
+      _field(_toCity, 'Город доставки'),
+      _field(_destination, 'Адрес получателя'),
+      const SizedBox(height: 4),
+      const Text('Отправитель', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+      _field(_senderName, 'Имя отправителя'),
+      _field(_senderPhone, 'Телефон отправителя', keyboard: TextInputType.phone),
+      const Text('Получатель', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+      _field(_receiverName, 'Имя получателя'),
+      _field(_receiverPhone, 'Телефон получателя', keyboard: TextInputType.phone),
+      const Text('Посылка', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+      _field(_description, 'Что внутри / описание', lines: 2),
+      _field(_weight, 'Вес, кг', keyboard: const TextInputType.numberWithOptions(decimal: true)),
+      _field(_price, 'Ваша цена, ₸', keyboard: TextInputType.number),
+      if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 10),
+        child: Text(_error!, style: const TextStyle(color: Colors.red))),
+      SizedBox(height: 52, child: FilledButton(
+        onPressed: _sending ? null : _send,
+        style: FilledButton.styleFrom(backgroundColor: _gold, foregroundColor: _ink),
+        child: _sending ? const CircularProgressIndicator()
+          : const Text('Опубликовать посылку', style: TextStyle(fontWeight: FontWeight.w900)),
+      )),
+    ]),
+  );
 }
 
 class _IntercityAddressPickerPage extends StatefulWidget {
