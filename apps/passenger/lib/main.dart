@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -4263,7 +4264,7 @@ out center tags;
                       )
                     else
                       Row(children: [
-                        FutureBuilder<List<int>>(
+                        FutureBuilder<Uint8List>(
                           future: _cargoPhoto!.readAsBytes(),
                           builder: (context, snapshot) => ClipRRect(
                             borderRadius: BorderRadius.circular(10),
