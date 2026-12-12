@@ -2596,9 +2596,7 @@ out center tags;
   Widget _categoryChip(String title, IconData icon, BakeServiceType service) {
     final active = service == BakeServiceType.towTruck
         ? (_service == BakeServiceType.towTruck || _service == BakeServiceType.mobileTire)
-        : service == BakeServiceType.freight
-            ? (_service == BakeServiceType.freight || _service == BakeServiceType.parcel)
-            : _service == service;
+        : _service == service;
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: Material(
