@@ -2160,7 +2160,8 @@ out center tags;
       final minimum = (config['minimum_price_kzt'] as num?)?.toDouble() ?? 450;
       final multiplier = (config['multiplier'] as num?)?.toDouble() ?? 1;
       final distanceKm = _routeDistanceMeters / 1000;
-      final total = (base + distanceKm * perKm) * multiplier * _surgeMultiplier;
+      final surge = _service == BakeServiceType.freight ? 1.0 : _surgeMultiplier;
+      final total = (base + distanceKm * perKm) * multiplier * surge;
       return _roundFareTo50(math.max(minimum, total).round());
     }
     final economyRaw = _economyFareRaw * _surgeMultiplier;
