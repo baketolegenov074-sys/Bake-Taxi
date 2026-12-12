@@ -962,7 +962,9 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   }
 
   Widget _activeOrderCard(BakeOrderRequest order) {
-    final next = _nextStatus(order.status);
+    final next = order.isIntercityParcel && order.status == BakeOrderStatus.accepted
+        ? BakeOrderStatus.arrived
+        : _nextStatus(order.status);
     return Card(
       color: const Color(0xFFEAF5F1),
       margin: const EdgeInsets.only(bottom: 14),
@@ -983,7 +985,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
                 style: const TextStyle(color: Color(0xFF687386))),
           const SizedBox(height: 12),
           if (!order.isIntercityParcel ||
-              order.status == BakeOrderStatus.driverArriving ||
+              order.status == BakeOrderStatus.accepted ||
               order.status == BakeOrderStatus.inProgress)
             SizedBox(
               width: double.infinity,
@@ -1033,8 +1035,8 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
             SizedBox(width: double.infinity, child: FilledButton(
               onPressed: () => _advanceOrder(order, next),
               child: Text(order.isIntercityParcel
-                  ? next == BakeOrderStatus.driverArriving ? 'Еду за посылкой'
-                    : next == BakeOrderStatus.inProgress ? 'Посылку забрал · Начать доставку'
+                  ? next == BakeOrderStatus.arrived ? 'Посылку забрал'
+                    : next == BakeOrderStatus.inProgress ? 'Начать доставку'
                     : 'Завершить доставку'
                   : next == BakeOrderStatus.driverArriving ? 'Я выехал к пассажиру'
                     : next == BakeOrderStatus.inProgress ? 'Начать поездку'
@@ -1118,11 +1120,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         _startDriverLocationPublishing();
       }
       _notice(updated.status == BakeOrderStatus.completed ? 'Заказ завершён' : _statusLabel(updated.status));
-      if (updated.isIntercityParcel &&
-          updated.status == BakeOrderStatus.driverArriving) {
-        await _buildNativeRoute(updated.pickup);
-        await openDriverNavigation(context, updated.pickup);
-      } else if (updated.status == BakeOrderStatus.inProgress) {
+      if (updated.status == BakeOrderStatus.inProgress) {
         await _buildNativeRoute(updated.destination);
         await openDriverNavigation(context, updated.destination);
       }
