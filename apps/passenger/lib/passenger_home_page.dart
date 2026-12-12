@@ -350,7 +350,7 @@ class _PassengerProfilePageState extends State<PassengerProfilePage> {
 
   String _serviceTitle(BakeTaxiServiceType service) => switch (service) {
     BakeTaxiServiceType.cityTaxi => 'Такси', BakeTaxiServiceType.intercity => 'Межгород',
-    BakeTaxiServiceType.parcel => 'Доставка', BakeTaxiServiceType.freight => 'Грузовой',
+    BakeTaxiServiceType.parcel => 'Доставка', BakeTaxiServiceType.intercityParcel => 'Межгород · Посылка', BakeTaxiServiceType.freight => 'Грузовой',
     BakeTaxiServiceType.towTruck => 'Эвакуатор', BakeTaxiServiceType.mobileTire => 'Шиномонтаж',
   };
 
