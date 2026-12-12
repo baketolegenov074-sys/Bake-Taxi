@@ -787,6 +787,13 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
           Text('До подачи: ${_pickupDistance(order)}', style: const TextStyle(color: Color(0xFF687386), fontWeight: FontWeight.w700)),
           Text('Откуда: ${order.pickup.address ?? 'Точка на карте'}', maxLines: 1, overflow: TextOverflow.ellipsis),
           Text('Куда: ${order.destination.address ?? 'Точка на карте'}', maxLines: 1, overflow: TextOverflow.ellipsis),
+          if (order.cargoPhotoUrl != null && order.cargoPhotoUrl!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(
+              order.cargoPhotoUrl!, height: 112, width: double.infinity, fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => const Text('Фото груза недоступно'),
+            )),
+          ],
           const SizedBox(height: 8),
           const Row(children: [Icon(Icons.open_in_new_rounded, size: 15), SizedBox(width: 5),
             Text('Открыть подробности заказа', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800))]),
@@ -1008,6 +1015,13 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
           if (order.note != null && order.note!.trim().isNotEmpty)
             Text((order.isIntercityParcel ? 'Данные посылки: ' : 'Комментарий: ') + order.note!,
                 style: const TextStyle(color: Color(0xFF687386))),
+          if (order.cargoPhotoUrl != null && order.cargoPhotoUrl!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(
+              order.cargoPhotoUrl!, height: 160, width: double.infinity, fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => const Text('Фото груза недоступно'),
+            )),
+          ],
           const SizedBox(height: 12),
           if (!order.isIntercityParcel ||
               order.status == BakeOrderStatus.accepted ||
