@@ -620,7 +620,7 @@ class _IntercityPageState extends State<IntercityPage> {
         'Вес: ${weight.toString()} кг',
       ].join('; ');
       Navigator.push(context, MaterialPageRoute(builder: (_) => PassengerMapPage(
-        initialService: BakeTaxiServiceType.parcel,
+        initialService: BakeTaxiServiceType.intercityParcel,
         initialPickup: origin,
         initialDestination: destination,
         initialNote: note,
