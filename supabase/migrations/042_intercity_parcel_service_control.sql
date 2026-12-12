@@ -36,7 +36,9 @@ returns boolean
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $
+declare
+  v_pin_hash text;
 begin
   if auth.uid() is null or not exists (
     select 1 from public.taxi_admins a where a.user_id = auth.uid()
@@ -44,7 +46,10 @@ begin
     raise exception 'Нет прав администратора' using errcode = '42501';
   end if;
 
-  if not public.taxi_owner_verify_pin(p_pin) then
+  select p.owner_pin_hash into v_pin_hash
+    from public.park_settings p where p.id = 1;
+  if p_pin is null or v_pin_hash is null
+     or extensions.crypt(p_pin, v_pin_hash) <> v_pin_hash then
     raise exception 'Неверный PIN владельца' using errcode = '42501';
   end if;
 
