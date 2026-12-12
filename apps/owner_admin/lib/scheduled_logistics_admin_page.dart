@@ -48,7 +48,8 @@ class _ScheduledLogisticsAdminPageState extends State<ScheduledLogisticsAdminPag
 
   Future<void> _createTrip()async{
     if(_cities.isEmpty||_drivers.isEmpty){_message('Нет городов или проверенных водителей');return;}
-    String cityId=_cities.first.id,driverId=_drivers.first['user_id'].toString();\n    String? zoneId;
+    String cityId=_cities.first.id,driverId=_drivers.first['user_id'].toString();
+    String? zoneId;
     final selected=<String>{};
     DateTime departure=DateTime.now().add(const Duration(days:1));
     departure=DateTime(departure.year,departure.month,departure.day,8);
