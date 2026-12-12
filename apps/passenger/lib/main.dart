@@ -18,6 +18,7 @@ import 'package:http/http.dart' as http;
 import 'package:bake_shared/bake_shared.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'passenger_app_settings.dart';
 import 'passenger_chat_page.dart';
@@ -358,6 +359,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> with WidgetsBinding
   final TextEditingController _note = TextEditingController();
   final TextEditingController _cargoWeight = TextEditingController();
   final TextEditingController _cargoVolume = TextEditingController();
+  XFile? _cargoPhoto;
+  String? _cargoPhotoUrl;
 
   LatLng? _fromPoint;
   LatLng? _toPoint;
@@ -2349,6 +2352,80 @@ out center tags;
     return true;
   }
 
+  Future<void> _pickCargoPhoto() async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.camera_alt_outlined),
+            title: const Text('Сфотографировать груз'),
+            onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: const Text('Выбрать из галереи'),
+            onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
+          ),
+        ]),
+      ),
+    );
+    if (source == null) return;
+    try {
+      final image = await ImagePicker().pickImage(
+        source: source,
+        imageQuality: 82,
+        maxWidth: 1920,
+        maxHeight: 1920,
+      );
+      if (image == null || !mounted) return;
+      final bytes = await image.readAsBytes();
+      if (bytes.length > 8 * 1024 * 1024) {
+        _message('Фото должно быть не больше 8 МБ');
+        return;
+      }
+      setState(() {
+        _cargoPhoto = image;
+        _cargoPhotoUrl = null;
+      });
+    } catch (error) {
+      _message('Не удалось открыть фото: $error');
+    }
+  }
+
+  Future<String> _uploadCargoPhoto() async {
+    final image = _cargoPhoto;
+    if (image == null) throw Exception('Добавьте фотографию груза');
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) throw Exception('Нет активной сессии пассажира');
+    final extension = switch (image.mimeType) {
+      'image/png' => 'png',
+      'image/webp' => 'webp',
+      _ => 'jpg',
+    };
+    final contentType = switch (extension) {
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      _ => 'image/jpeg',
+    };
+    final path = '$userId/${DateTime.now().microsecondsSinceEpoch}.$extension';
+    await Supabase.instance.client.storage
+        .from('taxi-cargo-photos')
+        .uploadBinary(
+          path,
+          await image.readAsBytes(),
+          fileOptions: FileOptions(
+            contentType: contentType,
+            cacheControl: '3600',
+            upsert: false,
+          ),
+        );
+    return Supabase.instance.client.storage
+        .from('taxi-cargo-photos')
+        .getPublicUrl(path);
+  }
+
   Future<void> _submitOrder() async {
     if (_service == BakeServiceType.freight) await _loadEnabledTariffs();
     if (_service == BakeServiceType.freight && _tariffConfig[_vehicleClass]?['service'] != 'freight') {
@@ -2369,6 +2446,7 @@ out center tags;
     final cargoWeight = _service == BakeServiceType.freight ? double.tryParse(_cargoWeight.text.trim().replaceAll(',','.')) : null;
     final cargoVolume = _service == BakeServiceType.freight ? double.tryParse(_cargoVolume.text.trim().replaceAll(',','.')) : null;
     if (_service == BakeServiceType.freight && (cargoWeight == null || cargoVolume == null || cargoWeight <= 0 || cargoVolume <= 0)) { _message('Укажите положительный вес и объём груза'); return; }
+    if (_service == BakeServiceType.freight && _cargoPhoto == null && (_cargoPhotoUrl == null || _cargoPhotoUrl!.isEmpty)) { _message('Добавьте обязательную фотографию груза'); return; }
     final selectedGazelle = _tariffConfig[_vehicleClass];
     if (_service == BakeServiceType.freight && selectedGazelle != null &&
         (cargoWeight! > (selectedGazelle['max_weight_kg'] as num).toDouble() || cargoVolume! > (selectedGazelle['max_volume_m3'] as num).toDouble())) { _message('Груз превышает лимиты выбранного тарифа'); return; }
@@ -2380,6 +2458,9 @@ out center tags;
       final prefs = await SharedPreferences.getInstance();
       final passengerName = prefs.getString('bake_passenger_name') ?? '';
       final passengerPhone = prefs.getString('bake_passenger_phone') ?? '';
+      if (_service == BakeServiceType.freight) {
+        _cargoPhotoUrl ??= await _uploadCargoPhoto();
+      }
       final order = await repository.createOrder(BakeOrderRequest(
         id: 'bake-${DateTime.now().microsecondsSinceEpoch}',
         service: _service,
@@ -2411,6 +2492,7 @@ out center tags;
         cargoWeightKg: cargoWeight,
         cargoVolumeM3: cargoVolume,
         routeDistanceKm: _routeDistanceMeters > 0 ? _routeDistanceMeters / 1000 : null,
+        cargoPhotoUrl: _service == BakeServiceType.freight ? _cargoPhotoUrl : null,
         paymentMethod: _payment,
         boostCount: 0,
       ));
@@ -4172,6 +4254,32 @@ out center tags;
                       const SizedBox(width:8),
                       Expanded(child:TextField(controller:_cargoVolume,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Объём · м³',isDense:true))),
                     ]),
+                    const SizedBox(height: 9),
+                    if (_cargoPhoto == null)
+                      OutlinedButton.icon(
+                        onPressed: _sending ? null : _pickCargoPhoto,
+                        icon: const Icon(Icons.add_a_photo_outlined),
+                        label: const Text('Добавить фото груза · обязательно'),
+                      )
+                    else
+                      Row(children: [
+                        FutureBuilder<List<int>>(
+                          future: _cargoPhoto!.readAsBytes(),
+                          builder: (context, snapshot) => ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: snapshot.hasData
+                                ? Image.memory(snapshot.data!, width: 76, height: 76, fit: BoxFit.cover)
+                                : const SizedBox(width: 76, height: 76, child: Center(child: CircularProgressIndicator())),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(child: Text('Фото груза добавлено', style: TextStyle(fontWeight: FontWeight.w800))),
+                        IconButton(
+                          tooltip: 'Заменить фото',
+                          onPressed: _sending ? null : _pickCargoPhoto,
+                          icon: const Icon(Icons.edit_outlined),
+                        ),
+                      ]),
                   ],
                 ],
                 const SizedBox(height: 5),
