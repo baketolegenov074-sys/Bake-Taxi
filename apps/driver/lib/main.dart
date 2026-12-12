@@ -945,7 +945,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('МОЙ ЗАКАЗ', style: TextStyle(fontWeight: FontWeight.w900, color: Color(0xFF16834A))),
           const SizedBox(height: 6),
-          Text(_serviceLabel(order.service),
+          Text(order.isIntercityParcel ? 'Межгород · Посылка' : _serviceLabel(order.service),
               style: const TextStyle(fontWeight: FontWeight.w900, color: Color(0xFF10243A))),
           const SizedBox(height: 4),
           Text(_statusLabel(order.status), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
@@ -953,7 +953,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
           Text('Куда: ' + (order.destination.address ?? 'Точка на карте')),
           if (order.vehicleClass != null) Text('Класс: ' + order.vehicleClass!),
           if (order.note != null && order.note!.trim().isNotEmpty)
-            Text('Комментарий: ' + order.note!,
+            Text((order.isIntercityParcel ? 'Данные посылки: ' : 'Комментарий: ') + order.note!,
                 style: const TextStyle(color: Color(0xFF687386))),
           const SizedBox(height: 12),
           SizedBox(
@@ -1271,7 +1271,7 @@ class _DriverIncomingOrderPageState extends State<DriverIncomingOrderPage> {
         Row(children: [
           Expanded(child: _info('До подачи', widget.pickupDistance, Icons.near_me_rounded)),
           const SizedBox(width: 8),
-          Expanded(child: _info('Услуга', order.service.name, Icons.local_taxi_rounded)),
+          Expanded(child: _info('Услуга', order.isIntercityParcel ? 'Посылка' : order.service.name, Icons.local_taxi_rounded)),
         ]),
         const SizedBox(height: 14),
         Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
