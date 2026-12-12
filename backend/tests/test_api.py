@@ -308,3 +308,88 @@ def test_driver_cannot_go_offline_while_trip_is_active(client):
     active = client.get("/v1/driver/orders/active", headers=HEAD_D)
     assert active.status_code == 200
     assert active.json()["id"] == order_id
+
+
+def test_intercity_parcel_appears_in_intercity_feed_not_local_parcel(client):
+    intercity_parcel = client.post(
+        "/v1/orders",
+        json={
+            **ORDER,
+            "service": "intercityParcel",
+            "vehicleClass": None,
+            "note": "МЕЖГОРОД • ПОСЫЛКА; коробка, 4 кг",
+            "priceKzt": 4500,
+        },
+        headers=HEAD_P,
+    )
+    assert intercity_parcel.status_code == 201
+    local_parcel = client.post(
+        "/v1/orders",
+        json={**ORDER, "service": "parcel", "vehicleClass": None, "note": "Документы"},
+        headers={"X-Dev-User-Id": "passenger-2"},
+    )
+    assert local_parcel.status_code == 201
+
+    client.put(
+        "/v1/driver/presence",
+        json={"isOnline": True, "services": ["intercity"]},
+        headers=HEAD_D,
+    )
+    feed = client.get(
+        "/v1/driver/orders/available?services=intercity",
+        headers=HEAD_D,
+    )
+    assert feed.status_code == 200
+    ids = [item["id"] for item in feed.json()]
+    assert intercity_parcel.json()["id"] in ids
+    assert local_parcel.json()["id"] not in ids
+
+
+def test_admin_can_pause_intercity_parcels_and_view_history(client, monkeypatch):
+    monkeypatch.setenv("BAKE_TAXI_ADMIN_IDS", "owner-1")
+    admin_headers = {"X-Dev-User-Id": "owner-1"}
+    order = client.post(
+        "/v1/orders",
+        json={
+            **ORDER,
+            "service": "intercityParcel",
+            "vehicleClass": None,
+            "note": "МЕЖГОРОД • ПОСЫЛКА; документы, 1 кг",
+            "priceKzt": 3000,
+        },
+        headers=HEAD_P,
+    )
+    assert order.status_code == 201
+
+    listed = client.get("/v1/admin/parcels", headers=admin_headers)
+    assert listed.status_code == 200
+    assert any(item["id"] == order.json()["id"] for item in listed.json())
+
+    paused = client.put(
+        "/v1/admin/services/parcel",
+        json={"enabled": False},
+        headers=admin_headers,
+    )
+    assert paused.status_code == 200
+    assert paused.json()["parcelEnabled"] is False
+    assert client.get("/v1/config/services").json()["parcelEnabled"] is False
+
+    blocked = client.post(
+        "/v1/orders",
+        json={
+            **ORDER,
+            "service": "intercityParcel",
+            "vehicleClass": None,
+            "note": "Коробка",
+            "priceKzt": 2500,
+        },
+        headers=HEAD_P,
+    )
+    assert blocked.status_code == 409
+
+    forbidden = client.put(
+        "/v1/admin/services/parcel",
+        json={"enabled": True},
+        headers={"X-Dev-User-Id": "not-admin"},
+    )
+    assert forbidden.status_code == 403
