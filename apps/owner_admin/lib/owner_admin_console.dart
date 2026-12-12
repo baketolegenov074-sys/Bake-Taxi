@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'owner_admin_documents.dart';
 import 'driver_ui_builder_page.dart';
+import 'scheduled_logistics_admin_page.dart';
 final db=Supabase.instance.client;
 const ink=Color(0xFF172B3A),muted=Color(0xFF718096),yellow=Color(0xFFFFC928),center=LatLng(42.3417,69.5901);
 String cash(dynamic x)=>((x as num?)?.round()??0).toString()+' ₸';
@@ -156,6 +157,7 @@ class _OwnerQuickTilesState extends State<OwnerQuickTiles>{
       (title:'Конструктор водителя',key:'',icon:Icons.dashboard_customize_rounded,color:Colors.blueGrey,page:const DriverUiBuilderPage()),
       (title:'Межгород',key:'',icon:Icons.route_rounded,color:Colors.deepPurple,page:const IntercityRoutesPage()),
       (title:'Посылки междугород',key:'',icon:Icons.inventory_2_rounded,color:Colors.orange,page:const IntercityParcelAdminPage()),
+      (title:'Логистика · плановая доставка',key:'scheduled_logistics',icon:Icons.local_shipping_rounded,color:Colors.teal,page:ScheduledLogisticsAdminPage(pinProvider:()=>SessionPinStore.pin??'')),
       (title:'Метки и камеры',key:'points',icon:Icons.traffic,color:Colors.red,page:const ModerationPage()),
       (title:'Поддержка',key:'',icon:Icons.support_agent,color:Colors.cyan,page:const SupportPage()),
       (title:'Касса и ЧС',key:'',icon:Icons.account_balance_wallet,color:Colors.green,page:const CashSosPage()),
