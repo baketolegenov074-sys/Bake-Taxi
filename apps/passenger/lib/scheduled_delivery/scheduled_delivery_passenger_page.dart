@@ -60,7 +60,7 @@ class _ScheduledDeliveryPassengerPageState extends State<ScheduledDeliveryPassen
       if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
       if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever)throw Exception('Нет доступа к геолокации');
       final p=await Geolocator.getCurrentPosition();
-      setState(()=>_lat=p.latitude,_lng=p.longitude);
+      setState((){_lat=p.latitude;_lng=p.longitude;});
       _message('Координаты получателя добавлены');
     }catch(e){_message(e.toString().replaceFirst('Exception: ',''));}
     finally{if(mounted)setState(()=>_locating=false);}
