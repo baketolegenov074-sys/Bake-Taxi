@@ -168,10 +168,10 @@ class ScheduledLogisticsRepository {
     return rows.map((r)=>Map<String,dynamic>.from(r)).toList();
   }
 
-  Future<void> startTrip(String tripId) async => _db.rpc('scheduled_driver_start_trip',params:{'p_trip_id':tripId});
-  Future<void> arrive(String parcelId) async => _db.rpc('scheduled_driver_arrive',params:{'p_parcel_id':parcelId});
-  Future<void> confirmDelivery(String parcelId) async => _db.rpc('scheduled_customer_confirm_delivery',params:{'p_parcel_id':parcelId});
-  Future<void> reportFailure(String parcelId,String reason) async => _db.rpc('scheduled_driver_report_failure',params:{'p_parcel_id':parcelId,'p_reason':reason});
+  Future<void> startTrip(String tripId) async { await _db.rpc('scheduled_driver_start_trip',params:{'p_trip_id':tripId}); }
+  Future<void> arrive(String parcelId) async { await _db.rpc('scheduled_driver_arrive',params:{'p_parcel_id':parcelId}); }
+  Future<void> confirmDelivery(String parcelId) async { await _db.rpc('scheduled_customer_confirm_delivery',params:{'p_parcel_id':parcelId}); }
+  Future<void> reportFailure(String parcelId,String reason) async { await _db.rpc('scheduled_driver_report_failure',params:{'p_parcel_id':parcelId,'p_reason':reason}); }
 
   Future<void> saveRoute(String tripId,ScheduledRouteResult route) async {
     await _db.rpc('scheduled_driver_save_route',params:{
