@@ -224,7 +224,8 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
     setState(() => _searching = true);
     try {
       final result = await _geocode(_service == BakeTaxiServiceType.intercity ||
-              _service == BakeTaxiServiceType.parcel
+              _service == BakeTaxiServiceType.parcel ||
+              _service == BakeTaxiServiceType.intercityParcel
           ? '$query, Казахстан'
           : '$query, Шымкент, Казахстан');
       if (result == null) {
