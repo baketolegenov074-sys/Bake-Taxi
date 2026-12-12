@@ -2348,7 +2348,8 @@ class MainActivity : ComponentActivity(), LocationListener {
                     val id = filtered.optJSONObject(i)?.optString("id").orEmpty()
                     if (id.isNotBlank()) ids.add(id)
                 }
-                val canShowIntercityOnMain = online && intercityMainOfferEnabled && currentOrderId.isBlank() && incomingOrderId.isBlank()
+                // Intercity and parcel orders stay in the common feed; they are never auto-accepted through the city-order popup.
+                val canShowIntercityOnMain = false
                 if (intercityFeedLoaded && notifyNew && intercityTopNotificationsEnabled && !canShowIntercityOnMain) {
                     (ids - knownIntercityOrderIds).forEach { id ->
                         val order = (0 until filtered.length()).mapNotNull { filtered.optJSONObject(it) }
@@ -2613,7 +2614,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             card.addView(text("Б: "+intercityFullAddress(order,"destination","dropoff_address"),13f,ink,true))
             card.addView(text(intercityDepartureLabel(order)+" · "+order.optInt("price_kzt")+" ₸",12f,muted,false).apply { setPadding(0,dp(5),0,dp(4)) })
             card.addView(text(
-                if (isParcelOrder(order) && order.optString("scheduled_at").isBlank()) "ЗАБРОНИРОВАНО · ОЖИДАЕТ СОГЛАСОВАНИЯ ВРЕМЕНИ"
+                if (isParcelOrder(order) && (order.optString("scheduled_at").isBlank() || order.optString("scheduled_at") == "null")) "ЗАБРОНИРОВАНО · ОЖИДАЕТ СОГЛАСОВАНИЯ ВРЕМЕНИ"
                 else if(status=="reserved") "ЗАБРОНИРОВАНО · ОЖИДАЕТ ВЫЕЗДА" else "АКТИВНЫЙ РЕЙС",
                 11f,Color.rgb(25,130,80),true
             ))
@@ -2850,18 +2851,10 @@ class MainActivity : ComponentActivity(), LocationListener {
                         .mapNotNull { orders.optJSONObject(it) }
                         .firstOrNull {
                             val id = it.optString("id")
-                            id.isNotBlank() && !skippedOrderIds.contains(id)
+                            id.isNotBlank() && it.optString("service") != "intercity" &&
+                                !skippedOrderIds.contains(id)
                         }
-                    val vipIntercityOrder = if (intercityMainOfferEnabled) {
-                        repository.availableIntercityOrders().let { rows ->
-                            (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
-                                .firstOrNull { intercityOrderMatches(it) && isVipExclusiveOffer(it) }
-                        }
-                    } else null
-                    val nextOrder = if (vipIntercityOrder != null &&
-                        (nextCityOrder == null || !isVipExclusiveOffer(nextCityOrder))) vipIntercityOrder
-                        else nextCityOrder
-                    if (nextOrder != null) showIncomingOrder(nextOrder)
+                    if (nextCityOrder != null) showIncomingOrder(nextCityOrder)
                 }
 
                 ordersContainer.removeAllViews()
@@ -2905,21 +2898,29 @@ class MainActivity : ComponentActivity(), LocationListener {
                     }
                     card.addView(text("ОТКУДА", 10f, muted, true).apply { setPadding(0, dp(7), 0, 0) })
                     card.addView(text(pickupAddress, 14f, ink, true))
-                    card.addView(text(
-                        pickupDistance?.let { "${formatDistanceKm(it)} до подачи" } ?: "Расстояние до подачи уточняется",
-                        12f, Color.rgb(25, 105, 190), true
-                    ).apply { setPadding(0, dp(2), 0, dp(5)) })
+                    if (!parcelOrder) {
+                        card.addView(text(
+                            pickupDistance?.let { "${formatDistanceKm(it)} до подачи" } ?: "Расстояние до подачи уточняется",
+                            12f, Color.rgb(25, 105, 190), true
+                        ).apply { setPadding(0, dp(2), 0, dp(5)) })
+                    }
                     card.addView(text("КУДА", 10f, muted, true))
                     card.addView(text(destinationAddress, 14f, ink, false))
-                    val tripLabel = text(
-                        nearbyTripDistanceCache[orderId]?.let { "Длина поездки: ${formatDistanceKm(it)}" }
-                            ?: tripDistance?.let { "Длина поездки: ~${formatDistanceKm(it)} по прямой" }
-                            ?: "Рассчитываем длину маршрута…",
-                        12f, muted, false
-                    ).apply { setPadding(0, dp(2), 0, dp(8)) }
-                    nearbyTripDistanceLabels[orderId] = tripLabel
-                    card.addView(tripLabel)
-                    if (!parcelOrder) requestNearbyTripDistance(orderId, order)
+                    if (parcelOrder) {
+                        order.optString("note").takeIf { it.isNotBlank() && it != "null" }?.let {
+                            card.addView(text(it,12f,ink,false).apply { setPadding(0,dp(7),0,dp(4)) })
+                        }
+                    } else {
+                        val tripLabel = text(
+                            nearbyTripDistanceCache[orderId]?.let { "Длина поездки: ${formatDistanceKm(it)}" }
+                                ?: tripDistance?.let { "Длина поездки: ~${formatDistanceKm(it)} по прямой" }
+                                ?: "Рассчитываем длину маршрута…",
+                            12f, muted, false
+                        ).apply { setPadding(0, dp(2), 0, dp(8)) }
+                        nearbyTripDistanceLabels[orderId] = tripLabel
+                        card.addView(tripLabel)
+                        requestNearbyTripDistance(orderId, order)
+                    }
                     val accept = Button(this@MainActivity).apply {
                         text = uiText(if (intercityOrder) "ПРИНЯТЬ В МОИ ЗАКАЗЫ" else "ПРИНЯТЬ")
                         textSize = 14f
