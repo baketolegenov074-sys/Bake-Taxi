@@ -737,7 +737,7 @@ class _IntercityPageState extends State<IntercityPage> {
         _field(_parcelWeight, 'Вес, кг', keyboard: const TextInputType.numberWithOptions(decimal: true), maxLength: 8),
         _field(_parcelPrice, 'Предлагаемая цена доставки, ₸', keyboard: TextInputType.number, maxLength: 10),
         const Text(
-          'Посылка появится в общей ленте межгорода. Водитель сможет принять вашу цену или предложить другую.',
+          'Посылка появится в общей ленте межгорода. Водители увидят ваш маршрут, описание, вес и предложенную цену.',
           style: TextStyle(color: _muted, fontSize: 12, height: 1.4),
         ),
       ],
