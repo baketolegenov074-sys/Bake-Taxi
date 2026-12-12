@@ -97,6 +97,7 @@ class BakeOrderRequest {
   final int seatsCount;
   final String paymentMethod;
   bool get isBoosted => boostCount > 0;
+  bool get isIntercityParcel => service == BakeServiceType.intercity && bookingMode == 'parcel';
 
   String? validate() {
     if (id.trim().isEmpty) return 'Не указан идентификатор заявки';
@@ -120,11 +121,12 @@ class BakeOrderRequest {
       return 'Для городского такси выберите класс автомобиля';
     }
     if ((service == BakeServiceType.parcel ||
+            isIntercityParcel ||
             service == BakeServiceType.freight ||
             service == BakeServiceType.towTruck ||
             service == BakeServiceType.mobileTire) &&
         (note == null || note!.trim().isEmpty)) {
-      return service == BakeServiceType.parcel
+      return service == BakeServiceType.parcel || isIntercityParcel
           ? 'Опишите посылку и что нужно доставить'
           : service == BakeServiceType.freight
               ? 'Опишите груз, габариты и адрес доставки'
