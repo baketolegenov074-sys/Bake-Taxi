@@ -2382,8 +2382,8 @@ class _IntercityParcelPageState extends State<IntercityParcelPage> {
     final lat = double.tryParse(row['lat']?.toString() ?? '');
     final lon = double.tryParse(row['lon']?.toString() ?? '');
     if (lat == null || lon == null || !lat.isFinite || !lon.isFinite) return null;
-    return PlaceResult(title: (row['display_name'] ?? query).toString(),
-      point: LatLng(lat, lon));
+    return PlaceResult((row['display_name'] ?? query).toString(),
+      LatLng(lat, lon));
   }
 
   Future<void> _send() async {
