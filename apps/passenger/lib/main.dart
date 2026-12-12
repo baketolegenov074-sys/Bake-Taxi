@@ -2348,6 +2348,9 @@ out center tags;
 
   Future<void> _submitOrder() async {
     if (_service == BakeServiceType.freight) await _loadEnabledTariffs();
+    if (_service == BakeServiceType.freight && _tariffConfig[_vehicleClass]?['service'] != 'freight') {
+      _message('Нет активного тарифа Газели. Выберите доступный тариф.'); return;
+    }
     if (_enabledPaymentMethods.isEmpty || !_enabledPaymentMethods.contains(_payment)) {
       _message('Выберите доступный способ оплаты');
       return;
