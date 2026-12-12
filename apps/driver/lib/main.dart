@@ -66,6 +66,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   List<BakeOrderRequest> _orders = [];
   BakeOrderRequest? _activeOrder;
   bool _loadingOrders = false;
+  bool _showIntercityOrders = false;
   final Set<String> _notifiedOrderIds = <String>{};
   final Set<String> _skippedOrderIds = <String>{};
 
@@ -490,6 +491,20 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
                       IconButton(onPressed: _loadingOrders ? null : _refreshOrders,
                         icon: const Icon(Icons.refresh_rounded)),
                     ]),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment(value: false, label: Text('Городские'), icon: Icon(Icons.location_city_rounded)),
+                          ButtonSegment(value: true, label: Text('Межгород'), icon: Icon(Icons.route_rounded)),
+                        ],
+                        selected: {_showIntercityOrders},
+                        onSelectionChanged: (selection) {
+                          setState(() => _showIntercityOrders = selection.first);
+                          _refreshOrders();
+                        },
+                      ),
+                    ),
                     if (_loadingOrders) const Center(child: CircularProgressIndicator()),
                     if (_activeOrder != null) _activeOrderCard(_activeOrder!),
                     ..._orders.map(_orderCard),
@@ -690,18 +705,27 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         }
       } else {
         _driverLocationTimer?.cancel();
-        final orders =
-            await repository.getAvailableOrders(services: _selectedServices);
-        if (_services.contains('Минивэн') && !_services.contains('Такси')) {
+        final feedServices = _showIntercityOrders
+            ? <BakeServiceType>{
+                if (_services.contains('Межгород')) BakeServiceType.intercity,
+              }
+            : _selectedServices.where((service) => service != BakeServiceType.intercity).toSet();
+        final orders = await repository.getAvailableOrders(services: feedServices);
+        if (_showIntercityOrders) {
+          orders.removeWhere((order) => order.service != BakeServiceType.intercity);
+        } else {
+          orders.removeWhere((order) => order.service == BakeServiceType.intercity);
+        }
+        if (!_showIntercityOrders && _services.contains('Минивэн') && !_services.contains('Такси')) {
           orders.removeWhere((order) => order.service == BakeServiceType.cityTaxi && order.vehicleClass != 'Минивэн');
         }
-        if (_services.contains('Трезвый водитель') && !_services.contains('Такси')) {
+        if (!_showIntercityOrders && _services.contains('Трезвый водитель') && !_services.contains('Такси')) {
           orders.removeWhere((order) => order.service == BakeServiceType.cityTaxi && order.vehicleClass != 'Трезвый водитель');
         }
-        if (_services.contains('Курьер (Мопед)') && !_services.contains('Посылки')) {
+        if (!_showIntercityOrders && _services.contains('Курьер (Мопед)') && !_services.contains('Посылки')) {
           orders.removeWhere((order) => order.service == BakeServiceType.parcel && order.vehicleClass != 'Курьер (Мопед)');
         }
-        if (_services.contains('Посылки') && !_services.contains('Курьер (Мопед)')) {
+        if (!_showIntercityOrders && _services.contains('Посылки') && !_services.contains('Курьер (Мопед)')) {
           orders.removeWhere((order) => order.service == BakeServiceType.parcel && order.vehicleClass == 'Курьер (Мопед)');
         }
         final driverPoint = _driverPoint;
