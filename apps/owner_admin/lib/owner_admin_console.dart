@@ -928,6 +928,7 @@ class _Tariffs extends State<TariffsPage>{
       TextField(controller:pin,obscureText:true,decoration:const InputDecoration(labelText:'PIN владельца')),
       FilledButton(onPressed:busy?null:verify,child:Text(busy?'Проверка…':'Разблокировать')),
     ]))) else ...[
+      const GazelleTariffsSection(),
       sec('Все тарифы · подача / километр / минимум / доступность'),
       ...tariffRows.map(tariffCard),
       sec('Комиссия и баланс парка'),
@@ -948,6 +949,61 @@ class _Tariffs extends State<TariffsPage>{
   ]);
 }
 
+
+
+class GazelleTariffsSection extends StatefulWidget {
+  const GazelleTariffsSection({super.key});
+  @override State<GazelleTariffsSection> createState() => _GazelleTariffsSectionState();
+}
+class _GazelleTariffsSectionState extends State<GazelleTariffsSection> {
+  static const _codes = ['small','medium','large'];
+  static const _titles = {'small':'Малый груз','medium':'Средний груз','large':'Большой груз'};
+  final Map<String,Map<String,TextEditingController>> _fields = {};
+  final Map<String,bool> _enabled = {};
+  final Map<String,Map<String,dynamic>> _rows = {};
+  bool _loading = true;
+  @override void initState() { super.initState(); _load(); }
+  @override void dispose() { for(final row in _fields.values){for(final c in row.values){c.dispose();}} super.dispose(); }
+  Future<void> _load() async {
+    final pin=await askOwnerPin(context);
+    if(pin==null){if(mounted)setState(()=>_loading=false);return;}
+    try{
+      final result=await db.rpc('taxi_owner_list_gazelle_tariffs',params:{'p_pin':pin});
+      for(final raw in result as List){
+        final row=Map<String,dynamic>.from(raw as Map);final code=row['code'].toString();_rows[code]=row;
+        final values=<String,String>{'weight':row['max_weight_kg'].toString(),'volume':row['max_volume_m3'].toString(),'base':row['base_price_kzt'].toString(),'km':row['per_km_kzt'].toString(),'wc':row['weight_coefficient'].toString(),'vc':row['volume_coefficient'].toString()};
+        final existing=_fields[code];
+        if(existing==null){_fields[code]={for(final e in values.entries)e.key:TextEditingController(text:e.value)};}
+        else{for(final e in values.entries){existing[e.key]!.text=e.value;}}
+        _enabled[code]=row['is_enabled']==true;
+      }
+    }catch(e){if(mounted)sayOwnerError(context,e,action:'Загрузка тарифов Газели');}
+    finally{if(mounted)setState(()=>_loading=false);}
+  }
+  Future<void> _save(String code) async {
+    final pin=await askOwnerPin(context);if(pin==null)return;final e=_fields[code]!;
+    final weight=int.tryParse(e['weight']!.text.trim()),base=int.tryParse(e['base']!.text.trim()),km=int.tryParse(e['km']!.text.trim());
+    final volume=double.tryParse(e['volume']!.text.trim().replaceAll(',','.')),wc=double.tryParse(e['wc']!.text.trim().replaceAll(',','.')),vc=double.tryParse(e['vc']!.text.trim().replaceAll(',','.'));
+    if(weight==null||base==null||km==null||volume==null||wc==null||vc==null||weight<=0||base<0||km<0||volume<=0||wc<=0||vc<=0){say(context,'Проверьте числовые значения тарифа');return;}
+    try{
+      await db.rpc('taxi_owner_save_gazelle_tariff',params:{'p_pin':pin,'p_code':code,'p_max_weight_kg':weight,'p_max_volume_m3':volume,'p_base_price_kzt':base,'p_per_km_kzt':km,'p_weight_coefficient':wc,'p_volume_coefficient':vc,'p_is_enabled':_enabled[code]??false});
+      await _load();if(mounted)say(context,'${_titles[code]} сохранён');
+    }catch(e){if(mounted)sayOwnerError(context,e,action:'Сохранение тарифа Газели');}
+  }
+  Widget _field(String code,String key,String label)=>SizedBox(width:128,child:TextField(controller:_fields[code]![key],keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:label,isDense:true)));
+  Widget _card(String code){final row=_rows[code]??{};return SizedBox(width:310,child:Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Row(children:[Expanded(child:Text(_titles[code]!,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900))),Switch(value:_enabled[code]??false,onChanged:(v)=>setState(()=>_enabled[code]=v))]),
+    Text('Версия: ${row['version']??1}',style:const TextStyle(color:muted,fontSize:11)),
+    Wrap(spacing:8,runSpacing:2,children:[_field(code,'weight','Вес · кг'),_field(code,'volume','Объём · м³'),_field(code,'base','База · ₸'),_field(code,'km','За км · ₸'),_field(code,'wc','Коэф. веса'),_field(code,'vc','Коэф. объёма')]),
+    const SizedBox(height:10),SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:_loading?null:()=>_save(code),icon:const Icon(Icons.save),label:const Text('Сохранить'))),
+  ]))));}
+  @override Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    sec('Газель · три грузовых тарифа'),
+    const Text('Лимиты и цены применяются к новым заказам после сохранения.',style:TextStyle(color:muted,fontSize:12)),
+    if(_loading)const LinearProgressIndicator(),
+    SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[for(final code in _codes)if(_fields.containsKey(code))_card(code)])),
+  ]);
+}
 
 class IntercityParcelAdminPage extends StatefulWidget {
   const IntercityParcelAdminPage({super.key});
