@@ -17,6 +17,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'permissions/startup_permissions.dart';
 import 'main.dart';
 import 'passenger_phone_verification.dart';
+import 'scheduled_delivery/scheduled_delivery_passenger_page.dart';
 
 const _ink = Color(0xFF10243A);
 const _gold = Color(0xFFE3BD70);
@@ -185,6 +186,7 @@ class _PassengerHomePageState extends State<PassengerHomePage> {
             children: [
               _ServiceCard(title: 'Такси', subtitle: 'от 4 мин', icon: Icons.local_taxi_rounded, color: const Color(0xFFEAF0F6), onTap: () => _open(context, BakeServiceType.cityTaxi)),
               _ServiceCard(title: 'Доставка', subtitle: 'Автомобиль', image: 'assets/cars/delivery.png', icon: Icons.inventory_2_rounded, color: const Color(0xFFF2F4F7), onTap: () => _open(context, BakeServiceType.parcel)),
+              _ServiceCard(title: 'Плановая доставка', subtitle: 'До двери по расписанию', icon: Icons.calendar_month_rounded, color: const Color(0xFFEAF0F6), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ScheduledDeliveryPassengerPage()))),
               _ServiceCard(title: 'Межгород', subtitle: 'В другой город', icon: Icons.route_rounded, color: const Color(0xFFF2F4F7), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const IntercityPage()))),
               _ServiceCard(title: 'Грузовой', subtitle: 'Газель', image: 'assets/cars/cargo.png', icon: Icons.local_shipping_rounded, color: const Color(0xFFEAF0F6), onTap: () => _open(context, BakeServiceType.freight)),
             ],
