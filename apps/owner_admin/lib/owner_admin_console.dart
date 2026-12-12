@@ -325,15 +325,17 @@ Widget orderCard(Map o){
   final driverPhone=(assignedDriver?['driver_phone']??assignedDriver?['phone']??'—').toString();
   final active=['searching','accepted','driverArriving','arrived','inProgress'].contains(o['status']);
   if(isIntercityOrder(o)){
-    final mode=o['booking_mode']=='salon'?'Весь салон':'По местам • ${(o['seats_count']??1).toString()} чел.';
+    final isParcel=o['booking_mode']=='parcel';
+    final mode=isParcel?'Посылка':o['booking_mode']=='salon'?'Весь салон':'По местам • ${(o['seats_count']??1).toString()} чел.';
     return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('МЕЖГОРОД · ${ownerOrderStatus(o['status'])}',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15)),
+      Text(isParcel?'МЕЖГОРОД · ПОСЫЛКА':'МЕЖГОРОД · ${ownerOrderStatus(o['status'])}',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15)),
       Text('Пассажир: ${(o['passenger_name']??'Не указано').toString()} · ${(o['passenger_phone']??'—').toString()}'),
       Text('Водитель: $driverName · $driverPhone'),
       Text('Точка А: ${(pickup['address']??o['from_address']??'—').toString()}'),
       Text('Точка Б: ${(destination['address']??o['to_address']??'—').toString()}'),
       Text('Формат: $mode'),
-      Text('Выезд: ${intercityDeparture(o)}'),
+      if(isParcel&&(o['note']??'').toString().trim().isNotEmpty) Text('Данные посылки: ${o['note']}'),
+      if(!isParcel) Text('Выезд: ${intercityDeparture(o)}'),
       Text('Стоимость: ${cash(o['price_kzt'])}'),
       if(o['owner_unpaid_marked_at']!=null&&o['payment_status']!='paid') const Text('ДОЛГ: ПАССАЖИР НЕ ОПЛАТИЛ',style:TextStyle(fontWeight:FontWeight.w900,color:Colors.red)),
       if(o['status']=='searching'&&o['driver_id']==null) TextButton(onPressed:()=>assign(o),child:const Text('Назначить водителя')),
