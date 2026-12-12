@@ -589,13 +589,14 @@ class _IntercityPageState extends State<IntercityPage> {
     super.dispose();
   }
 
-  Widget _field(TextEditingController controller, String label, {TextInputType? keyboard, int lines = 1}) =>
+  Widget _field(TextEditingController controller, String label, {TextInputType? keyboard, int lines = 1, int? maxLength}) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: TextField(
           controller: controller,
           keyboardType: keyboard,
           maxLines: lines,
+          maxLength: maxLength,
           decoration: InputDecoration(labelText: label),
         ),
       );
@@ -684,8 +685,8 @@ class _IntercityPageState extends State<IntercityPage> {
         onSelectionChanged: (value) => setState(() => _mode = value.first),
       ),
       const SizedBox(height: 18),
-      _field(_origin, 'Город отправления'),
-      _field(_destination, 'Город доставки'),
+      _field(_origin, 'Город отправления', maxLength: 80),
+      _field(_destination, 'Город доставки', maxLength: 80),
       if (_mode == 'Поездка') ...[
         Card(
           color: _surface,
@@ -728,13 +729,13 @@ class _IntercityPageState extends State<IntercityPage> {
         ),
       ] else ...[
         const Text('Данные отправления', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: _ink)),
-        _field(_senderName, 'Имя отправителя'),
-        _field(_senderPhone, 'Телефон отправителя', keyboard: TextInputType.phone),
-        _field(_recipientName, 'Имя получателя'),
-        _field(_recipientPhone, 'Телефон получателя', keyboard: TextInputType.phone),
-        _field(_parcelDescription, 'Что находится в посылке?', lines: 2),
-        _field(_parcelWeight, 'Вес, кг', keyboard: const TextInputType.numberWithOptions(decimal: true)),
-        _field(_parcelPrice, 'Предлагаемая цена доставки, ₸', keyboard: TextInputType.number),
+        _field(_senderName, 'Имя отправителя', maxLength: 50),
+        _field(_senderPhone, 'Телефон отправителя', keyboard: TextInputType.phone, maxLength: 20),
+        _field(_recipientName, 'Имя получателя', maxLength: 50),
+        _field(_recipientPhone, 'Телефон получателя', keyboard: TextInputType.phone, maxLength: 20),
+        _field(_parcelDescription, 'Что находится в посылке?', lines: 2, maxLength: 120),
+        _field(_parcelWeight, 'Вес, кг', keyboard: const TextInputType.numberWithOptions(decimal: true), maxLength: 8),
+        _field(_parcelPrice, 'Предлагаемая цена доставки, ₸', keyboard: TextInputType.number, maxLength: 10),
         const Text(
           'Посылка появится в общей ленте межгорода. Водитель сможет принять вашу цену или предложить другую.',
           style: TextStyle(color: _muted, fontSize: 12, height: 1.4),
