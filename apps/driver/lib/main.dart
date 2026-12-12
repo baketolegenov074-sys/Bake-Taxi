@@ -11,6 +11,7 @@ import 'driver_navigator.dart';
 import 'permissions/startup_permissions.dart';
 import 'driver_profile_page.dart';
 import 'driver_search_settings.dart';
+import 'scheduled_delivery/scheduled_delivery_driver_page.dart';
 import 'widgets/bake_taxi_splash.dart';
 import 'admin_notices_gate.dart';
 
@@ -1176,6 +1177,7 @@ class _DriverAppShellState extends State<DriverAppShell> {
 
   List<Widget> _pages() => const [
         DriverMapPage(),
+        ScheduledDeliveryDriverPage(),
         DriverSectionPage(
           title: 'Межгород',
           subtitle: 'Заказы между городами будут отображаться здесь',
@@ -1206,6 +1208,7 @@ class _DriverAppShellState extends State<DriverAppShell> {
       onDestinationSelected: (index) => setState(() => _tab = index),
       destinations: const [
         NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Заказы'),
+        NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: 'Плановые'),
         NavigationDestination(icon: Icon(Icons.route_outlined), selectedIcon: Icon(Icons.route_rounded), label: 'Межгород'),
         NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: 'Баланс'),
         NavigationDestination(icon: Icon(Icons.chat_bubble_outline_rounded), selectedIcon: Icon(Icons.chat_bubble_rounded), label: 'Чаты'),
