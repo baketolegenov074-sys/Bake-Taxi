@@ -36,7 +36,7 @@ returns boolean
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   v_pin_hash text;
 begin
