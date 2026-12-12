@@ -531,7 +531,6 @@ class MainActivity : ComponentActivity(), LocationListener {
     private val knownIntercityOrderIds = linkedSetOf<String>()
     private val selectedIntercityFrom = linkedSetOf<String>()
     private val selectedIntercityTo = linkedSetOf<String>()
-    private var intercityMainOfferEnabled = false
     private var intercityTopNotificationsEnabled = true
     private val activeServices = linkedSetOf<String>()
     private val navigationManager = NativeNavigationManager(this)
@@ -630,7 +629,6 @@ class MainActivity : ComponentActivity(), LocationListener {
             if (activeTariffs.isEmpty()) activeTariffs.addAll(defaultTariffs)
         }
         activeServices.addAll(activeTariffs.mapNotNull { legacyServiceByTariff[it] }.toSet())
-        intercityMainOfferEnabled = prefs.getBoolean("intercity_main_offer_enabled", true)
         intercityTopNotificationsEnabled = prefs.getBoolean("intercity_top_notifications_enabled", true)
         selectedIntercityFrom.addAll(prefs.getStringSet("intercity_filter_from", emptySet()) ?: emptySet())
         selectedIntercityTo.addAll(prefs.getStringSet("intercity_filter_to", emptySet()) ?: emptySet())
@@ -2341,9 +2339,8 @@ class MainActivity : ComponentActivity(), LocationListener {
                     val id = filtered.optJSONObject(i)?.optString("id").orEmpty()
                     if (id.isNotBlank()) ids.add(id)
                 }
-                // Intercity and parcel orders stay in the common feed; they are never auto-accepted through the city-order popup.
-                val canShowIntercityOnMain = false
-                if (intercityFeedLoaded && notifyNew && intercityTopNotificationsEnabled && !canShowIntercityOnMain) {
+                // Intercity and parcel orders stay in the common feed; notifications do not accept them.
+                if (intercityFeedLoaded && notifyNew && intercityTopNotificationsEnabled) {
                     (ids - knownIntercityOrderIds).forEach { id ->
                         val order = (0 until filtered.length()).mapNotNull { filtered.optJSONObject(it) }
                             .firstOrNull { it.optString("id") == id }
