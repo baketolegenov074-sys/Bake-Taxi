@@ -106,7 +106,8 @@ class BakeTaxiOrderRequest {
             service == BakeTaxiServiceType.towTruck ||
             service == BakeTaxiServiceType.mobileTire) &&
         (note == null || note!.trim().isEmpty)) {
-      return service == BakeTaxiServiceType.parcel
+      return service == BakeTaxiServiceType.parcel ||
+              service == BakeTaxiServiceType.intercityParcel
           ? 'Опишите посылку и что нужно доставить'
           : service == BakeTaxiServiceType.freight
               ? 'Опишите груз, габариты и адрес доставки'
