@@ -674,10 +674,13 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
             _activeOrder = active;
             _orders = [];
           });
-          _startDriverLocationPublishing();
+          final parcelWaitingForAgreement = active.isIntercityParcel &&
+              (active.status == BakeOrderStatus.reserved ||
+               active.status == BakeOrderStatus.accepted);
+          if (!parcelWaitingForAgreement) _startDriverLocationPublishing();
           final target = active.status == BakeOrderStatus.inProgress
               ? active.destination : active.pickup;
-          if (_driverPoint != null) {
+          if (!parcelWaitingForAgreement && _driverPoint != null) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) _buildNativeRoute(target);
             });
@@ -834,21 +837,43 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
     try { await _nativeMap.invokeMethod('stopOrderAlert'); } catch (_) {}
     final repository = SupabaseBakeOrderRepository();
     try {
-      final accepted = await repository.acceptOrder(orderId: order.id);
+      final accepted = order.isIntercityParcel
+          ? await repository.reserveIntercityOrder(orderId: order.id)
+          : await repository.acceptOrder(orderId: order.id);
       if (!mounted) return;
       setState(() {
         _orders.removeWhere((item) => item.id == accepted.id);
         _activeOrder = accepted;
       });
-      _startDriverLocationPublishing();
-      _notice('Заказ принят');
-      final target = accepted.status == BakeOrderStatus.inProgress
-          ? accepted.destination : accepted.pickup;
-      await _buildNativeRoute(target);
-      await openDriverNavigation(context, target);
+      if (accepted.isIntercityParcel) {
+        _notice('Посылка закреплена. Позвоните отправителю.');
+      } else {
+        _startDriverLocationPublishing();
+        _notice('Заказ принят');
+        final target = accepted.status == BakeOrderStatus.inProgress
+            ? accepted.destination : accepted.pickup;
+        await _buildNativeRoute(target);
+        await openDriverNavigation(context, target);
+      }
     } on BakeApiException catch (e) {
       _notice('Не удалось принять: ' + e.message);
       _refreshOrders();
+    } catch (_) {
+      _notice('Нет связи с сервером');
+    } finally {
+      repository.close();
+    }
+  }
+
+  Future<void> _confirmParcelAgreement(BakeOrderRequest order) async {
+    final repository = SupabaseBakeOrderRepository();
+    try {
+      final updated = await repository.startIntercityOrder(orderId: order.id);
+      if (!mounted) return;
+      setState(() => _activeOrder = updated);
+      _notice('Договорились. Посылка находится в «Моих заказах».');
+    } on BakeApiException catch (error) {
+      _notice('Не удалось закрепить договорённость: ' + error.message);
     } catch (_) {
       _notice('Нет связи с сервером');
     } finally {
@@ -956,26 +981,36 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
             Text((order.isIntercityParcel ? 'Данные посылки: ' : 'Комментарий: ') + order.note!,
                 style: const TextStyle(color: Color(0xFF687386))),
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: 54,
-            child: FilledButton.icon(
-              onPressed: () => _buildNativeRoute(
-                order.status == BakeOrderStatus.inProgress
-                    ? order.destination
-                    : order.pickup,
-              ),
-              icon: const Icon(Icons.navigation_rounded, size: 23),
-              label: const Text('Навигатор', style: TextStyle(
-                fontSize: 16, fontWeight: FontWeight.w900)),
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFFFD400),
-                foregroundColor: const Color(0xFF10243A),
-                shape: const StadiumBorder(),
-                elevation: 0,
+          if (!order.isIntercityParcel ||
+              order.status == BakeOrderStatus.driverArriving ||
+              order.status == BakeOrderStatus.inProgress)
+            SizedBox(
+              width: double.infinity,
+              height: 54,
+              child: FilledButton.icon(
+                onPressed: () => _buildNativeRoute(
+                  order.status == BakeOrderStatus.inProgress
+                      ? order.destination
+                      : order.pickup,
+                ),
+                icon: const Icon(Icons.navigation_rounded, size: 23),
+                label: const Text('Навигатор', style: TextStyle(
+                  fontSize: 16, fontWeight: FontWeight.w900)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFFFD400),
+                  foregroundColor: const Color(0xFF10243A),
+                  shape: const StadiumBorder(),
+                  elevation: 0,
+                ),
               ),
             ),
-          ),
+          if (order.isIntercityParcel && order.status == BakeOrderStatus.reserved) ...[
+            const SizedBox(height: 8),
+            SizedBox(width: double.infinity, child: FilledButton(
+              onPressed: () => _confirmParcelAgreement(order),
+              child: const Text('Договорились'),
+            )),
+          ],
           if (_canCancelDriverOrder(order)) ...[
             const SizedBox(height: 8),
             SizedBox(
@@ -996,7 +1031,13 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
             const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: FilledButton(
               onPressed: () => _advanceOrder(order, next),
-              child: Text(next == BakeOrderStatus.driverArriving ? 'Я выехал к пассажиру' : next == BakeOrderStatus.inProgress ? 'Начать поездку' : 'Завершить поездку'),
+              child: Text(order.isIntercityParcel
+                  ? next == BakeOrderStatus.driverArriving ? 'Еду за посылкой'
+                    : next == BakeOrderStatus.inProgress ? 'Посылку забрал · Начать доставку'
+                    : 'Завершить доставку'
+                  : next == BakeOrderStatus.driverArriving ? 'Я выехал к пассажиру'
+                    : next == BakeOrderStatus.inProgress ? 'Начать поездку'
+                    : 'Завершить поездку'),
             )),
           ],
         ]),
@@ -1005,6 +1046,9 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
   }
 
   bool _canCancelDriverOrder(BakeOrderRequest order) {
+    if (order.isIntercityParcel) {
+      return order.status == BakeOrderStatus.reserved;
+    }
     if (order.service == BakeServiceType.intercity &&
         order.status == BakeOrderStatus.reserved) return true;
     return order.status == BakeOrderStatus.accepted ||
@@ -1073,7 +1117,11 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         _startDriverLocationPublishing();
       }
       _notice(updated.status == BakeOrderStatus.completed ? 'Заказ завершён' : _statusLabel(updated.status));
-      if (updated.status == BakeOrderStatus.inProgress) {
+      if (updated.isIntercityParcel &&
+          updated.status == BakeOrderStatus.driverArriving) {
+        await _buildNativeRoute(updated.pickup);
+        await openDriverNavigation(context, updated.pickup);
+      } else if (updated.status == BakeOrderStatus.inProgress) {
         await _buildNativeRoute(updated.destination);
         await openDriverNavigation(context, updated.destination);
       }
