@@ -1,0 +1,27 @@
+-- Split admin write policies from public read policies and index logistics foreign keys.
+drop policy if exists scheduled_admin_city_manage on public.scheduled_cities;
+create policy scheduled_admin_city_insert on public.scheduled_cities for insert to authenticated with check((select public.scheduled_is_admin()));
+create policy scheduled_admin_city_update on public.scheduled_cities for update to authenticated using((select public.scheduled_is_admin())) with check((select public.scheduled_is_admin()));
+create policy scheduled_admin_city_delete on public.scheduled_cities for delete to authenticated using((select public.scheduled_is_admin()));
+drop policy if exists scheduled_admin_direction_manage on public.scheduled_directions;
+create policy scheduled_admin_direction_insert on public.scheduled_directions for insert to authenticated with check((select public.scheduled_is_admin()));
+create policy scheduled_admin_direction_update on public.scheduled_directions for update to authenticated using((select public.scheduled_is_admin())) with check((select public.scheduled_is_admin()));
+create policy scheduled_admin_direction_delete on public.scheduled_directions for delete to authenticated using((select public.scheduled_is_admin()));
+drop policy if exists scheduled_admin_zone_manage on public.scheduled_zones;
+create policy scheduled_admin_zone_insert on public.scheduled_zones for insert to authenticated with check((select public.scheduled_is_admin()));
+create policy scheduled_admin_zone_update on public.scheduled_zones for update to authenticated using((select public.scheduled_is_admin())) with check((select public.scheduled_is_admin()));
+create policy scheduled_admin_zone_delete on public.scheduled_zones for delete to authenticated using((select public.scheduled_is_admin()));
+drop policy if exists scheduled_admin_schedule_manage on public.scheduled_collection_days;
+create policy scheduled_admin_schedule_insert on public.scheduled_collection_days for insert to authenticated with check((select public.scheduled_is_admin()));
+create policy scheduled_admin_schedule_update on public.scheduled_collection_days for update to authenticated using((select public.scheduled_is_admin())) with check((select public.scheduled_is_admin()));
+create policy scheduled_admin_schedule_delete on public.scheduled_collection_days for delete to authenticated using((select public.scheduled_is_admin()));
+create index if not exists scheduled_parcels_origin_city_idx on public.scheduled_parcels(origin_city_id);
+create index if not exists scheduled_parcels_direction_idx on public.scheduled_parcels(direction_id);
+create index if not exists scheduled_parcels_zone_idx on public.scheduled_parcels(zone_id);
+create index if not exists scheduled_parcels_trip_idx on public.scheduled_parcels(trip_id);
+create index if not exists scheduled_trips_city_idx on public.scheduled_trips(city_id);
+create index if not exists scheduled_trips_zone_idx on public.scheduled_trips(zone_id);
+create index if not exists scheduled_trips_collection_day_idx on public.scheduled_trips(collection_day_id);
+create index if not exists scheduled_trips_created_by_idx on public.scheduled_trips(created_by);
+create index if not exists scheduled_confirmations_customer_idx on public.scheduled_delivery_confirmations(customer_id);
+create index if not exists scheduled_notifications_parcel_idx on public.scheduled_notifications(parcel_id);
