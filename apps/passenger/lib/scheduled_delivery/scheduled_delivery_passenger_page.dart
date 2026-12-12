@@ -117,7 +117,7 @@ class _ScheduledDeliveryPassengerPageState extends State<ScheduledDeliveryPassen
           TextField(controller:_recipientName,decoration:const InputDecoration(labelText:'Имя получателя')),
           TextField(controller:_recipientPhone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Телефон получателя')),
           TextField(controller:_recipientAddress,decoration:const InputDecoration(labelText:'Домашний адрес доставки')),
-          OutlinedButton.icon(onPressed:_locating?null:_locate,icon:const Icon(Icons.my_location),label:Text(_locating?'Определяем…':_lat==null?'Добавить GPS получателя':'GPS получателя добавлен')),
+          OutlinedButton.icon(onPressed:_locating?null:_locate,icon:const Icon(Icons.my_location),label:Text(_locating?'Определяем…':_lat==null?'Добавить GPS (если вы на адресе получателя)':'GPS получателя добавлен')),
           TextField(controller:_description,decoration:const InputDecoration(labelText:'Описание посылки (необязательно)')),
           Row(children:[Expanded(child:TextField(controller:_weight,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Вес, кг'))),const SizedBox(width:10),Expanded(child:TextField(controller:_volume,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Объём, м³')))]),
           const SizedBox(height:14),
