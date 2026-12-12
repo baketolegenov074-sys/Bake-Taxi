@@ -2406,7 +2406,7 @@ class _IntercityParcelPageState extends State<IntercityParcelPage> {
           + 'Вес: ' + weight.toString() + ' кг\n'
           + 'Описание: ' + _description.text.trim();
       final order = await repository.createOrder(BakeOrderRequest(
-        id: 'bake-intercity-parcel-\${DateTime.now().microsecondsSinceEpoch}',
+        id: 'bake-intercity-parcel-' + DateTime.now().microsecondsSinceEpoch.toString(),
         service: BakeServiceType.intercity,
         pickup: BakeGeoPoint(latitude: pickup.point.latitude, longitude: pickup.point.longitude,
           address: fromCity + ', ' + _pickup.text.trim()),
