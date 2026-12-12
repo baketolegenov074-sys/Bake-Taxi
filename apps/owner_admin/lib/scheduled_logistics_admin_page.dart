@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:bake_shared/bake_shared.dart';
 
-extension _ScheduledFirstOrNull<T> on Iterable<T> { T? get firstOrNull { final it=iterator; return it.moveNext()?it.current:null; } }\n\nclass ScheduledLogisticsAdminPage extends StatefulWidget {
+extension _ScheduledFirstOrNull<T> on Iterable<T> { T? get firstOrNull { final it=iterator; return it.moveNext()?it.current:null; } }
+
+class ScheduledLogisticsAdminPage extends StatefulWidget {
   const ScheduledLogisticsAdminPage({super.key,required this.pinProvider});
   final String Function() pinProvider;
   @override State<ScheduledLogisticsAdminPage> createState()=>_ScheduledLogisticsAdminPageState();
