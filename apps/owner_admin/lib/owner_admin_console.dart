@@ -155,6 +155,7 @@ class _OwnerQuickTilesState extends State<OwnerQuickTiles>{
       (title:'Способы оплаты',key:'',icon:Icons.payments_outlined,color:Colors.green,page:const PaymentMethodsPage()),
       (title:'Конструктор водителя',key:'',icon:Icons.dashboard_customize_rounded,color:Colors.blueGrey,page:const DriverUiBuilderPage()),
       (title:'Межгород',key:'',icon:Icons.route_rounded,color:Colors.deepPurple,page:const IntercityRoutesPage()),
+      (title:'Посылки междугород',key:'',icon:Icons.inventory_2_rounded,color:Colors.orange,page:const IntercityParcelAdminPage()),
       (title:'Метки и камеры',key:'points',icon:Icons.traffic,color:Colors.red,page:const ModerationPage()),
       (title:'Поддержка',key:'',icon:Icons.support_agent,color:Colors.cyan,page:const SupportPage()),
       (title:'Касса и ЧС',key:'',icon:Icons.account_balance_wallet,color:Colors.green,page:const CashSosPage()),
@@ -945,6 +946,116 @@ class _Tariffs extends State<TariffsPage>{
       OutlinedButton.icon(onPressed:showDownloadQr,icon:const Icon(Icons.qr_code_2),label:const Text('QR-коды для скачивания')),
     ],
   ]);
+}
+
+
+class IntercityParcelAdminPage extends StatefulWidget {
+  const IntercityParcelAdminPage({super.key});
+  @override
+  State<IntercityParcelAdminPage> createState() => _IntercityParcelAdminPageState();
+}
+
+class _IntercityParcelAdminPageState extends State<IntercityParcelAdminPage> {
+  bool _enabled = true;
+  bool _loading = true;
+  List<Map<String, dynamic>> _orders = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final result = await Future.wait<dynamic>([
+        db.rpc('taxi_intercity_parcels_enabled'),
+        db.rpc('taxi_owner_list_intercity_parcels'),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _enabled = result[0] == true;
+        _orders = (result[1] as List)
+            .map((x) => Map<String, dynamic>.from(x as Map)).toList();
+      });
+    } catch (error) {
+      if (mounted) sayOwnerError(context, error, action: 'Загрузка междугородних посылок');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _setEnabled(bool value) async {
+    final pin = await askOwnerPin(context);
+    if (pin == null) return;
+    setState(() => _loading = true);
+    try {
+      await db.rpc('taxi_owner_set_intercity_parcels_enabled', params: {
+        'p_pin': pin,
+        'p_enabled': value,
+      });
+      if (!mounted) return;
+      setState(() => _enabled = value);
+      say(context, value ? 'Приём междугородних посылок включён'
+          : 'Приём новых междугородних посылок остановлен');
+      await _load();
+    } catch (error) {
+      if (mounted) sayOwnerError(context, error, action: 'Изменение настройки посылок');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: _load,
+    child: ListView(padding: const EdgeInsets.all(18), children: [
+      head('Междугородние посылки',
+        'Все отправления, статусы и управление приёмом новых заказов'),
+      Card(child: SwitchListTile(
+        title: Text(_enabled ? 'Приём посылок включён' : 'Приём посылок отключён',
+          style: const TextStyle(fontWeight: FontWeight.w900)),
+        subtitle: const Text('Отключение блокирует только новые междугородние посылки. История и локальная доставка сохраняются.'),
+        value: _enabled,
+        onChanged: _loading ? null : _setEnabled,
+      )),
+      const SizedBox(height: 8),
+      Text('История заказов: \${_orders.length}',
+        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+      if (_loading) const LinearProgressIndicator(),
+      if (!_loading && _orders.isEmpty)
+        const Padding(padding: EdgeInsets.all(20),
+          child: Text('Междугородних посылок пока нет')),
+      ..._orders.map((o) {
+        final pickup = o['pickup'] is Map
+            ? Map<String, dynamic>.from(o['pickup'] as Map) : <String, dynamic>{};
+        final destination = o['destination'] is Map
+            ? Map<String, dynamic>.from(o['destination'] as Map) : <String, dynamic>{};
+        return Card(margin: const EdgeInsets.only(bottom: 10),
+          child: Padding(padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('ПОСЫЛКА · \${ownerOrderStatus(o['status'])}',
+                style: const TextStyle(fontWeight: FontWeight.w900)),
+              Text('\${o['from_city'] ?? '—'} → \${o['to_city'] ?? '—'}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              Text('\${pickup['address'] ?? 'Точка отправления'} → \${destination['address'] ?? 'Точка доставки'}'),
+              Text('Отправитель: \${o['passenger_name'] ?? '—'} · \${o['passenger_phone'] ?? '—'}'),
+              Text('Цена: \${cash(o['price_kzt'])}'),
+              if ((o['note'] ?? '').toString().isNotEmpty)
+                Text(o['note'].toString()),
+              Text('Водитель: \${o['driver_id'] ?? 'не назначен'}',
+                style: const TextStyle(color: muted, fontSize: 12)),
+            ]),
+          ),
+        );
+      }),
+      OutlinedButton.icon(
+        onPressed: _loading ? null : _load,
+        icon: const Icon(Icons.refresh),
+        label: const Text('Обновить'),
+      ),
+    ]),
+  );
 }
 
 class IntercityRoutesPage extends StatefulWidget{
