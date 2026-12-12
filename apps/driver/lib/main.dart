@@ -642,7 +642,7 @@ class _DriverMapPageState extends State<DriverMapPage> {
             const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: FilledButton(
               onPressed: () => _advanceOrder(order, next),
-              child: Text(next == BakeTaxiOrderStatus.driverArriving ? 'Я выехал к пассажиру' : next == BakeTaxiOrderStatus.inProgress ? 'Начать поездку' : 'Завершить поездку'),
+              child: Text(order.service == BakeTaxiServiceType.intercityParcel ? (next == BakeTaxiOrderStatus.driverArriving ? 'Еду за посылкой' : next == BakeTaxiOrderStatus.inProgress ? 'Посылка получена — начать доставку' : 'Подтвердить доставку') : (next == BakeTaxiOrderStatus.driverArriving ? 'Я выехал к пассажиру' : next == BakeTaxiOrderStatus.inProgress ? 'Начать поездку' : 'Завершить поездку')),
             )),
           ],
         ]),
