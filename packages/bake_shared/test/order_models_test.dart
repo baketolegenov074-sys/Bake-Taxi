@@ -80,6 +80,29 @@ void main() {
       }
     });
 
+    test('accepts and restores an intercity parcel without passenger-seat mode', () {
+      final order = BakeOrderRequest(
+        id: 'intercity-parcel-1',
+        service: BakeServiceType.intercity,
+        pickup: pickup,
+        destination: destination,
+        createdAt: DateTime.utc(2026, 12, 12),
+        vehicleClass: 'Посылка',
+        note: 'МЕЖГОРОД · ПОСЫЛКА\nВес: 3 кг',
+        priceKzt: 4500,
+        fromCity: 'Шымкент',
+        toCity: 'Туркестан',
+        bookingMode: 'parcel',
+      );
+
+      expect(order.validate(), isNull);
+      expect(order.isIntercityParcel, isTrue);
+      final restored = BakeOrderRequest.fromJson(order.toJson());
+      expect(restored.bookingMode, 'parcel');
+      expect(restored.isIntercityParcel, isTrue);
+      expect(restored.priceKzt, 4500);
+    });
+
     test('requires vehicle class for city taxi', () {
       final order = BakeOrderRequest(
         id: 'test-order-3',
