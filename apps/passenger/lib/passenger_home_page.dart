@@ -2532,6 +2532,37 @@ class _IntercityParcelPageState extends State<IntercityParcelPage> {
         PlaceResult('Точка на карте', selected.point, subtitle: city);
   }
 
+  Future<void> _useParcelCurrentLocation() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        throw Exception('Включите GPS на телефоне');
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        throw Exception('Разрешите доступ к геолокации');
+      }
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      );
+      final point = LatLng(position.latitude, position.longitude);
+      final place = await _reverseParcelPoint(point, _fromCity.text.trim()) ??
+          PlaceResult('Точка на карте', point, subtitle: _fromCity.text.trim());
+      if (!mounted) return;
+      setState(() {
+        _pickupPlace = place;
+        _pickup.text = place.title;
+        _error = null;
+      });
+    } catch (error) {
+      if (mounted) setState(() =>
+          _error = error.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
   Future<void> _openParcelAddressPicker(bool destination) async {
     final city = (destination ? _toCity : _fromCity).text.trim();
     if (city.isEmpty) {
@@ -2575,7 +2606,12 @@ class _IntercityParcelPageState extends State<IntercityParcelPage> {
                   color: controller.text.isEmpty ? _muted : _ink)),
             ])),
             const Icon(Icons.search_rounded, color: _muted),
-            const SizedBox(width: 5),
+            if (!destination)
+              IconButton(
+                tooltip: 'Моё местоположение',
+                onPressed: _useParcelCurrentLocation,
+                icon: const Icon(Icons.my_location_rounded, color: _ink),
+              ),
             const Icon(Icons.map_outlined, color: _muted),
           ]),
         ),
@@ -2668,10 +2704,10 @@ class _IntercityParcelPageState extends State<IntercityParcelPage> {
     body: ListView(padding: const EdgeInsets.all(14), children: [
       const Text('Маршрут', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
       _field(_fromCity, 'Город отправления', maxLength: 100,
-        onChanged: (_) { _pickupPlace = null; _pickup.clear(); }),
+        onChanged: (_) { setState(() { _pickupPlace = null; _pickup.clear(); }); }),
       _parcelAddressField('Адрес забора посылки', _pickup, destination: false),
       _field(_toCity, 'Город доставки', maxLength: 100,
-        onChanged: (_) { _destinationPlace = null; _destination.clear(); }),
+        onChanged: (_) { setState(() { _destinationPlace = null; _destination.clear(); }); }),
       _parcelAddressField('Адрес получателя', _destination, destination: true),
       const SizedBox(height: 4),
       const Text('Отправитель', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
