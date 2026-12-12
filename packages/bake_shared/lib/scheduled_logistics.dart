@@ -207,7 +207,10 @@ class ScheduledLogisticsRepository {
   Future<void> setCityEnabled(String cityId,bool enabled) async {
     await _db.from('scheduled_cities').update({'is_enabled':enabled,'display_message':enabled?'':'Скоро включится','updated_at':DateTime.now().toUtc().toIso8601String()}).eq('id',cityId);
   }
-  Future<void> assignZone(String pin,String parcelId,String zoneId) async {\n    await _db.rpc('scheduled_admin_assign_parcel_zone',params:{'p_pin':pin,'p_parcel_id':parcelId,'p_zone_id':zoneId});\n  }\n  Future<void> setDirectionEnabled(String directionId,bool enabled) async {
+  Future<void> assignZone(String pin,String parcelId,String zoneId) async {
+    await _db.rpc('scheduled_admin_assign_parcel_zone',params:{'p_pin':pin,'p_parcel_id':parcelId,'p_zone_id':zoneId});
+  }
+  Future<void> setDirectionEnabled(String directionId,bool enabled) async {
     await _db.from('scheduled_directions').update({'is_enabled':enabled,'display_message':enabled?'':'Скоро включится'}).eq('id',directionId);
   }
   Future<void> addCity(String name,String region) async {
