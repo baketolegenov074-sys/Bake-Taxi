@@ -628,7 +628,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
                   if (_service == BakeTaxiServiceType.freight || _service == BakeTaxiServiceType.parcel ||
                       _service == BakeTaxiServiceType.towTruck || _service == BakeTaxiServiceType.mobileTire) ...[
                     const SizedBox(height: 10),
-                    Text(_service == BakeTaxiServiceType.parcel ? 'Доставка посылки' :
+                    Text((_service == BakeTaxiServiceType.parcel || _service == BakeTaxiServiceType.intercityParcel) ? 'Доставка посылки' :
                       _service == BakeTaxiServiceType.freight ? 'Грузовой автомобиль' :
                       _service == BakeTaxiServiceType.towTruck ? 'Эвакуатор' : 'Выездной шиномонтаж',
                       style: const TextStyle(fontWeight: FontWeight.w900, color: Color(0xFF172B3A))),
@@ -687,7 +687,7 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
                       icon: _searching
                           ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                           : const Icon(Icons.local_taxi_rounded),
-                      label: Text((_searching || _sendingOrder) ? 'Подождите...' : (_route.isNotEmpty ? (_service == BakeTaxiServiceType.parcel ? 'Заказать доставку' : _service == BakeTaxiServiceType.freight ? 'Заказать грузовую машину' : _service == BakeTaxiServiceType.towTruck ? 'Вызвать эвакуатор' : _service == BakeTaxiServiceType.mobileTire ? 'Вызвать шиномонтаж' : 'Заказать поездку') : 'Продолжить'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                      label: Text((_searching || _sendingOrder) ? 'Подождите...' : (_route.isNotEmpty ? ((_service == BakeTaxiServiceType.parcel || _service == BakeTaxiServiceType.intercityParcel) ? 'Заказать доставку' : _service == BakeTaxiServiceType.freight ? 'Заказать грузовую машину' : _service == BakeTaxiServiceType.towTruck ? 'Вызвать эвакуатор' : _service == BakeTaxiServiceType.mobileTire ? 'Вызвать шиномонтаж' : 'Заказать поездку') : 'Продолжить'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                       style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFFC928), foregroundColor: const Color(0xFF172B3A), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
                     ),
                   ),
@@ -796,11 +796,12 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
 
   Future<void> _submitOrder() async {
     final requiresDetails = _service == BakeTaxiServiceType.parcel ||
+        _service == BakeTaxiServiceType.intercityParcel ||
         _service == BakeTaxiServiceType.freight ||
         _service == BakeTaxiServiceType.towTruck ||
         _service == BakeTaxiServiceType.mobileTire;
     if (requiresDetails && _noteController.text.trim().isEmpty) {
-      _message(_service == BakeTaxiServiceType.parcel
+      _message((_service == BakeTaxiServiceType.parcel || _service == BakeTaxiServiceType.intercityParcel)
           ? 'Опишите посылку и что нужно доставить'
            : _service == BakeTaxiServiceType.freight
               ? 'Опишите груз, габариты и адрес доставки'
