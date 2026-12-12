@@ -951,6 +951,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
 
   String _statusLabel(BakeOrderStatus status) {
     switch (status) {
+      case BakeOrderStatus.reserved: return 'Ожидает договорённости';
       case BakeOrderStatus.accepted: return 'Заказ принят';
       case BakeOrderStatus.driverArriving: return 'Водитель едет к пассажиру';
       case BakeOrderStatus.arrived: return 'Водитель на месте';
