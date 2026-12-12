@@ -42,6 +42,7 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
       'cargoWeightKg': row['cargo_weight_kg'],
       'cargoVolumeM3': row['cargo_volume_m3'],
       'routeDistanceKm': row['route_distance_km'],
+      'cargoPhotoUrl': row['cargo_photo_url'],
     });
   }
 
@@ -60,6 +61,7 @@ class SupabaseBakeOrderRepository implements BakeOrderRepository {
           'cargo_weight_kg': order.cargoWeightKg,
           'cargo_volume_m3': order.cargoVolumeM3,
           'route_distance_km': order.routeDistanceKm,
+          'cargo_photo_url': order.cargoPhotoUrl,
         },
         'payment_method': order.paymentMethod,
         if (order.service == BakeServiceType.intercity) ...{
