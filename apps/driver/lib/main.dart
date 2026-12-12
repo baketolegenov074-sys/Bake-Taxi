@@ -752,7 +752,7 @@ class _DriverMapPageState extends State<DriverMapPage> with WidgetsBindingObserv
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text(_serviceLabel(order.service), style: const TextStyle(fontWeight: FontWeight.w900))),
+            Expanded(child: Text(order.isIntercityParcel ? 'Межгород · Посылка' : _serviceLabel(order.service), style: const TextStyle(fontWeight: FontWeight.w900))),
             if (order.isBoosted) const Chip(label: Text('🔥 Повышенная цена', style: TextStyle(fontSize: 10))),
           ]),
           Text('${order.priceKzt} ₸', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF16834A))),
