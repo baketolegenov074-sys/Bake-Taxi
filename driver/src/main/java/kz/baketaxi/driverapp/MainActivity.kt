@@ -2305,6 +2305,11 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
     }
 
+    private fun isParcelOrder(order: JSONObject): Boolean =
+        order.optString("booking_mode") == "parcel" ||
+            order.optString("service") == "parcel" ||
+            order.optString("vehicle_class").contains("Посылка", ignoreCase = true)
+
     private fun normalizeIntercityCity(value: String): String =
         value.trim().lowercase()
             .replace("ё", "е")
@@ -2513,7 +2518,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             card.addView(text("Б  "+intercityFullAddress(order,"destination","dropoff_address"),14f,ink,true))
             card.addView(text("Выезд: "+intercityDepartureLabel(order),12f,muted,false).apply { setPadding(0,dp(6),0,dp(4)) })
             order.optString("note").takeIf { it.isNotBlank() && it!="null" }?.let { card.addView(text("Комментарий: "+it,12f,ink,false)) }
-            val format=if(order.optString("booking_mode")=="salon") "Весь салон" else if(order.optString("service")=="parcel") "Посылка" else "С попутчиками"
+            val format=if(isParcelOrder(order)) "Посылка" else if(order.optString("booking_mode")=="salon") "Весь салон" else "С попутчиками"
             card.addView(text(format+" · "+order.optString("payment_method").ifBlank { order.optString("payment_type").ifBlank { "Оплата не указана" } },10f,muted,true).apply { setPadding(0,dp(7),0,dp(2)) })
             card.addView(text("Создана: "+order.optString("created_at"),10f,muted,false))
             if(isVipExclusiveOffer(order)) card.addView(text("★ VIP-ПРИОРИТЕТ",11f,Color.rgb(180,112,0),true))
@@ -2536,6 +2541,57 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
     }
 
+    private fun parcelScheduleMillis(raw: String): Long? {
+        if (raw.isBlank() || raw == "null") return null
+        return runCatching { java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli() }.getOrNull()
+            ?: runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull()
+    }
+
+    private fun parcelScheduleLabel(raw: String): String {
+        val millis = parcelScheduleMillis(raw) ?: return "не указано"
+        return java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date(millis))
+    }
+
+    private fun showParcelSchedulePicker(orderId: String, existingRaw: String) {
+        val initial = java.util.Calendar.getInstance().apply {
+            val existing = parcelScheduleMillis(existingRaw)
+            if (existing != null) timeInMillis = existing else add(java.util.Calendar.HOUR_OF_DAY, 1)
+        }
+        android.app.DatePickerDialog(this, { _, year, month, day ->
+            val date = java.util.Calendar.getInstance().apply {
+                timeInMillis = initial.timeInMillis
+                set(java.util.Calendar.YEAR, year)
+                set(java.util.Calendar.MONTH, month)
+                set(java.util.Calendar.DAY_OF_MONTH, day)
+            }
+            android.app.TimePickerDialog(this, { _, hour, minute ->
+                date.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                date.set(java.util.Calendar.MINUTE, minute)
+                date.set(java.util.Calendar.SECOND, 0)
+                date.set(java.util.Calendar.MILLISECOND, 0)
+                if (date.timeInMillis <= System.currentTimeMillis()) {
+                    Toast.makeText(this, uiText("Выберите будущее время забора посылки"), Toast.LENGTH_LONG).show()
+                    return@TimePickerDialog
+                }
+                val agreedAt = java.time.Instant.ofEpochMilli(date.timeInMillis).toString()
+                screenScope.launch {
+                    try {
+                        repository.setParcelSchedule(orderId, agreedAt)
+                        myIntercityOrders = repository.myIntercityOrders()
+                        checkIntercityDepartureReminder(myIntercityOrders)
+                        if (selectedDriverTab == "intercity" && intercitySubtab == "mine") renderIntercityFeed()
+                        Toast.makeText(this@MainActivity, uiText("Согласованное время сохранено"), Toast.LENGTH_SHORT).show()
+                    } catch (error: Exception) {
+                        Toast.makeText(this@MainActivity, error.message ?: "Не удалось сохранить время", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }, date.get(java.util.Calendar.HOUR_OF_DAY), date.get(java.util.Calendar.MINUTE), true).show()
+        }, initial.get(java.util.Calendar.YEAR), initial.get(java.util.Calendar.MONTH), initial.get(java.util.Calendar.DAY_OF_MONTH)).apply {
+            datePicker.minDate = System.currentTimeMillis()
+        }.show()
+    }
+
     private fun refreshMyIntercityOrders() {
         screenScope.launch {
             try {
@@ -2556,8 +2612,35 @@ class MainActivity : ComponentActivity(), LocationListener {
             card.addView(text("А: "+intercityFullAddress(order,"pickup","pickup_address"),13f,ink,true).apply { setPadding(0,dp(6),0,dp(2)) })
             card.addView(text("Б: "+intercityFullAddress(order,"destination","dropoff_address"),13f,ink,true))
             card.addView(text(intercityDepartureLabel(order)+" · "+order.optInt("price_kzt")+" ₸",12f,muted,false).apply { setPadding(0,dp(5),0,dp(4)) })
-            card.addView(text(if(status=="reserved") "ЗАБРОНИРОВАНО · ОЖИДАЕТ ВЫЕЗДА" else "АКТИВНЫЙ РЕЙС",11f,Color.rgb(25,130,80),true))
-            if(order.optString("booking_mode")!="salon") {
+            card.addView(text(
+                if (isParcelOrder(order) && order.optString("scheduled_at").isBlank()) "ЗАБРОНИРОВАНО · ОЖИДАЕТ СОГЛАСОВАНИЯ ВРЕМЕНИ"
+                else if(status=="reserved") "ЗАБРОНИРОВАНО · ОЖИДАЕТ ВЫЕЗДА" else "АКТИВНЫЙ РЕЙС",
+                11f,Color.rgb(25,130,80),true
+            ))
+            if (isParcelOrder(order)) {
+                val sender = order.optString("passenger_name").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+                val phone = order.optString("passenger_phone").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+                if (sender.isNotBlank()) card.addView(text("Отправитель: $sender",13f,navy,true).apply { setPadding(0,dp(7),0,dp(2)) })
+                if (phone.isNotBlank()) card.addView(Button(this).apply {
+                    text = uiText("Позвонить отправителю"); isAllCaps=false
+                    setOnClickListener { startActivity(Intent(Intent.ACTION_DIAL,android.net.Uri.parse("tel:$phone"))) }
+                },LinearLayout.LayoutParams(-1,dp(42)).apply { topMargin=dp(5) })
+                order.optString("note").takeIf { it.isNotBlank() && it != "null" }?.let {
+                    card.addView(text(it,12f,ink,false).apply { setPadding(0,dp(5),0,dp(4)) })
+                }
+                val agreedAt = order.optString("scheduled_at")
+                card.addView(text(
+                    if (agreedAt.isBlank() || agreedAt == "null") "Согласованное время: не указано"
+                    else "Согласованное время: ${parcelScheduleLabel(agreedAt)}",
+                    12f,muted,true
+                ).apply { setPadding(0,dp(7),0,dp(3)) })
+                if (status == "reserved") card.addView(Button(this).apply {
+                    text = uiText(if (agreedAt.isBlank() || agreedAt == "null") "Указать время по договорённости" else "Изменить согласованное время")
+                    isAllCaps=false
+                    setOnClickListener { showParcelSchedulePicker(id, agreedAt) }
+                },LinearLayout.LayoutParams(-1,dp(42)).apply { topMargin=dp(4) })
+            }
+            if (!isParcelOrder(order) && order.optString("booking_mode")!="salon") {
                 val people=sharedPassengers(order)
                 card.addView(text("МЕСТА: "+people.length().coerceAtMost(4)+" / 4",14f,navy,true).apply { setPadding(0,dp(7),0,dp(3)) })
                 val started=prefs.getLong("shared_wait_started_"+id,0L).takeIf { it>0L } ?: System.currentTimeMillis().also { prefs.edit().putLong("shared_wait_started_"+id,it).apply() }
@@ -2575,32 +2658,49 @@ class MainActivity : ComponentActivity(), LocationListener {
                     },LinearLayout.LayoutParams(-1,dp(38)))
                 }
             }
-            if(status=="reserved") card.addView(Button(this).apply {
-                text = uiText("Начать поездку / Выехать к пассажиру"); textSize=12f; isAllCaps=false
-                setTextColor(Color.WHITE); background=panel(Color.rgb(25,105,190),12)
-                setOnClickListener {
-                    isEnabled=false
-                    screenScope.launch {
-                        try {
-                            val active=repository.startIntercityOrder(id)
-                            currentOrderId=active.optString("id",id)
-                            startOrderChatSession(currentOrderId); startOrderPolling(); startDriverLocationUpload(currentOrderId)
-                            renderActiveOrder(active); navigateToActiveOrder(active)
-                            Toast.makeText(this@MainActivity, uiText("Маршрут межгорода запущен"),Toast.LENGTH_SHORT).show()
-                        } catch(e:Exception) { isEnabled=true; Toast.makeText(this@MainActivity,e.message ?: "Не удалось начать поездку",Toast.LENGTH_LONG).show() }
+            if(status=="reserved") {
+                val parcel = isParcelOrder(order)
+                val scheduledRaw = order.optString("scheduled_at")
+                val scheduledMillis = parcelScheduleMillis(scheduledRaw)
+                val canStart = !parcel || (scheduledMillis != null && scheduledMillis <= System.currentTimeMillis())
+                val startButton = Button(this).apply {
+                    text = uiText(when {
+                        !parcel -> "Начать поездку / Выехать к пассажиру"
+                        scheduledMillis == null -> "Сначала укажите согласованное время"
+                        !canStart -> "Начать заказ в ${parcelScheduleLabel(scheduledRaw)}"
+                        else -> "НАЧАТЬ ЗАКАЗ"
+                    })
+                    textSize=12f; isAllCaps=false; isEnabled=canStart
+                    setTextColor(Color.WHITE); background=panel(if(canStart) Color.rgb(25,105,190) else Color.rgb(145,155,166),12)
+                    setOnClickListener {
+                        if (!canStart) {
+                            Toast.makeText(this@MainActivity, uiText("Сначала согласуйте время с отправителем"),Toast.LENGTH_LONG).show()
+                            return@setOnClickListener
+                        }
+                        isEnabled=false
+                        screenScope.launch {
+                            try {
+                                val active=repository.startIntercityOrder(id)
+                                currentOrderId=active.optString("id",id)
+                                startOrderChatSession(currentOrderId); startOrderPolling(); startDriverLocationUpload(currentOrderId)
+                                renderActiveOrder(active); navigateToActiveOrder(active)
+                                Toast.makeText(this@MainActivity, uiText(if(parcel) "Заказ начат, маршрут к отправителю построен" else "Маршрут межгорода запущен"),Toast.LENGTH_SHORT).show()
+                            } catch(e:Exception) { isEnabled=true; Toast.makeText(this@MainActivity,e.message ?: "Не удалось начать поездку",Toast.LENGTH_LONG).show() }
+                        }
                     }
                 }
-            },LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(8) })
+                card.addView(startButton,LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(8) })
+            }
             if(status=="reserved") card.addView(Button(this).apply {
-                text = uiText("Отменить бронь и вернуть заказ в ленту")
+                text = uiText(if (isParcelOrder(order)) "Не договорились — вернуть посылку в ленту" else "Отменить бронь и вернуть заказ в ленту")
                 textSize=12f
                 isAllCaps=false
                 setTextColor(Color.WHITE)
                 background=panel(Color.rgb(190,55,55),12)
                 setOnClickListener {
                     AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Отменить межгород?")
-                        .setMessage("Заказ останется у пассажира и снова появится в ленте других водителей. Если это поездка с попутчиками, связанные брони этого водителя тоже вернутся в ленту.")
+                        .setTitle(if (isParcelOrder(order)) "Не договорились с отправителем?" else "Отменить межгород?")
+                        .setMessage(if (isParcelOrder(order)) "Посылка будет освобождена и снова появится в общей ленте водителей." else "Заказ останется у пассажира и снова появится в ленте других водителей. Если это поездка с попутчиками, связанные брони этого водителя тоже вернутся в ленту.")
                         .setNegativeButton("Назад", null)
                         .setPositiveButton("Отменить бронь") { _, _ ->
                             isEnabled=false
@@ -2626,7 +2726,7 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     private fun renderIntercityCarpoolFeed() {
         val own=(0 until myIntercityOrders.length()).mapNotNull { myIntercityOrders.optJSONObject(it) }.firstOrNull {
-            it.optString("status")=="reserved" && it.optString("booking_mode")!="salon"
+            it.optString("status")=="reserved" && !isParcelOrder(it) && it.optString("booking_mode")!="salon"
         }
         if(own==null) { intercityFeedContainer.addView(text("Забронируйте рейс «С попутчиками», чтобы искать попутчиков по направлению.",13f,muted,false)); return }
         if(sharedPassengers(own).length()>=4) { intercityFeedContainer.addView(text("Все четыре места заняты",14f,muted,false)); return }
@@ -2635,7 +2735,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                 val rows=repository.availableIntercityOrders()
                 val from=normalizeIntercityCity(own.optString("from_city")); val to=normalizeIntercityCity(own.optString("to_city"))
                 val matches=(0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.filter {
-                    normalizeIntercityCity(it.optString("from_city"))==from && normalizeIntercityCity(it.optString("to_city"))==to && it.optString("booking_mode")!="salon"
+                    normalizeIntercityCity(it.optString("from_city"))==from && normalizeIntercityCity(it.optString("to_city"))==to && !isParcelOrder(it) && it.optString("booking_mode")!="salon"
                 }
                 if(selectedDriverTab!="intercity" || intercitySubtab!="rides") return@launch
                 matches.forEach { candidate ->
@@ -2662,8 +2762,12 @@ class MainActivity : ComponentActivity(), LocationListener {
         intercityReminderJob?.cancel()
         intercityReminderJob=screenScope.launch {
             while(isActive) {
-                runCatching { checkIntercityDepartureReminder(repository.myIntercityOrders()) }
-                delay(60_000L)
+                runCatching {
+                    myIntercityOrders = repository.myIntercityOrders()
+                    checkIntercityDepartureReminder(myIntercityOrders)
+                    if (selectedDriverTab == "intercity" && intercitySubtab == "mine") renderIntercityFeed()
+                }
+                delay(30_000L)
             }
         }
     }
@@ -2719,6 +2823,14 @@ class MainActivity : ComponentActivity(), LocationListener {
                     val candidate = serverOrders.optJSONObject(i) ?: continue
                     if (isOrderAllowedBySearchSettings(candidate)) orders.put(candidate)
                 }
+                // The main Orders tab is the common feed: city rides, intercity rides and parcels.
+                if ("intercity" in activeServices) {
+                    val intercity = repository.availableIntercityOrders()
+                    for (i in 0 until intercity.length()) {
+                        val candidate = intercity.optJSONObject(i) ?: continue
+                        if (intercityOrderMatches(candidate)) orders.put(candidate)
+                    }
+                }
                 val availableIds = linkedSetOf<String>()
                 for (i in 0 until orders.length()) {
                     val id = orders.optJSONObject(i)?.optString("id").orEmpty()
@@ -2761,12 +2873,16 @@ class MainActivity : ComponentActivity(), LocationListener {
                     val order = orders.getJSONObject(i)
                     val orderId = order.optString("id")
                     if (orderId.isBlank()) continue
-                    val pickupAddress = shortOrderAddress(order, "pickup", "pickup_address")
+                    val intercityOrder = order.optString("service") == "intercity"
+                    val parcelOrder = isParcelOrder(order)
+                    val pickupAddress = (if (intercityOrder) intercityFullAddress(order,"pickup","pickup_address")
+                        else shortOrderAddress(order, "pickup", "pickup_address"))
                         .ifBlank { "Адрес подачи уточняется" }
-                    val destinationAddress = shortOrderAddress(order, "destination", "dropoff_address")
+                    val destinationAddress = (if (intercityOrder) intercityFullAddress(order,"destination","dropoff_address")
+                        else shortOrderAddress(order, "destination", "dropoff_address"))
                         .ifBlank { "Адрес назначения уточняется" }
-                    val pickupDistance = distanceFromDriverToPickup(order)
-                    val tripDistance = estimatedTripDistanceKm(order)
+                    val pickupDistance = if (parcelOrder) null else distanceFromDriverToPickup(order)
+                    val tripDistance = if (parcelOrder) null else estimatedTripDistanceKm(order)
                     val price = order.optInt("price_kzt", 0)
                     val card = LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL
@@ -2779,6 +2895,14 @@ class MainActivity : ComponentActivity(), LocationListener {
                         16f, navy, true
                     ))
                     card.addView(text("Оплата: ${orderPaymentLabel(order)}", 12f, muted, true))
+                    if (intercityOrder) {
+                        val departure = order.optString("scheduled_at").ifBlank { order.optString("departure_at") }
+                        card.addView(text(
+                            if (parcelOrder && departure.isBlank()) "Время забора согласуется с отправителем"
+                            else "Время: ${intercityDepartureLabel(order)}",
+                            12f, muted, true
+                        ).apply { setPadding(0, dp(5), 0, 0) })
+                    }
                     card.addView(text("ОТКУДА", 10f, muted, true).apply { setPadding(0, dp(7), 0, 0) })
                     card.addView(text(pickupAddress, 14f, ink, true))
                     card.addView(text(
@@ -2795,14 +2919,33 @@ class MainActivity : ComponentActivity(), LocationListener {
                     ).apply { setPadding(0, dp(2), 0, dp(8)) }
                     nearbyTripDistanceLabels[orderId] = tripLabel
                     card.addView(tripLabel)
-                    requestNearbyTripDistance(orderId, order)
+                    if (!parcelOrder) requestNearbyTripDistance(orderId, order)
                     val accept = Button(this@MainActivity).apply {
-                        text = uiText("ПРИНЯТЬ")
+                        text = uiText(if (intercityOrder) "ПРИНЯТЬ В МОИ ЗАКАЗЫ" else "ПРИНЯТЬ")
                         textSize = 14f
                         isAllCaps = false
                         setTextColor(Color.WHITE)
                         background = panel(Color.rgb(25, 130, 80), 15)
-                        setOnClickListener { acceptOrder(orderId, this) }
+                        setOnClickListener {
+                            if (!intercityOrder) {
+                                acceptOrder(orderId, this)
+                            } else {
+                                isEnabled = false
+                                screenScope.launch {
+                                    try {
+                                        repository.reserveIntercityOrder(orderId)
+                                        intercitySubtab = "mine"
+                                        refreshMyIntercityOrders()
+                                        refreshIntercityFeed(false)
+                                        refreshOrders(false)
+                                        Toast.makeText(this@MainActivity, uiText(if (parcelOrder) "Посылка закреплена. Свяжитесь с отправителем." else "Заказ добавлен в «Мои заказы»"), Toast.LENGTH_LONG).show()
+                                    } catch (error: Exception) {
+                                        isEnabled = true
+                                        Toast.makeText(this@MainActivity, error.message ?: "Не удалось принять заказ", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        }
                     }
                     card.addView(accept, LinearLayout.LayoutParams(-1, dp(46)))
                     val params = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
@@ -2829,7 +2972,9 @@ class MainActivity : ComponentActivity(), LocationListener {
         }
     }
 
-    private fun orderTariffLabel(order: JSONObject): String = uiText(when (orderTariffKey(order)) {
+    private fun orderTariffLabel(order: JSONObject): String {
+        if (isParcelOrder(order)) return uiText("Посылка · Межгород")
+        return uiText(when (orderTariffKey(order)) {
         "economy" -> "Эконом"
         "comfort" -> "Комфорт"
         "comfort_plus" -> "Комфорт+"
@@ -2839,7 +2984,8 @@ class MainActivity : ComponentActivity(), LocationListener {
         "tow" -> "Эвакуатор"
         "tire" -> "Шиномонтаж"
         else -> serviceLabel(order.optString("service"))
-    })
+        })
+    }
 
     private fun requestNearbyTripDistance(orderId: String, order: JSONObject) {
         if (nearbyTripDistanceCache.containsKey(orderId) ||
@@ -2978,7 +3124,7 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     private fun renderIntercityWaitBanner(order: JSONObject, status: String, card: LinearLayout) {
         val orderId = order.optString("id")
-        val sharedBooking = order.optString("booking_mode") != "salon" &&
+        val sharedBooking = !isParcelOrder(order) && order.optString("booking_mode") != "salon" &&
             (order.optString("booking_mode") == "seats" ||
              order.optBoolean("is_shared", false) ||
              order.optString("service") == "intercity" ||
@@ -3069,7 +3215,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     }
 
     private fun renderSharedRideCard(order: JSONObject, status: String, card: LinearLayout) {
-        val isShared = order.optString("booking_mode") != "salon" &&
+        val isShared = !isParcelOrder(order) && order.optString("booking_mode") != "salon" &&
             (order.optString("booking_mode") == "seats" || order.optBoolean("is_shared", false) ||
              order.optString("service") == "intercity" || order.optString("ride_type") == "shared")
         if (!isShared) {
