@@ -34,11 +34,13 @@ class PlaceResult {
 }
 
 class PassengerMapPage extends StatefulWidget {
-  const PassengerMapPage({super.key, this.initialService = BakeTaxiServiceType.cityTaxi, this.initialDestination, this.initialNote});
+  const PassengerMapPage({super.key, this.initialService = BakeTaxiServiceType.cityTaxi, this.initialDestination, this.initialPickup, this.initialNote, this.initialPriceKzt});
 
   final BakeTaxiServiceType initialService;
   final String? initialDestination;
+  final String? initialPickup;
   final String? initialNote;
+  final int? initialPriceKzt;
 
   @override
   State<PassengerMapPage> createState() => _PassengerMapPageState();
@@ -83,6 +85,13 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
   void initState() {
     super.initState();
     _service = widget.initialService;
+    final initialPickup = widget.initialPickup?.trim();
+    if (initialPickup != null && initialPickup.isNotEmpty) {
+      _fromController.text = initialPickup;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFrom();
+      });
+    }
     final initialNote = widget.initialNote?.trim();
     if (initialNote != null && initialNote.isNotEmpty) {
       _noteController.text = initialNote;
@@ -214,7 +223,10 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
     }
     setState(() => _searching = true);
     try {
-      final result = await _geocode('$query, Шымкент, Казахстан');
+      final result = await _geocode(_service == BakeTaxiServiceType.intercity ||
+              _service == BakeTaxiServiceType.parcel
+          ? '$query, Казахстан'
+          : '$query, Шымкент, Казахстан');
       if (result == null) {
         _message('Промежуточная остановка не найдена');
         return;
@@ -828,7 +840,9 @@ class _PassengerMapPageState extends State<PassengerMapPage> {
         note: orderNote.isEmpty ? null : orderNote,
         priceKzt: _service == BakeTaxiServiceType.cityTaxi
             ? (_fareForClass(_class) ?? 450)
-            : 250,
+            : (_service == BakeTaxiServiceType.parcel
+                ? (widget.initialPriceKzt ?? 250)
+                : 250),
       );
       final validation = draft.validate();
       if (validation != null) { _message(validation); return; }
