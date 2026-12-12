@@ -2182,10 +2182,23 @@ class _IntercityPageState extends State<IntercityPage> {
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
                 child: SizedBox(width: double.infinity, child: OutlinedButton.icon(
                   onPressed: () async {
-                    final created = await Navigator.of(context).push<bool>(
-                      MaterialPageRoute(builder: (_) => const IntercityParcelPage()),
-                    );
-                    if (created == true && mounted) await _loadActiveIntercityOrder();
+                    try {
+                      final enabled = await Supabase.instance.client.rpc('taxi_intercity_parcels_enabled');
+                      if (enabled != true) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Приём междугородних посылок временно отключён')),
+                        );
+                        return;
+                      }
+                      final created = await Navigator.of(context).push<bool>(
+                        MaterialPageRoute(builder: (_) => const IntercityParcelPage()),
+                      );
+                      if (created == true && mounted) await _loadActiveIntercityOrder();
+                    } catch (error) {
+                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Не удалось проверить доступность посылок')),
+                      );
+                    }
                   },
                   icon: const Icon(Icons.inventory_2_outlined),
                   label: const Text('Отправить посылку между городами'),
